@@ -7011,7 +7011,25 @@ final class DFSViewModel {
     private func publishLiveRank(key: String, userTotal: Double, leaderboard: [DFSLeaderboardEntry], entryCount: Int) {
         let fieldHasPoints = leaderboard.contains { $0.points > 0 }
         if userTotal == 0, livePlayerPoints.isEmpty, fieldHasPoints { return }
+        guard Self.rankIsMeaningful(leaderboard, userTotal: userTotal, entryCount: entryCount) else { return }
         cachedLiveRanks[key] = min(entryCount, leaderboard.filter({ $0.points > userTotal }).count + 1)
+    }
+
+    /// A rank is only worth showing against a field that is (a) big enough
+    /// to be the real field, not the first few rows of a build in progress,
+    /// and (b) actually scored. A saved field of EMPTY lineups (1,999 bots
+    /// with no players — written at lock by an old build) scores 0 across
+    /// the board, so the user is "#1 of 2,000" while the real field is
+    /// still being regenerated; likewise a partially built field ranks the
+    /// user #1 of 3. In both states keep the last published rank instead.
+    static func rankIsMeaningful(_ leaderboard: [DFSLeaderboardEntry], userTotal: Double, entryCount: Int) -> Bool {
+        guard entryCount > 10 else { return leaderboard.count >= entryCount }
+        if leaderboard.count < min(entryCount, 25) { return false }
+        if userTotal > 0 {
+            let field = leaderboard.filter { !$0.isCurrentUser }
+            if !field.isEmpty, field.allSatisfy({ $0.points == 0 }) { return false }
+        }
+        return true
     }
 
     func loadPastTournamentStandings(tournamentId: String) async {

@@ -2253,7 +2253,8 @@ struct DFSContestView: View {
             let userScoringLoaded = !vm.livePlayerPoints.isEmpty || lineupScore > 0
             // If this tournament's leaderboard is loaded, compute rank from live scores
             if vm.activeTournamentID == tournament.id, !vm.leaderboardEntries.isEmpty,
-               userScoringLoaded || !vm.leaderboardEntries.contains(where: { $0.points > 0 }) {
+               userScoringLoaded || !vm.leaderboardEntries.contains(where: { $0.points > 0 }),
+               DFSViewModel.rankIsMeaningful(vm.leaderboardEntries, userTotal: lineupScore, entryCount: tournament.entryCount) {
                 let higherCount = vm.leaderboardEntries.filter { $0.points > lineupScore }.count
                 return higherCount + 1
             }
@@ -2262,7 +2263,8 @@ struct DFSContestView: View {
             // entered contest whose field has been generated, not just the
             // currently-selected one.
             if let cachedLB = vm.cachedLeaderboard(for: tournament.id), !cachedLB.isEmpty,
-               userScoringLoaded || !cachedLB.contains(where: { $0.points > 0 }) {
+               userScoringLoaded || !cachedLB.contains(where: { $0.points > 0 }),
+               DFSViewModel.rankIsMeaningful(cachedLB, userTotal: lineupScore, entryCount: tournament.entryCount) {
                 let higherCount = cachedLB.filter { $0.points > lineupScore }.count
                 return higherCount + 1
             }
