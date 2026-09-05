@@ -1549,7 +1549,12 @@ struct DFSLiveContestView: View {
 
                 // Football/soccer: full-width scrollable stat-chip row under
                 // the name — replaces the old cramped 100pt stat column.
-                if (isFootball || isSoccer) && !hideOpponentPick && gameStartedOrDone {
+                // Gate on the stats themselves, not just liveGameInfo state:
+                // a player whose id isn't in the current pool (or whose game
+                // id isn't in liveGameInfo) read as "pre" and lost his chip
+                // row while the header already said "Half" — the leaderboard
+                // showed points with no box score.
+                if (isFootball || isSoccer) && !hideOpponentPick && (gameStartedOrDone || liveStats != nil) {
                     DFSStatChipsRow(chips: {
                         guard let stats = liveStats else { return [] }
                         return isFootball
