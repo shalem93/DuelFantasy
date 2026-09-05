@@ -3023,6 +3023,22 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 }
             }
         }
+        // Game state, carried as pseudo-stats so the roster view can show
+        // "Q4 3:56" / "Final" next to each player without another fetch:
+        // _ST 0 pre / 1 in / 2 post, _P period, _CK clock in seconds.
+        // Football players play once a week, so the summing merge is safe.
+        var status: [String: Double] = [:]
+        if let header = json["header"] as? [String: Any],
+           let comps = header["competitions"] as? [[String: Any]],
+           let st = comps.first?["status"] as? [String: Any] {
+            let state = ((st["type"] as? [String: Any])?["state"] as? String) ?? "pre"
+            status["_ST"] = state == "in" ? 1 : (state == "post" ? 2 : 0)
+            status["_P"] = Double((st["period"] as? Int) ?? 0)
+            if let clock = st["displayClock"] as? String {
+                let parts = clock.split(separator: ":").compactMap { Double($0) }
+                if parts.count == 2 { status["_CK"] = parts[0] * 60 + parts[1] }
+            }
+        }
         return byID.map { fullID, lookup in
             let fpts = BestBallScoringEngine.nflFantasyPoints(
                 passYds: Int(lookup["PYDS"] ?? 0), passTD: Int(lookup["PTD"] ?? 0),
@@ -3031,7 +3047,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 recYds: Int(lookup["RECYDS"] ?? 0), receptions: Int(lookup["REC"] ?? 0),
                 recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0)
             )
-            return (fullID, fpts, lookup)
+            return (fullID, fpts, lookup.merging(status) { a, _ in a })
         }
     }
 
