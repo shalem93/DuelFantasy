@@ -493,12 +493,21 @@ struct DFSLiveContestView: View {
                     let rawPts = livePts ?? (gameStartedOrDone ? 0.0 : player.projectedPoints)
                     let displayPts = isMVP ? rawPts * 1.5 : rawPts
                     HStack(spacing: 12) {
-                        Text(isMVP ? "MVP" : player.position)
-                            .font(.caption2.weight(.bold))
+                        // Three-letter positions (soccer DEF/MID/FWD, FLEX,
+                        // SFLEX) don't fit a 28pt circle — they truncated to
+                        // nothing, so only "GK" showed on soccer lineups.
+                        // Match the field rows: capsule + smaller type when
+                        // the label is longer than two characters.
+                        let posLabel = isMVP ? "MVP" : player.position
+                        let widePos = isMVP || posLabel.count > 2
+                        Text(posLabel)
+                            .font(.system(size: widePos ? 9 : 11, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .foregroundStyle(isMVP ? .black : .white)
-                            .frame(width: 28, height: 28)
+                            .frame(width: widePos ? 40 : 28, height: 28)
                             .background(isMVP ? Color.yellow : brandPurple)
-                            .clipShape(isMVP ? AnyShape(Capsule()) : AnyShape(Circle()))
+                            .clipShape(widePos ? AnyShape(Capsule()) : AnyShape(Circle()))
 
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
