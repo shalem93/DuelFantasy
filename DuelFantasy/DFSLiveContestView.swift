@@ -1022,12 +1022,15 @@ struct DFSLiveContestView: View {
         let fpts = livePts ?? (gameStartedOrDone ? 0.0 : player.projectedPoints)
 
         return HStack(spacing: 8) {
+            let widePos = player.position.count > 2
             Text(player.position)
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: widePos ? 8 : 9, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
+                .frame(width: widePos ? 34 : 24, height: 24)
                 .background(brandPurple.opacity(0.7))
-                .clipShape(Circle())
+                .clipShape(widePos ? AnyShape(Capsule()) : AnyShape(Circle()))
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
