@@ -2979,10 +2979,21 @@ nonisolated final class SupabaseService {
                 case matchupResult = "matchup_result"
             }
         }
+        // Scorer version stamp on every player's stats. Builds before the
+        // categorized football parser wrote uncategorized YDS/TD (pass + rush
+        // yards merged and scored as both — Noah Kim 11.0 stored as 28.8),
+        // and any league member on such a build rewrites EVERY member's
+        // row when they open the league. The bestball_weekly_scores trigger
+        // refuses to overwrite a stamped row with an unstamped one, so once
+        // a current build scores a row it stays correct.
+        var stamped = playerStats
+        for pid in Set(playerPoints.keys).union(playerStats.keys) {
+            stamped[pid, default: [:]]["_V"] = 2
+        }
         let payload = Payload(
             leagueId: leagueID, memberId: memberID, week: week,
             totalPoints: totalPoints, scoringPlayerIds: scoringPlayerIDs,
-            playerPoints: playerPoints, playerStats: playerStats,
+            playerPoints: playerPoints, playerStats: stamped,
             opponentMemberId: opponentMemberID, matchupResult: matchupResult
         )
         try await requestNoResponse(url: url, method: "POST", body: payload, bearerToken: accessToken, preferUpsert: true)

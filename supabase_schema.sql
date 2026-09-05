@@ -1686,3 +1686,34 @@ create policy bbt_w_insert_auth on public.bbt_week_points for insert to authenti
 create policy bbt_w_update_auth on public.bbt_week_points for update to authenticated using (true);
 
 select pg_notify('pgrst', 'reload schema');
+
+-- ---------------------------------------------------------------------------
+-- Best Ball weekly scores: scorer-version guard (Sep 2026)
+-- Builds before the categorized football parser wrote uncategorized
+-- YDS/TD stats and double-scored yardage; any league member on such a
+-- build rewrites every member's weekly row when they open the league.
+-- Current builds stamp "_V" into each player's stats. Once a row carries
+-- a stamp, an unstamped (old-build) write is silently skipped.
+-- ---------------------------------------------------------------------------
+create or replace function public.bb_weekly_scores_version_guard()
+returns trigger language plpgsql as $$
+declare
+  old_stamped boolean;
+  new_stamped boolean;
+begin
+  select exists (select 1 from jsonb_each(coalesce(old.player_stats, '{}'::jsonb)) e where e.value ? '_V')
+    into old_stamped;
+  select exists (select 1 from jsonb_each(coalesce(new.player_stats, '{}'::jsonb)) e where e.value ? '_V')
+    into new_stamped;
+  if old_stamped and not new_stamped then
+    return null;   -- keep the current-build row; drop the old-build write
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists bb_weekly_scores_version_guard on public.bestball_weekly_scores;
+create trigger bb_weekly_scores_version_guard
+  before update on public.bestball_weekly_scores
+  for each row execute function public.bb_weekly_scores_version_guard();
+
