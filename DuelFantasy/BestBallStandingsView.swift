@@ -122,19 +122,21 @@ struct BestBallStandingsView: View {
 
             Button {
                 let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
-                let maxWeek = min(max(league.currentWeek, realWeek), league.totalWeeks)
+                // One week past the current one is browsable so next week's
+                // matchups are visible before they start.
+                let maxWeek = min(max(league.currentWeek, realWeek) + 1, league.totalWeeks)
                 if viewModel.selectedWeek < maxWeek {
                     viewModel.selectedWeek += 1
                     viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
                 }
             } label: {
                 let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
-                let maxWeek = min(max(league.currentWeek, realWeek), league.totalWeeks)
+                let maxWeek = min(max(league.currentWeek, realWeek) + 1, league.totalWeeks)
                 Image(systemName: "chevron.right")
                     .font(.headline)
                     .foregroundStyle(viewModel.selectedWeek < maxWeek ? brandPurple : .secondary)
             }
-            .disabled(viewModel.selectedWeek >= min(max(league.currentWeek, BestBallSeasonHelper.currentWeekNumber(for: league.sport)), league.totalWeeks))
+            .disabled(viewModel.selectedWeek >= min(max(league.currentWeek, BestBallSeasonHelper.currentWeekNumber(for: league.sport)) + 1, league.totalWeeks))
         }
         .padding(14)
         .background(.white)

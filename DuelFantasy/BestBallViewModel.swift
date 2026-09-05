@@ -67,10 +67,10 @@ enum BestBallDraftNotifier {
 struct LeagueMatchupPreview {
     let myName: String
     let opponentName: String
-    let myScore: Double
-    let opponentScore: Double
-    let myGamesPlayed: Int
-    let opponentGamesPlayed: Int
+    var myScore: Double
+    var opponentScore: Double
+    var myGamesPlayed: Int
+    var opponentGamesPlayed: Int
     let week: Int
     /// "3-2" style H2H records from standings (nil pre-season).
     var myRecord: String? = nil
@@ -280,6 +280,90 @@ final class BestBallViewModel {
     /// Reload My Leagues when the list is empty OR stale — the old
     /// empty-only guard meant a partial/failed load could freeze a wrong
     /// list for the whole session.
+    private var livePreviewRefreshedAt: [String: Date] = [:]
+
+    /// Live scores for the hub's matchup cards. The previews are built from
+    /// the persisted weekly scores, which only update when someone opens
+    /// the league (refreshLiveScores) — so a card read 88.5 vs 100.3 while
+    /// the league view, opened a moment later, showed 121.7 vs 95.4. During
+    /// a live week, score my matchup's two rosters directly, update the
+    /// card, and persist the totals so every device's card agrees.
+    func refreshLivePreviews() async {
+        guard let token = accessToken else { return }
+        for league in myLeagues where league.status == "active" {
+            guard let myMembership = myMemberships.first(where: { $0.leagueId == league.id }) else { continue }
+            let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
+            let week = min(realWeek, league.schedule.count)
+            guard week > 0, let preview = leagueMatchupPreviews[league.id], preview.week == week else { continue }
+            let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+            let endPlusDay = Calendar.current.date(byAdding: .day, value: 1, to: end) ?? end
+            guard Date() >= start, Date() <= endPlusDay else { continue }
+            if let last = livePreviewRefreshedAt[league.id], Date().timeIntervalSince(last) < 120 { continue }
+            livePreviewRefreshedAt[league.id] = Date()
+
+            var opponentID: String?
+            for pair in league.schedule[week - 1] where pair.count == 2 {
+                if pair[0] == myMembership.id { opponentID = pair[1]; break }
+                if pair[1] == myMembership.id { opponentID = pair[0]; break }
+            }
+            guard let oppID = opponentID,
+                  let pickRecords = try? await SupabaseService.shared.fetchDraftPicks(leagueID: league.id, accessToken: token) else { continue }
+            let picks = pickRecords.map { $0.toModel() }
+            var playerPositions: [String: String] = [:]
+            for pick in picks { playerPositions[pick.playerID] = pick.playerPosition }
+
+            var totals: [String: (total: Double, games: Int)] = [:]
+            for memberID in [myMembership.id, oppID] {
+                let ids = picks.filter { $0.memberID == memberID }.map(\.playerID)
+                guard !ids.isEmpty,
+                      let result = try? await scoringProvider.fetchWeeklyPointsWithStats(
+                        sport: league.sport, playerIDs: ids, weekStartDate: start, weekEndDate: end
+                      ),
+                      !result.playerPoints.isEmpty else { continue }
+                let effective: [String: Double] = league.isDingersOnly
+                    ? result.playerStats.mapValues { $0["HR"] ?? 0 }
+                    : result.playerPoints
+                let (total, scoringIDs) = BestBallScoringEngine.bestBallScore(
+                    playerPoints: effective,
+                    playerPositions: playerPositions,
+                    sport: league.sport,
+                    scoringSlots: league.scoringSlots,
+                    pitcherSlots: league.pitcherSlots,
+                    batterSlots: league.batterSlots,
+                    scoringMode: league.scoringMode,
+                    nflQB: league.nflQbStarters,
+                    nflRB: league.nflRbStarters,
+                    nflWR: league.nflWrStarters,
+                    nflTE: league.nflTeStarters,
+                    nflFLEX: league.nflFlexStarters,
+                    nflSFLEX: league.nflSflexStarters,
+                    eplGK: league.eplGkStarters ?? 1,
+                    eplDEF: league.eplDefStarters ?? 3,
+                    eplMID: league.eplMidStarters ?? 4,
+                    eplFWD: league.eplFwdStarters ?? 2,
+                    eplFLEX: league.eplFlexStarters ?? 1
+                )
+                totals[memberID] = (total, result.playerPoints.count)
+                try? await SupabaseService.shared.upsertWeeklyScore(
+                    leagueID: league.id, memberID: memberID, week: week,
+                    totalPoints: total, scoringPlayerIDs: scoringIDs,
+                    playerPoints: result.playerPoints, playerStats: result.playerStats,
+                    opponentMemberID: memberID == myMembership.id ? oppID : myMembership.id,
+                    accessToken: token
+                )
+            }
+            guard var updated = leagueMatchupPreviews[league.id], updated.week == week else { continue }
+            // Zero-clobber: a fetch that came back empty never wipes a score.
+            if let mine = totals[myMembership.id], mine.total > 0 || updated.myScore == 0 {
+                updated.myScore = mine.total; updated.myGamesPlayed = mine.games
+            }
+            if let theirs = totals[oppID], theirs.total > 0 || updated.opponentScore == 0 {
+                updated.opponentScore = theirs.total; updated.opponentGamesPlayed = theirs.games
+            }
+            leagueMatchupPreviews[league.id] = updated
+        }
+    }
+
     func refreshMyLeaguesIfStale(maxAge: TimeInterval = 60) async {
         if myLeagues.isEmpty
             || myLeaguesLoadedAt == nil

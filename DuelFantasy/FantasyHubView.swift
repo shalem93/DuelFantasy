@@ -174,6 +174,7 @@ struct FantasyHubView: View {
                 // empty-only guard once froze a partially-loaded list (a
                 // single league) for the whole session.
                 await bestBallViewModel.refreshMyLeaguesIfStale()
+                await bestBallViewModel.refreshLivePreviews()
             }
             // Load past results keyed on accessToken — `.task(id:)` fires
             // both on initial appearance AND every time the id changes,
@@ -186,6 +187,7 @@ struct FantasyHubView: View {
             .task(id: bestBallViewModel.accessToken) {
                 if bestBallViewModel.accessToken != nil {
                     await bestBallViewModel.refreshMyLeaguesIfStale()
+                    await bestBallViewModel.refreshLivePreviews()
                 }
             }
             .task(id: tennisBracketViewModel.accessToken) {
