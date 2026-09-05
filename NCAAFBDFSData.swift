@@ -801,15 +801,47 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         struct Summary { let games: Int; let avgFPTS: Double; let fetchedAt: Date }
         private let lock = NSLock()
         private var store: [String: Summary] = [:]
+        /// Last-season summaries never change — persisted so the slate
+        /// build pays the ~1,000 last-season fetches once per device, not
+        /// once per launch (games-played history is a bot signal now).
+        private var persistent: [String: [Double]] = [:]
+        private var persistentDirty = false
+        private static var fileURL: URL? {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("cfb_gamelog_lastseason_v1.json")
+        }
+        private init() {
+            if let url = Self.fileURL, let data = try? Data(contentsOf: url),
+               let decoded = try? JSONDecoder().decode([String: [Double]].self, from: data) {
+                persistent = decoded
+            }
+        }
         func get(_ key: String, maxAge: TimeInterval?) -> Summary? {
             lock.lock(); defer { lock.unlock() }
-            guard let s = store[key] else { return nil }
-            if let maxAge, Date().timeIntervalSince(s.fetchedAt) > maxAge { return nil }
-            return s
+            if let s = store[key] {
+                if let maxAge, Date().timeIntervalSince(s.fetchedAt) > maxAge { return nil }
+                return s
+            }
+            // Persisted last-season entries have no age limit.
+            if maxAge == nil, let v = persistent[key], v.count == 2 {
+                return Summary(games: Int(v[0]), avgFPTS: v[1], fetchedAt: .distantPast)
+            }
+            return nil
         }
-        func set(_ key: String, _ s: Summary) {
+        func set(_ key: String, _ s: Summary, persist: Bool = false) {
             lock.lock(); defer { lock.unlock() }
             store[key] = s
+            if persist, s.games > 0 {
+                persistent[key] = [Double(s.games), s.avgFPTS]
+                persistentDirty = true
+            }
+        }
+        func flush() {
+            lock.lock(); defer { lock.unlock() }
+            guard persistentDirty, let url = Self.fileURL,
+                  let data = try? JSONEncoder().encode(persistent) else { return }
+            try? data.write(to: url, options: .atomic)
+            persistentDirty = false
         }
     }
 
@@ -841,7 +873,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let games = log.count
         let avg = games > 0 ? log.reduce(0.0) { $0 + $1.fantasyPoints } / Double(games) : 0
         let summary = GameLogSummaryCache.Summary(games: games, avgFPTS: avg, fetchedAt: Date())
-        cache.set(key, summary)
+        cache.set(key, summary, persist: !isCurrentSeason)
         return summary
     }
 
@@ -888,8 +920,12 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             teamsPlayed.insert(player.team)
         }
 
-        // Phase 2: last season only where it still matters (team unplayed).
-        let needLast = fetchable.filter { (curByID[$0.id]?.games ?? 0) == 0 && !teamsPlayed.contains($0.team) }
+        // Phase 2: last season for EVERY priced player. Projection rule 3
+        // only needs it for unplayed teams, but the bots now weight by
+        // games-played history (a proven starter with a full season of
+        // logs vs. a one-game wonder), so it's fetched for all — persisted
+        // on disk after the first load, so this is a one-time cost.
+        let needLast = fetchable
         var lastByID: [String: GameLogSummaryCache.Summary] = [:]
         for chunk in stride(from: 0, to: needLast.count, by: 32).map({ Array(needLast[$0..<min($0 + 32, needLast.count)]) }) {
             let results: [(String, GameLogSummaryCache.Summary)] = await withTaskGroup(of: (String, GameLogSummaryCache.Summary).self) { group in
@@ -904,6 +940,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             }
             for (id, s) in results { lastByID[id] = s }
         }
+        GameLogSummaryCache.shared.flush()
 
         var projections: [String: Double] = [:]
         for player in players {
@@ -961,9 +998,13 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
 
         let updated = players.map { player -> DFSPlayer in
             let isStarter = starterIDs.contains(player.id)
+            // Games with a stat line, this season + last — the bots'
+            // "proven volume" signal (see DFSBotGenerator CFB showdown weighting).
+            let history = (curByID[player.id]?.games ?? 0) + (lastByID[player.id]?.games ?? 0)
             guard let proj = projections[player.id] else {
                 var copy = player
                 copy.isConfirmedActive = isStarter
+                copy.gamesPlayed = history
                 return copy
             }
             var copy = DFSPlayer(
@@ -974,7 +1015,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             )
             copy.isConfirmedActive = isStarter
             copy.playedRecently = player.playedRecently
-            copy.gamesPlayed = player.gamesPlayed
+            copy.gamesPlayed = history
             return copy
         }
         let nonZero = updated.filter { $0.projectedPoints > 0 }.count

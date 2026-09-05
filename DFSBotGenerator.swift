@@ -620,6 +620,16 @@ nonisolated struct DFSBotGenerator: Sendable {
         // starts late Aug and shouldn't be veteran-faded).
         let isFootballPreseason = effectiveSport == "NFL"
             && Calendar.current.component(.month, from: Date()) == 8
+        // CFB showdown: put game-log production on the salary scale so the
+        // two can be blended (mean $K per mean projected point of the pool).
+        let cfbStatScale: Double = {
+            guard effectiveSport == "CFB", isSingleGame else { return 0 }
+            let withProj = botPool.filter { $0.projectedPoints > 0 }
+            guard withProj.count >= 4 else { return 0 }
+            let meanSal = withProj.reduce(0.0) { $0 + Double($1.salary) / 1000.0 } / Double(withProj.count)
+            let meanProj = withProj.reduce(0.0) { $0 + $1.projectedPoints } / Double(withProj.count)
+            return meanProj > 0 ? meanSal / meanProj : 0
+        }()
 
         // Single-game & soccer: randomly exclude players to force different combinations.
         // Soccer pools are tiny (~22 starters for 8 slots) so excluding 3-6 players
@@ -842,6 +852,15 @@ nonisolated struct DFSBotGenerator: Sendable {
                 if let requiredPos = slots[slotIndex] {
                     affordable = affordable.filter { playerMatchesSlot($0, slot: requiredPos, isSingleGame: isSingleGame) }
                 }
+                // Football: one QB per team. Two quarterbacks from the same
+                // side means one of them is the backup.
+                if effectiveSport == "NFL" || effectiveSport == "CFB" {
+                    let qbTeams = Set(selectedBySlot.values.filter { $0.position == "QB" }.map(\.team))
+                    if !qbTeams.isEmpty {
+                        let filtered = affordable.filter { !($0.position == "QB" && qbTeams.contains($0.team)) }
+                        if !filtered.isEmpty { affordable = filtered }
+                    }
+                }
 
                 // NHL goalie handling: Remove backup goalies from the pool.
                 // For main slate (G slot): filter affordable to only starting goalies.
@@ -957,6 +976,18 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // converged — a regen produced 60 identical lineups
                         // out of 2000.
                         var salaryProj = max(Double(p.salary) / 1000.0, 0.5) * Double.random(in: 0.65...1.35)
+                        // CFB in-season: blend DK's price with what the game
+                        // log actually says — per-game average, discounted
+                        // when the history is thin. A player with a full
+                        // season of logs and a high average is the week-1
+                        // target; a one-game line is not proof of anything.
+                        if effectiveSport == "CFB", cfbStatScale > 0 {
+                            let gp = p.gamesPlayed ?? 0
+                            let confidence: Double = gp >= 8 ? 1.0 : gp >= 5 ? 0.85 : gp >= 2 ? 0.7 : gp >= 1 ? 0.55 : 0.4
+                            let statProj = max(p.projectedPoints, 0.5) * cfbStatScale * confidence
+                            let salaryPart = max(Double(p.salary) / 1000.0, 0.5)
+                            salaryProj = (0.5 * salaryPart + 0.5 * statProj) * Double.random(in: 0.7...1.3)
+                        }
                         // PRESEASON weighting, mirroring how a sharp human
                         // reads August football:
                         // 1. Team has a readable previous game → whoever sat
@@ -1280,6 +1311,13 @@ nonisolated struct DFSBotGenerator: Sendable {
             var affordable = fb_pool.filter { $0.salary <= fb_budget - reserveRest }
             if let requiredPos = slots[pickIndex] {
                 affordable = affordable.filter { playerMatchesSlot($0, slot: requiredPos, isSingleGame: isSingleGame) }
+            }
+            if effectiveSport == "NFL" || effectiveSport == "CFB" {
+                let qbTeams = Set(fallback.filter { $0.position == "QB" }.map(\.team))
+                if !qbTeams.isEmpty {
+                    let filtered = affordable.filter { !($0.position == "QB" && qbTeams.contains($0.team)) }
+                    if !filtered.isEmpty { affordable = filtered }
+                }
             }
             // If the reserve math leaves no affordable option, relax it: any unused player
             // that fits the remaining budget for this single pick is acceptable. Better to
