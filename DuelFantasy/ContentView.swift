@@ -1062,6 +1062,16 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
+            // Returning to the foreground: re-check the App Store version so a
+            // build that ships while the app sits suspended for days still
+            // hits the update wall (launch-only checking let stale builds
+            // keep writing double-counted Best Ball rows). Hourly throttle
+            // inside the checker keeps this cheap.
+            Task {
+                if let info = await AppVersionChecker.shared.checkForUpdate() {
+                    await MainActor.run { pendingUpdate = info }
+                }
+            }
             // Returning to the foreground: grade pick'em right away — the 60s
             // settlement loop keeps sleeping through backgrounding, so games
             // that finished while the app was closed otherwise wait up to a
