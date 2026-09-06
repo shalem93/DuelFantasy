@@ -1841,6 +1841,14 @@ final class DFSViewModel {
                 return firstGame
             }
         }
+        // A contest from an earlier slate day than the loaded slate whose
+        // games didn't resolve above (window/SG ids absent) must not derive
+        // a lock from the NEW day's games — it's locked, not "Kickoff 7:30 PM".
+        if let day = Self.embeddedSlateDay(from: t.id),
+           let latest = slateGames.map({ Self.etCalendar.startOfDay(for: $0.startTime.addingTimeInterval(-4 * 3600)) }).max(),
+           day < latest {
+            return .distantPast
+        }
         if t.tournamentType.isEvening {
             // Evening tournaments lock at the first evening game
             let eveningCutoff: Date = {
@@ -2562,6 +2570,54 @@ final class DFSViewModel {
 
     /// Call this when the DFS tab appears to ensure entries are always fresh,
     /// even if the initial fetch during loadSlate() failed silently.
+    /// Mint placeholders for entered contests the loaded slate doesn't carry:
+    /// no slate at all, OR a contest from the previous slate day still live
+    /// after the tab rolled to tomorrow (its games ride along as carry-over,
+    /// so the server's window/game ids resolve real pools + lock times).
+    /// Same-day instance ids (#2 lineups) come from ensureInstanceTournamentsExist.
+    private func mintPlaceholderTournaments(token: String) async {
+            for tid in enteredTournamentIDs where !tournaments.contains(where: { $0.id == tid })
+                && !tournaments.contains(where: { $0.id == baseTournamentID(tid) }) {
+                let record = try? await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
+                // Cache the server lock time so isEntryUpcoming/lockTimeForTournament
+                // resolve correctly without a live slate (otherwise these show
+                // "Upcoming" forever, even after the game ended).
+                if let lt = record?.lockTime { serverLockTimes[tid] = lt }
+                let single = record?.isSingleGame ?? tid.contains("-sg-")
+                let parts = tid.split(separator: "-").map(String.init)
+                let sgGameID: String? = (parts.count >= 4 && parts[2] == "sg") ? parts[3] : nil
+                tournaments.append(DFSTournament(
+                    id: tid,
+                    title: record?.title ?? "\(sport) Contest",
+                    league: sport,
+                    // A server row can carry entry_count = 0 (written at
+                    // submit time, before the field is built). A stub
+                    // synthesized with entryCount 0 poisons refreshLive:
+                    // saved bots get trimmed to prefix(0), the field goes
+                    // empty, and the user-entry injection indexed
+                    // fieldEntries[count - 1] on an empty array → crash.
+                    // Fall back to the tid's size suffix (never 0).
+                    entryCount: {
+                        if let n = record?.totalEntries, n > 0 { return n }
+                        return Self.entryCountFromTournamentID(tid)
+                    }(),
+                    // Golf lineups are 6, not the team-sport 8 — an
+                    // 8-size PGA stub made every saved 6-player bot
+                    // read as "wrong shape" and the builder demand 8.
+                    lineupSize: single || sport == "PGA" ? 6 : 8,
+                    salaryCap: 50000,
+                    isSingleGame: single,
+                    // Type from the tid's token, not just "-sg-": a
+                    // "-night-"/"-aft-"/"-early-" entry stub typed as
+                    // .main rendered "Main Slate" on the lobby card
+                    // until the real slate loaded and corrected it.
+                    tournamentType: DFSTournamentType.from(tournamentID: tid),
+                    gameID: sgGameID,
+                    windowGameIDs: record?.windowGameIDs
+                ))
+            }
+    }
+
     func fetchEntriesIfNeeded() async {
         guard let userID, let token = accessToken else { return }
         // Skip if we already have entries populated
@@ -2571,9 +2627,19 @@ final class DFSViewModel {
             let allUserEntries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
             let matched: [DFSEntryRecord]
             if let mainID = tournaments.first?.id {
-                // Normal path: filter to the active slate's day.
+                // Normal path: this slate's day, PLUS any entry from a slate
+                // day that hasn't rolled over (4am ET) — see loadSlate. Their
+                // placeholder tournaments are minted below so pre-cache and
+                // refresh find them after the tab rolls to tomorrow's slate.
                 let prefix = sportDatePrefix(from: mainID)
-                matched = allUserEntries.filter { $0.tournamentID.hasPrefix(prefix) }
+                let sportOnly = sport.lowercased() + "-"
+                let currentDay = Self.currentSlateDayET()
+                matched = allUserEntries.filter { e in
+                    if e.tournamentID.hasPrefix(prefix) { return true }
+                    guard e.tournamentID.hasPrefix(sportOnly),
+                          let day = Self.embeddedSlateDay(from: e.tournamentID) else { return false }
+                    return day >= currentDay
+                }
             } else {
                 // The live slate failed to build (e.g. a single-game night DK
                 // only posted as showdown, or the game already started and DK
@@ -2599,47 +2665,7 @@ final class DFSViewModel {
             if !matched.isEmpty {
                 enteredTournamentIDs = Set(matched.map(\.tournamentID))
                 userEntryRecords = Dictionary(grouping: matched, by: \.tournamentID)
-                // When the slate failed to build there are no base tournaments to
-                // clone, so synthesize a tournament object per entered contest
-                // from the server record. Without this the card has no title /
-                // metadata and won't render. (Mirrors the PGA recent-entries path.)
-                if tournaments.first?.id == nil {
-                    for tid in Set(matched.map(\.tournamentID)) where !tournaments.contains(where: { $0.id == tid }) {
-                        let record = try? await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
-                        // Cache the server lock time so isEntryUpcoming/lockTimeForTournament
-                        // resolve correctly without a live slate (otherwise these show
-                        // "Upcoming" forever, even after the game ended).
-                        if let lt = record?.lockTime { serverLockTimes[tid] = lt }
-                        let single = record?.isSingleGame ?? tid.contains("-sg-")
-                        tournaments.append(DFSTournament(
-                            id: tid,
-                            title: record?.title ?? "\(sport) Contest",
-                            league: sport,
-                            // A server row can carry entry_count = 0 (written at
-                            // submit time, before the field is built). A stub
-                            // synthesized with entryCount 0 poisons refreshLive:
-                            // saved bots get trimmed to prefix(0), the field goes
-                            // empty, and the user-entry injection indexed
-                            // fieldEntries[count - 1] on an empty array → crash.
-                            // Fall back to the tid's size suffix (never 0).
-                            entryCount: {
-                                if let n = record?.totalEntries, n > 0 { return n }
-                                return Self.entryCountFromTournamentID(tid)
-                            }(),
-                            // Golf lineups are 6, not the team-sport 8 — an
-                            // 8-size PGA stub made every saved 6-player bot
-                            // read as "wrong shape" and the builder demand 8.
-                            lineupSize: single || sport == "PGA" ? 6 : 8,
-                            salaryCap: 50000,
-                            isSingleGame: single,
-                            // Type from the tid's token, not just "-sg-": a
-                            // "-night-"/"-aft-"/"-early-" entry stub typed as
-                            // .main rendered "Main Slate" on the lobby card
-                            // until the real slate loaded and corrected it.
-                            tournamentType: DFSTournamentType.from(tournamentID: tid)
-                        ))
-                    }
-                }
+                await mintPlaceholderTournaments(token: token)
                 ensureInstanceTournamentsExist()
             }
         } catch {
@@ -2758,11 +2784,23 @@ final class DFSViewModel {
                     print("[DFS] Failed to fetch user entries on slate load: \(error.localizedDescription)")
                     allUserEntries = []
                 }
-                let todayEntries = allUserEntries.filter { $0.tournamentID.hasPrefix(prefix) }
+                // This slate's entries PLUS any entry from a slate day that
+                // hasn't rolled over yet (4am ET): after midnight the tab
+                // shows tomorrow's slate while a late game is still on, and
+                // the user's live contests must stay in Active Contests.
+                let sportOnly = sport.lowercased() + "-"
+                let currentDay = Self.currentSlateDayET()
+                let todayEntries = allUserEntries.filter { e in
+                    if e.tournamentID.hasPrefix(prefix) { return true }
+                    guard e.tournamentID.hasPrefix(sportOnly),
+                          let day = Self.embeddedSlateDay(from: e.tournamentID) else { return false }
+                    return day >= currentDay
+                }
                 enteredTournamentIDs = Set(todayEntries.map(\.tournamentID))
                 userEntryRecords = Dictionary(grouping: todayEntries, by: \.tournamentID)
                 // Re-create instance tournaments so they appear in "Your Lineups"
                 ensureInstanceTournamentsExist()
+                await mintPlaceholderTournaments(token: token)
 
                 // PGA: Also include recent entries from previous events (last 7 days)
                 // so they show as active contests in the locked view until settled.

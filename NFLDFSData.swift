@@ -242,7 +242,14 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // 6. Build tournaments using shared builder
-        let slateDate = events.first?.date ?? Date()
+        let carryOverIDs: Set<String> = {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
+            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
+        }()
+        let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first?.date ?? Date()
         let tournamentID = "nfl-\(dateKey(for: slateDate))"
         let isSingleGame = includedGames.count == 1
 
@@ -265,8 +272,13 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         let afternoonGames = dayGames.filter { kickHourET($0) >= 15.0 }
         // Only carve when a real day slate remains and something is
         // actually being excluded.
-        let mainWindow: [String]? = (dayGames.count >= 2 && dayGames.count < includedGames.count)
+        var mainWindow: [String]? = (dayGames.count >= 2 && dayGames.count < includedGames.count)
             ? dayGames.map(\.id) : nil
+        // A carry-over live game never joins Main (e.g. SNF still on after
+        // midnight with MNF loaded): scope Main to the slate's own games.
+        if !carryOverIDs.isEmpty, mainWindow == nil {
+            mainWindow = includedGames.filter { !carryOverIDs.contains($0.id) }.map(\.id)
+        }
         var windowSlates: [DFSWindowSlate] = []
         if afternoonGames.count >= 2, afternoonGames.count < dayGames.count {
             windowSlates.append(DFSWindowSlate(token: "aft", title: "Afternoon Only", gameIDs: afternoonGames.map(\.id)))
@@ -284,6 +296,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
             mainWindowGameIDs: mainWindow,
+            sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates
         )
 
@@ -409,8 +422,11 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         let liveIsStale = !liveEvents.isEmpty
             && liveEvents.allSatisfy { calendar.startOfDay(for: $0.date) < todayStart }
             && preEvents.contains { calendar.startOfDay(for: $0.date) >= todayStart }
+        // Carry-over (see NCAAFBDFSData): a still-live game from the previous
+        // day rides along after the upcoming day's games.
+        let carryOver = liveIsStale ? liveEvents : []
         if liveIsStale {
-            print("[NFL-DFS] Live game(s) from a previous day still running — showing the upcoming day instead")
+            print("[NFL-DFS] Live game(s) from a previous day still running — showing the upcoming day (+\(carryOver.count) carry-over live)")
         }
 
         // Pick the best game day cluster
@@ -432,7 +448,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             let sameDayPost = postEvents.filter { calendar.startOfDay(for: $0.date) == nearestDay }
             let combined = sameDayPre + sameDayPost
             print("[NFL-DFS] Found \(combined.count) upcoming events for \(dateKey(for: nearestDay))")
-            return combined.sorted { $0.date < $1.date }
+            return combined.sorted { $0.date < $1.date } + carryOver
         }
 
         // All games finished: show most recent completed day

@@ -377,11 +377,19 @@ extension SupabaseService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let prefer { request.setValue(prefer, forHTTPHeaderField: "Prefer") }
         request.httpBody = body
-        let (data, response) = try await URLSession.shared.data(for: request)
+        var (data, response) = try await URLSession.shared.data(for: request)
+        // Expired session: the main request funnels refresh + retry on 401;
+        // this helper didn't, so "Save Changes" surfaced "JWT expired".
+        if let http = response as? HTTPURLResponse, http.statusCode == 401,
+           let refreshed = await tokenRefreshProvider?(), !refreshed.isEmpty {
+            request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
+            (data, response) = try await URLSession.shared.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             let text = String(data: data, encoding: .utf8) ?? ""
-            throw NSError(domain: "SupabaseBBT", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code) \(text.prefix(200))"])
+            let friendly = code == 401 ? "Session expired — please sign in again" : "HTTP \(code) \(text.prefix(200))"
+            throw NSError(domain: "SupabaseBBT", code: code, userInfo: [NSLocalizedDescriptionKey: friendly])
         }
         return data
     }

@@ -1097,6 +1097,16 @@ final class BestBallViewModel {
                 await purgeFutureWeekScores(leagueID: leagueID, token: token)
                 let standingRecords = try await SupabaseService.shared.fetchStandings(leagueID: leagueID, accessToken: token)
                 standings = standingRecords.map { $0.toModel() }
+                // One source of truth: the Standings tab and the matchup cards
+                // must agree, so standings are derived from the weekly rows on
+                // this device (the standings table is written by whichever
+                // member's phone last rebuilt it — with ITS week totals — and
+                // read 159.3 while the matchup row said 134.8).
+                if let league = currentLeague, !weeklyScores.isEmpty, !currentMembers.isEmpty {
+                    standings = BestBallScoringEngine.computeStandings(
+                        weeklyScores: weeklyScores, members: currentMembers, scoringMode: league.scoringMode
+                    )
+                }
 
                 // Set selected week to current (capped to real calendar week to avoid showing future weeks)
                 if let league = currentLeague {
@@ -1955,6 +1965,12 @@ final class BestBallViewModel {
 
             if let league = currentLeague {
                 loadMatchupsForWeek(week: selectedWeek, league: league)
+                // Keep Standings on the same rows the matchup cards use.
+                if !currentMembers.isEmpty {
+                    standings = BestBallScoringEngine.computeStandings(
+                        weeklyScores: weeklyScores, members: currentMembers, scoringMode: league.scoringMode
+                    )
+                }
             }
         } catch {
             // Silently continue on live poll errors
