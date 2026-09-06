@@ -554,16 +554,15 @@ struct DFSLiveContestView: View {
                                         .clipShape(Capsule())
                                 }
                                 battingOrderBadge(player.id)
-                                // CHIP sports only (football/soccer): status
-                                // inline next to the % pill — their stats are
-                                // a chip row, so a stacked status line made
-                                // the row tall. Other sports keep it below.
-                                if isFootball || isSoccer, let stats = liveStats {
-                                    Text(stats.gameStatus)
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(stats.gameFinal ? .green : .red)
-                                        .lineLimit(1)
-                                }
+                            }
+                            // Football/soccer: game score + matchup on its own
+                            // line ("Final W 24-17 ARI @ CAL"), replacing the
+                            // bare "Q4 3:46" that used to sit inline.
+                            if isFootball || isSoccer {
+                                DFSGameScoreLine(
+                                    info: player.gameID.flatMap { viewModel.liveGameInfo[$0] },
+                                    game: viewModel.slateGames.first(where: { $0.id == player.gameID }),
+                                    team: player.team)
                             }
                             if let stats = liveStats {
                                 if isPGA {
@@ -1348,33 +1347,6 @@ struct DFSLiveContestView: View {
                                     .clipShape(Capsule())
                             }
                             battingOrderBadge(playerID)
-
-                            // CHIP sports only (football/soccer): game status
-                            // inline next to the % pill — their stats live on
-                            // a chip row below, so a separate status line made
-                            // the row a tall, gappy VStack. Column-based box
-                            // scores (NBA/MLB/NHL/PGA/...) keep the status on
-                            // its own line below, as before.
-                            if !hideOpponentPick && (isFootball || isSoccer) {
-                                if let stats = liveStats {
-                                    Text(stats.gameStatus)
-                                        .font(.system(size: 8, weight: .medium))
-                                        .foregroundStyle(stats.gameFinal ? .green : .red)
-                                        .lineLimit(1)
-                                } else if playerGameState == "post" {
-                                    Text("Final")
-                                        .font(.system(size: 8, weight: .medium))
-                                        .foregroundStyle(.green)
-                                } else if playerGameState == "in" {
-                                    Text("Live")
-                                        .font(.system(size: 8, weight: .medium))
-                                        .foregroundStyle(.red)
-                                } else {
-                                    Text("proj")
-                                        .font(.system(size: 8))
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
                         }
 
                         // Game status line (non-chip sports)
@@ -1387,7 +1359,15 @@ struct DFSLiveContestView: View {
                             }
                             .foregroundStyle(.tertiary)
                         } else if isFootball || isSoccer {
-                            // status is inline above
+                            // Game score + matchup from the player's side:
+                            // "Final W 24-17 ARI @ CAL" / "Q4 3:46 17-24 CAL vs ARI"
+                            // / "Sat 3:30 PM ARI @ CAL" before kickoff.
+                            let rowGameID = player?.gameID ?? liveStats?.gameID
+                            DFSGameScoreLine(
+                                info: rowGameID.flatMap { viewModel.liveGameInfo[$0] },
+                                game: viewModel.slateGames.first(where: { $0.id == rowGameID }),
+                                team: player?.team ?? liveStats?.team,
+                                fontSize: 8)
                         } else if isPGA, let stats = liveStats {
                             // Golf: show MC/WD status or round status
                             if stats.gameStatus == "MC" || stats.gameStatus == "WD" || stats.gameStatus == "CUT" {
@@ -2026,5 +2006,77 @@ struct DFSLiveContestView: View {
             .fill(Color(.systemGray5))
             .frame(width: width, height: height)
             .shimmering()
+    }
+}
+
+// MARK: - Game score line
+
+/// "Final W 24-17 ARI @ CAL" under a lineup row: game status + score from
+/// the player's team's perspective (own score first, W/L/T on finals), then
+/// the matchup with the player's team on the left and a touch bolder. Live
+/// games read red, finals green, upcoming rows show the kickoff ("Sat 3:30 PM").
+/// Shared by the live contest rows and the settled standings rows; renders
+/// nothing when neither game info nor a slate game is known.
+struct DFSGameScoreLine: View {
+    let info: DFSGameLiveInfo?
+    let game: DFSSlateGame?
+    let team: String?
+    var fontSize: CGFloat = 9
+
+    private static let kickoffFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "EEE h:mm a"
+        return f
+    }()
+
+    var body: some View {
+        if let line = composed {
+            line
+                .font(.system(size: fontSize, weight: .medium))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var composed: Text? {
+        let away = (info?.awayTeam ?? game?.awayTeam ?? "").uppercased()
+        let home = (info?.homeTeam ?? game?.homeTeam ?? "").uppercased()
+        guard info != nil || game != nil else { return nil }
+        let mine = (team ?? "").uppercased()
+        let isHome = !mine.isEmpty && mine == home
+        let isAway = !mine.isEmpty && mine == away
+        let sideKnown = isHome || isAway
+
+        let state = info?.state ?? game?.state ?? "pre"
+        let status: Text
+        if info?.isPostponed == true {
+            status = Text("PPD").foregroundStyle(Color.orange)
+        } else if let info, state == "post" || state == "in" {
+            let own = isHome ? info.homeScore : info.awayScore
+            let opp = isHome ? info.awayScore : info.homeScore
+            let score = "\(own)-\(opp)"
+            if state == "post" {
+                let wl = sideKnown ? (own > opp ? " W" : own < opp ? " L" : " T") : ""
+                status = Text("Final\(wl) \(score)").foregroundStyle(Color.green)
+            } else {
+                status = Text("\(info.displayStatus) \(score)").foregroundStyle(Color.red)
+            }
+        } else if let kickoff = game?.startTime, state == "pre" {
+            status = Text(Self.kickoffFormatter.string(from: kickoff)).foregroundStyle(Color.secondary)
+        } else {
+            status = Text(state == "post" ? "Final" : (state == "in" ? "Live" : "Pre"))
+                .foregroundStyle(state == "post" ? Color.green : (state == "in" ? Color.red : Color.secondary))
+        }
+
+        guard !away.isEmpty, !home.isEmpty else { return status }
+        let matchup: Text
+        if sideKnown {
+            let opp = isHome ? away : home
+            matchup = Text(mine).fontWeight(.bold) + Text(isHome ? " vs \(opp)" : " @ \(opp)")
+        } else {
+            matchup = Text("\(away) @ \(home)")
+        }
+        return status + Text(" ") + matchup
     }
 }

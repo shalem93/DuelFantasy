@@ -212,6 +212,13 @@ struct DFSPlayerLiveStats: Sendable {
     let gameStatus: String
     /// true when this player's game is finished
     let gameFinal: Bool
+    /// ESPN event ID of the game this row came from (stamped by every
+    /// scoring provider's merge loop) — lets a settled standings row find
+    /// its game's score without a live player pool.
+    var gameID: String? = nil
+    /// Team abbreviation for this row's player when the provider knows it
+    /// (football/soccer) — decides W/L and which side of the score is "ours".
+    var team: String? = nil
 }
 
 /// Races an async operation against a deadline. Throws if the deadline wins.
@@ -4145,7 +4152,9 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -4966,7 +4975,9 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -6219,7 +6230,9 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -8967,7 +8980,9 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -9861,7 +9876,9 @@ nonisolated struct ESPNWNBADFSLiveScoringProvider: DFSLiveScoringProvider, Senda
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 

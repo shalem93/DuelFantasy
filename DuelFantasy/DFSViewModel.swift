@@ -6434,6 +6434,10 @@ final class DFSViewModel {
     var isLoadingPastTournament: Bool = false
     /// Box score stats fetched from ESPN for the past tournament date (keyed by player ID)
     var pastTournamentPlayerStats: [String: DFSPlayerLiveStats] = [:]
+    /// Final/live score + status per game of the presented settled contest,
+    /// keyed by ESPN event ID (matches `DFSPlayerLiveStats.gameID`). Feeds the
+    /// "Final W 24-17 ARI @ CAL" line under each standings row.
+    var pastTournamentGameInfo: [String: DFSGameLiveInfo] = [:]
     var pastTournamentSlateSalaries: [String: Int] = [:]  // tournament-level salary map for fallback
     private var pastTournamentStatsLoaded: String? = nil  // tournament ID for which stats were loaded
 
@@ -6454,6 +6458,14 @@ final class DFSViewModel {
 
     static func cachedPastBoxScore(_ tournamentID: String) -> [String: DFSPlayerLiveStats]? {
         pastBoxScoreCache[tournamentID]
+    }
+    @ObservationIgnored nonisolated(unsafe) private static var pastGameInfoCache: [String: [String: DFSGameLiveInfo]] = [:]
+    static func cachedPastGameInfo(_ tournamentID: String) -> [String: DFSGameLiveInfo]? {
+        pastGameInfoCache[tournamentID]
+    }
+    static func cachePastGameInfo(_ tournamentID: String, _ games: [String: DFSGameLiveInfo]) {
+        if pastGameInfoCache.count > 60 { pastGameInfoCache.removeAll() }
+        pastGameInfoCache[tournamentID] = games
     }
     static func cachePastBoxScore(_ tournamentID: String, _ rows: [String: DFSPlayerLiveStats]) {
         guard !rows.isEmpty else { return }
@@ -6605,10 +6617,12 @@ final class DFSViewModel {
         // to preserve rows within the SAME contest.
         if isPresenting, pastTournamentStatsLoaded != tournamentId, pastTournamentStatsLoaded != nil {
             pastTournamentPlayerStats.removeAll()
+            pastTournamentGameInfo.removeAll()
         }
         if let cached = Self.cachedPastBoxScore(tournamentId) {
             if isPresenting {
                 for (pid, row) in cached { pastTournamentPlayerStats[pid] = row }
+                for (gid, info) in Self.cachedPastGameInfo(tournamentId) ?? [:] { pastTournamentGameInfo[gid] = info }
                 pastTournamentStatsLoaded = tournamentId
                 aliasPastStatsByName()
             }
@@ -6827,6 +6841,9 @@ final class DFSViewModel {
                 for (pid, row) in snapshot.playerLiveStats {
                     pastTournamentPlayerStats[pid] = row
                 }
+                for (gid, info) in snapshot.gameLiveInfo {
+                    pastTournamentGameInfo[gid] = info
+                }
             }
             if snapshot.playerLiveStats.isEmpty {
                 for g in gamesForStats { Self.markEventFetchFailed(g.id) }
@@ -6843,6 +6860,7 @@ final class DFSViewModel {
                 if coveredAllGames {
                     if isPresenting { pastTournamentStatsLoaded = tournamentId }
                     Self.cachePastBoxScore(tournamentId, snapshot.playerLiveStats)
+                    Self.cachePastGameInfo(tournamentId, snapshot.gameLiveInfo)
                 } else {
                     print("[DFS-\(sport)] Box scores: partial snapshot for \(tournamentId) (\(snapshot.gameLiveInfo.count)/\(gamesForStats.count) games) — not caching, will refetch")
                 }

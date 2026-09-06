@@ -1049,7 +1049,10 @@ nonisolated struct ESPNSoccerDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             if !result.isFinal { allFetchedAreFinal = false }
             for (playerID, fantasy, stats) in result.playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                tagged.team = result.teamRosters.first(where: { $0.value.contains(playerID) })?.key
+                statsByPlayerID[playerID] = tagged
             }
         }
 

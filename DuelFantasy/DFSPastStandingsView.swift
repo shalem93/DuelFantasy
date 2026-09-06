@@ -870,6 +870,7 @@ struct DFSPastStandingsView: View {
                                 .foregroundStyle(.orange)
                         }
                     }
+                    pastGameScoreLine(playerID, leading: 22)
                     // Scrollable stat chips: only the components this player
                     // actually produced, with the pass/rush/rec TD split.
                     if let stats {
@@ -1290,6 +1291,8 @@ struct DFSPastStandingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
 
+            pastGameScoreLine(playerID, leading: 34)
+                .padding(.bottom, 2)
             // Every DK-scored category (goals, assists, SOT, shots, saves,
             // tackles, INT, crosses, shot assists, passes, fouls, cards) as
             // a scrollable chip row under the player.
@@ -2085,6 +2088,18 @@ struct DFSPastStandingsView: View {
     /// Look up salary for a player: per-entry record first, then tournament-level slate salaries.
     /// Treats $0 as missing so it falls through to the next source.
     /// Falls back to a minimum salary floor so every player always shows a price.
+    /// "Final W 24-17 ARI @ CAL" for a settled row — the box-score row carries
+    /// its game ID + team, and the game's final score sits in
+    /// `pastTournamentGameInfo` from the same snapshot.
+    @ViewBuilder
+    private func pastGameScoreLine(_ playerID: String, leading: CGFloat) -> some View {
+        let stats = viewModel.pastTournamentPlayerStats[playerID]
+        if let gid = stats?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
+            DFSGameScoreLine(info: info, game: nil, team: stats?.team, fontSize: 8)
+                .padding(.leading, leading)
+        }
+    }
+
     private func salaryForPlayer(_ playerID: String, in record: DFSTournamentResultRecord) -> Int? {
         let direct = rawSalary(playerID, in: record)
         // MLB two-way player (Ohtani): the lineup carries TWO entries for the

@@ -1239,7 +1239,9 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             if !isFinal { allGamesFinal = false }
             for (playerID, fantasy, stats) in playerResults {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -1334,6 +1336,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
         // Accumulate stats per athlete across all categories (passing, rushing, receiving, kicking)
         struct AccumulatedStats {
             var name: String = ""
+            var team: String = ""
             var passYards: Int = 0
             var passTDs: Int = 0
             var interceptions: Int = 0
@@ -1356,6 +1359,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
 
         for teamBlock in players {
             guard let statistics = teamBlock["statistics"] as? [[String: Any]] else { continue }
+            let blockTeam = (teamBlock["team"] as? [String: Any])?["abbreviation"] as? String ?? ""
             for statCategory in statistics {
                 guard let categoryName = statCategory["name"] as? String,
                       let labels = statCategory["labels"] as? [String],
@@ -1378,7 +1382,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                         ?? "Player \(athleteID)"
 
                     if accumulated[athleteID] == nil {
-                        accumulated[athleteID] = AccumulatedStats(name: athleteName)
+                        accumulated[athleteID] = AccumulatedStats(name: athleteName, team: blockTeam)
                     }
 
                     func intStat(_ key: String) -> Int {
@@ -1462,7 +1466,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             // fgm/fga -> completions/attempts
             // threePM/threePA -> receiving TDs / targets
             // ftm/fta -> field goals made/attempted
-            let liveStats = DFSPlayerLiveStats(
+            var liveStats = DFSPlayerLiveStats(
                 extraStats: {
                     // INT/FUML split so the UI can show "1 INT" instead of
                     // the ambiguous combined "1 TO".
@@ -1488,6 +1492,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 gameFinal: gameFinal
             )
 
+            liveStats.team = stats.team.isEmpty ? nil : stats.team
             results.append((playerID, roundedPts, liveStats))
         }
 

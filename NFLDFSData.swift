@@ -981,7 +981,9 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             if !result.isFinal { allGamesFinal = false }
             for (playerID, fantasy, stats) in result.playerStats {
                 pointsByPlayerID[playerID] = fantasy
-                statsByPlayerID[playerID] = stats
+                var tagged = stats
+                tagged.gameID = result.gameID
+                statsByPlayerID[playerID] = tagged
             }
         }
 
@@ -1097,8 +1099,10 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                                         targets: Double,
                                         sacks: Double, defInts: Double, fumRec: Double, defTDs: Double, safeties: Double)] = [:]
 
+        var teamByPlayerID: [String: String] = [:]
         for teamBlock in playersArr {
             guard let statistics = teamBlock["statistics"] as? [[String: Any]] else { continue }
+            let blockTeam = (teamBlock["team"] as? [String: Any])?["abbreviation"] as? String ?? ""
 
             for statCategory in statistics {
                 let categoryName = (statCategory["name"] as? String ?? "").lowercased()
@@ -1112,6 +1116,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     guard let statsArr = athleteEntry["stats"] as? [String] else { continue }
 
                     let playerID = "nfl-\(athleteID)"
+                    if !blockTeam.isEmpty { teamByPlayerID[playerID] = blockTeam }
                     if playerStatAccum[playerID] == nil {
                         playerStatAccum[playerID] = (name: athleteName,
                             passYards: 0, passTDs: 0, ints: 0,
@@ -1220,7 +1225,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
             let roundedPts = (pts * 10).rounded() / 10
 
-            let liveStats = DFSPlayerLiveStats(
+            var liveStats = DFSPlayerLiveStats(
                 extraStats: {
                     // INT/FUML split so the UI can show "1 INT" instead of
                     // the ambiguous combined "1 TO" (turnovers field keeps
@@ -1249,6 +1254,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 gameFinal: gameFinal
             )
 
+            liveStats.team = teamByPlayerID[playerID]
             results.append((playerID, roundedPts, liveStats))
         }
 
@@ -1323,7 +1329,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
             let roundedDefPts = (defPts * 10).rounded() / 10
 
-            let defStats = DFSPlayerLiveStats(
+            var defStats = DFSPlayerLiveStats(
                 name: "\(teamAbbrev) Defense",
                 points: 0,
                 rebounds: 0,
@@ -1343,6 +1349,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 gameFinal: gameFinal
             )
 
+            defStats.team = teamAbbrev
             results.append((defPlayerID, roundedDefPts, defStats))
         }
 
