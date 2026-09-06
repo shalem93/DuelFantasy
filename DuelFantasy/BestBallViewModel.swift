@@ -2040,6 +2040,8 @@ final class BestBallViewModel {
         var state: String = "pre"      // pre / in / post
         var period: Int = 0
         var clock: String = ""         // ESPN displayClock ("36'", "3:56")
+        var teamScore: Int? = nil      // this team's score (nil pre-game)
+        var oppScore: Int? = nil
     }
     var dayFixtures: [String: BBDayFixture] = [:]
     @ObservationIgnored private var dayFixturesKey: String?
@@ -2090,9 +2092,12 @@ final class BestBallViewModel {
                   let competitors = comp["competitors"] as? [[String: Any]] else { continue }
             var homeAb: String?
             var awayAb: String?
+            var homeScore: Int?
+            var awayScore: Int?
             for c in competitors {
                 let ab = (c["team"] as? [String: Any])?["abbreviation"] as? String
-                if (c["homeAway"] as? String) == "home" { homeAb = ab } else { awayAb = ab }
+                let sc = (c["score"] as? String).flatMap(Int.init) ?? (c["score"] as? Int)
+                if (c["homeAway"] as? String) == "home" { homeAb = ab; homeScore = sc } else { awayAb = ab; awayScore = sc }
             }
             if let h = homeAb, let a = awayAb {
                 let iso = ISO8601DateFormatter()
@@ -2102,8 +2107,11 @@ final class BestBallViewModel {
                 let state = ((status["type"] as? [String: Any])?["state"] as? String) ?? "pre"
                 let period = (status["period"] as? Int) ?? 0
                 let clock = (status["displayClock"] as? String) ?? ""
-                map[h] = BBDayFixture(opp: a, home: true, kickoff: kickoff, state: state, period: period, clock: clock)
-                map[a] = BBDayFixture(opp: h, home: false, kickoff: kickoff, state: state, period: period, clock: clock)
+                let started = state != "pre"
+                map[h] = BBDayFixture(opp: a, home: true, kickoff: kickoff, state: state, period: period, clock: clock,
+                                      teamScore: started ? homeScore : nil, oppScore: started ? awayScore : nil)
+                map[a] = BBDayFixture(opp: h, home: false, kickoff: kickoff, state: state, period: period, clock: clock,
+                                      teamScore: started ? awayScore : nil, oppScore: started ? homeScore : nil)
             }
         }
         dayFixturesKey = key

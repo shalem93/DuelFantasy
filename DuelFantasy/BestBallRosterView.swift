@@ -598,16 +598,22 @@ struct BestBallRosterView: View {
     /// parser's _ST/_P/_CK pseudo-stats when the fixture is unknown.
     private func gameStatusText(team: String, stats: [String: Double]) -> (text: String, live: Bool)? {
         if let fx = viewModel.dayFixtures[team] {
+            // Score reads player's-team first, matching the "UCLA @ CAL"
+            // fixture text next to it.
+            let score: String = {
+                guard let t = fx.teamScore, let o = fx.oppScore else { return "" }
+                return " \(t)-\(o)"
+            }()
             switch fx.state {
             case "in":
                 if sport == "EPL" {
                     let half = fx.period <= 1 ? "1st" : (fx.period == 2 ? "2nd" : "ET")
-                    return ("\(half) \(fx.clock)", true)
+                    return ("\(half) \(fx.clock)\(score)", true)
                 }
                 let label = fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
-                return ("\(label) \(fx.clock)", true)
+                return ("\(label) \(fx.clock)\(score)", true)
             case "post":
-                return ("Final", false)
+                return ("Final\(score)", false)
             default:
                 if let kickoff = fx.kickoff {
                     let f = DateFormatter()
@@ -771,7 +777,7 @@ struct BestBallRosterView: View {
                 if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
                     Text(status.text)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(status.live ? .red : (status.text == "Final" ? .green : .secondary))
+                        .foregroundStyle(status.live ? .red : (status.text.hasPrefix("Final") ? .green : .secondary))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
