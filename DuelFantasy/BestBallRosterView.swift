@@ -613,7 +613,13 @@ struct BestBallRosterView: View {
                 let label = fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
                 return ("\(label) \(fx.clock)\(score)", true)
             case "post":
-                return ("Final\(score)", false)
+                // Result from the player's team's side: "Final W 24-17" /
+                // "Final L 17-24" / "Final T 20-20".
+                if let t = fx.teamScore, let o = fx.oppScore {
+                    let result = t > o ? "W" : (t < o ? "L" : "T")
+                    return ("Final \(result) \(t)-\(o)", false)
+                }
+                return ("Final", false)
             default:
                 if let kickoff = fx.kickoff {
                     let f = DateFormatter()
