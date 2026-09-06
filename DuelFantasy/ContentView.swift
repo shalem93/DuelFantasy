@@ -958,43 +958,43 @@ struct ContentView: View {
                 await ncaamDFSViewModel.loadSlateIfNeeded()
                 await wnbaDFSViewModel.loadSlateIfNeeded()
                 await nascarDFSViewModel.loadSlateIfNeeded()
-                if dfsViewModel.tournament != nil && !dfsViewModel.fieldEntries.isEmpty {
+                if dfsViewModel.tournament != nil && (!dfsViewModel.fieldEntries.isEmpty || !dfsViewModel.enteredTournamentIDs.isEmpty) {
                     await dfsViewModel.refreshLive()
                 }
-                if nhlDFSViewModel.tournament != nil && !nhlDFSViewModel.fieldEntries.isEmpty {
+                if nhlDFSViewModel.tournament != nil && (!nhlDFSViewModel.fieldEntries.isEmpty || !nhlDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await nhlDFSViewModel.refreshLive()
                 }
-                if mlbDFSViewModel.tournament != nil && !mlbDFSViewModel.fieldEntries.isEmpty {
+                if mlbDFSViewModel.tournament != nil && (!mlbDFSViewModel.fieldEntries.isEmpty || !mlbDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await mlbDFSViewModel.refreshLive()
                 }
-                if pgaDFSViewModel.tournament != nil && !pgaDFSViewModel.fieldEntries.isEmpty {
+                if pgaDFSViewModel.tournament != nil && (!pgaDFSViewModel.fieldEntries.isEmpty || !pgaDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await pgaDFSViewModel.refreshLive()
                 }
-                if eplDFSViewModel.tournament != nil && !eplDFSViewModel.fieldEntries.isEmpty {
+                if eplDFSViewModel.tournament != nil && (!eplDFSViewModel.fieldEntries.isEmpty || !eplDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await eplDFSViewModel.refreshLive()
                 }
-                if uclDFSViewModel.tournament != nil && !uclDFSViewModel.fieldEntries.isEmpty {
+                if uclDFSViewModel.tournament != nil && (!uclDFSViewModel.fieldEntries.isEmpty || !uclDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await uclDFSViewModel.refreshLive()
                 }
-                if ufcDFSViewModel.tournament != nil && !ufcDFSViewModel.fieldEntries.isEmpty {
+                if ufcDFSViewModel.tournament != nil && (!ufcDFSViewModel.fieldEntries.isEmpty || !ufcDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await ufcDFSViewModel.refreshLive()
                 }
-                if nflDFSViewModel.tournament != nil && !nflDFSViewModel.fieldEntries.isEmpty {
+                if nflDFSViewModel.tournament != nil && (!nflDFSViewModel.fieldEntries.isEmpty || !nflDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await nflDFSViewModel.refreshLive()
                 }
-                if cfbDFSViewModel.tournament != nil && !cfbDFSViewModel.fieldEntries.isEmpty {
+                if cfbDFSViewModel.tournament != nil && (!cfbDFSViewModel.fieldEntries.isEmpty || !cfbDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await cfbDFSViewModel.refreshLive()
                 }
-                if wcDFSViewModel.tournament != nil && !wcDFSViewModel.fieldEntries.isEmpty {
+                if wcDFSViewModel.tournament != nil && (!wcDFSViewModel.fieldEntries.isEmpty || !wcDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await wcDFSViewModel.refreshLive()
                 }
-                if ncaamDFSViewModel.tournament != nil && !ncaamDFSViewModel.fieldEntries.isEmpty {
+                if ncaamDFSViewModel.tournament != nil && (!ncaamDFSViewModel.fieldEntries.isEmpty || !ncaamDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await ncaamDFSViewModel.refreshLive()
                 }
-                if wnbaDFSViewModel.tournament != nil && !wnbaDFSViewModel.fieldEntries.isEmpty {
+                if wnbaDFSViewModel.tournament != nil && (!wnbaDFSViewModel.fieldEntries.isEmpty || !wnbaDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await wnbaDFSViewModel.refreshLive()
                 }
-                if nascarDFSViewModel.tournament != nil && !nascarDFSViewModel.fieldEntries.isEmpty {
+                if nascarDFSViewModel.tournament != nil && (!nascarDFSViewModel.fieldEntries.isEmpty || !nascarDFSViewModel.enteredTournamentIDs.isEmpty) {
                     await nascarDFSViewModel.refreshLive()
                 }
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -1077,7 +1077,7 @@ struct ContentView: View {
                            eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
                            nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel,
                            nascarDFSViewModel] {
-                    if vm.tournament != nil && !vm.fieldEntries.isEmpty {
+                    if vm.tournament != nil && (!vm.fieldEntries.isEmpty || !vm.enteredTournamentIDs.isEmpty) {
                         await vm.refreshLive()
                     }
                 }

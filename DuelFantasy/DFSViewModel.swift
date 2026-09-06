@@ -8516,9 +8516,21 @@ final class DFSViewModel {
         }
 
         // Check relevant games are final
-        let allFinal = pastSlateGames.allSatisfy { $0.state == "post" }
+        // Finality is per CONTEST, not per calendar day: a Main/Afternoon
+        // slate whose 12 (or 6) games ended at 7pm settles then, not after
+        // the 10:30pm kickoff finishes. The server record carries the
+        // contest's window (window_game_ids); single-game contests already
+        // scope to their one game above.
+        var gatedGames = pastSlateGames
+        if !isSingleGameTournament,
+           let rec = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token),
+           let windowIDs = rec.windowGameIDs, !windowIDs.isEmpty {
+            let scoped = pastSlateGames.filter { Set(windowIDs).contains($0.id) }
+            if !scoped.isEmpty { gatedGames = scoped }
+        }
+        let allFinal = gatedGames.allSatisfy { $0.state == "post" }
         guard allFinal else {
-            print("[DFS-settle] \(tournamentID): \(pastSlateGames.count) games for \(dateString) but states=\(pastSlateGames.map { $0.state }) — not all final, skipping")
+            print("[DFS-settle] \(tournamentID): \(gatedGames.count) contest games for \(dateString) but states=\(gatedGames.map { $0.state }) — not all final, skipping")
             return nil
         }
 
