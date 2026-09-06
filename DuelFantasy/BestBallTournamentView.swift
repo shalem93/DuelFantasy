@@ -387,6 +387,7 @@ struct BBTBuilderView: View {
     @State private var picks: [BBTPlayer] = []
     @State private var seededFromEntry = false
     @State private var detailPlayer: BBPlayerRef? = nil
+    @FocusState private var searchFocused: Bool
     @State private var positionFilter: String = "ALL"
     @State private var search = ""
     @State private var showSubmitted = false
@@ -406,11 +407,17 @@ struct BBTBuilderView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            budgetBar
-            rosterStrip
-            filterChips
+            VStack(spacing: 0) {
+                budgetBar
+                rosterStrip
+                filterChips
+            }
+            // Tapping anywhere above the list puts the keyboard away
+            // (simultaneous, so chips and roster-strip buttons still work).
+            .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
             playerList
             submitBar
+                .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(editing == nil ? "Build Roster" : "Edit Roster")
@@ -530,6 +537,9 @@ struct BBTBuilderView: View {
                     .font(.subheadline)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .focused($searchFocused)
+                    .submitLabel(.done)
+                    .onSubmit { searchFocused = false }
                 if !search.isEmpty {
                     Button { search = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -588,6 +598,7 @@ struct BBTBuilderView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 

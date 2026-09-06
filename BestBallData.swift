@@ -1511,20 +1511,70 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
         }
     }
 
+    /// Fallback roster from the core API (`seasons/{year}/teams/{id}/athletes`):
+    /// a list of athlete refs, each fetched for id / name / position and
+    /// shaped like the site roster's athlete entries.
+    private func fetchCoreTeamAthletes(sport: String, league: String, teamID: String) async -> [[String: Any]] {
+        let year = Calendar.current.component(.year, from: Date())
+        guard let listURL = URL(string: "https://sports.core.api.espn.com/v2/sports/\(sport)/leagues/\(league)/seasons/\(year)/teams/\(teamID)/athletes?limit=200"),
+              let (data, response) = try? await session.data(from: listURL),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return [] }
+        let refs = items.compactMap { ($0["$ref"] as? String)?.replacingOccurrences(of: "http://", with: "https://") }
+        var out: [[String: Any]] = []
+        for chunk in stride(from: 0, to: refs.count, by: 12).map({ Array(refs[$0..<min($0 + 12, refs.count)]) }) {
+            let fetched: [[String: Any]] = await withTaskGroup(of: [String: Any]?.self) { group in
+                for ref in chunk {
+                    group.addTask {
+                        guard let url = URL(string: ref),
+                              let (d, r) = try? await self.session.data(from: url),
+                              let h = r as? HTTPURLResponse, (200..<300).contains(h.statusCode),
+                              let a = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+                        var entry: [String: Any] = [:]
+                        entry["id"] = a["id"]
+                        entry["fullName"] = a["fullName"] ?? a["displayName"]
+                        entry["displayName"] = a["displayName"]
+                        if let pos = a["position"] as? [String: Any] { entry["position"] = pos }
+                        if let status = a["status"] as? [String: Any] { entry["status"] = status }
+                        return entry
+                    }
+                }
+                var acc: [[String: Any]] = []
+                for await e in group { if let e { acc.append(e) } }
+                return acc
+            }
+            out.append(contentsOf: fetched)
+        }
+        return out
+    }
+
     private func fetchRoster(sport: String, league: String, teamID: String, teamAbbr: String, sportName: String, ratings: [String: Double]) async throws -> [BestBallPlayer] {
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sport)/\(league)/teams/\(teamID)/roster") else { return [] }
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let athletes = json["athletes"] as? [[String: Any]] else { return [] }
+        var siteAthletes: [[String: Any]]? = nil
+        if let (data, response) = try? await session.data(from: url),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let athletes = json["athletes"] as? [[String: Any]] {
+            if let firstGroup = athletes.first, firstGroup["items"] != nil {
+                siteAthletes = athletes.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }
+            } else {
+                siteAthletes = athletes
+            }
+        }
+        // ESPN's site roster 404s for individual teams at times (Arizona,
+        // Sep 5 2026 — the whole Cardinals roster vanished from the pool,
+        // "can't find Trey McBride"). The core API's per-team athlete list
+        // still serves them: one list call plus one fetch per athlete.
+        let flatAthletes: [[String: Any]]
+        if let siteAthletes, !siteAthletes.isEmpty {
+            flatAthletes = siteAthletes
+        } else {
+            flatAthletes = await fetchCoreTeamAthletes(sport: sport, league: league, teamID: teamID)
+            print("[BestBall] Site roster unavailable for \(teamAbbr) — core API fallback returned \(flatAthletes.count) athletes")
+        }
 
         var players: [BestBallPlayer] = []
-        let flatAthletes: [[String: Any]]
-        if let firstGroup = athletes.first, firstGroup["items"] != nil {
-            flatAthletes = athletes.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }
-        } else {
-            flatAthletes = athletes
-        }
 
         for athlete in flatAthletes {
             guard let id = athlete["id"] as? String ?? (athlete["id"] as? Int).map({ String($0) }),
