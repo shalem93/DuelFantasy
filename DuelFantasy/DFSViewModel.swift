@@ -8522,13 +8522,17 @@ final class DFSViewModel {
         // contest's window (window_game_ids); single-game contests already
         // scope to their one game above.
         var gatedGames = pastSlateGames
+        var missingWindowGames = 0
         if !isSingleGameTournament,
            let rec = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token),
            let windowIDs = rec.windowGameIDs, !windowIDs.isEmpty {
             let scoped = pastSlateGames.filter { Set(windowIDs).contains($0.id) }
+            // Every window game must be PRESENT and final — a window game
+            // the day's scoreboard didn't return must not read as "done".
+            missingWindowGames = windowIDs.filter { id in !scoped.contains(where: { $0.id == id }) }.count
             if !scoped.isEmpty { gatedGames = scoped }
         }
-        let allFinal = gatedGames.allSatisfy { $0.state == "post" }
+        let allFinal = missingWindowGames == 0 && gatedGames.allSatisfy { $0.state == "post" }
         guard allFinal else {
             print("[DFS-settle] \(tournamentID): \(gatedGames.count) contest games for \(dateString) but states=\(gatedGames.map { $0.state }) — not all final, skipping")
             return nil
