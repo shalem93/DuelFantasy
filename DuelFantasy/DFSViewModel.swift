@@ -671,6 +671,16 @@ final class DFSViewModel {
 
     private func computeActivePool() -> [DFSPlayer] {
         guard let t = tournament else { return players }
+        return computePool(for: t)
+    }
+
+    /// The player pool a given tournament draws from (single-game pool,
+    /// window games, reconstructed -aft-/-night-/-early- windows, evening,
+    /// or the whole slate). Used for the active tournament AND to validate
+    /// saved bot fields of other contests: a Night Only field built from
+    /// noon players (Sep 5 2026 — 15,992 picks, none from a night game)
+    /// passed the whole-slate check and ranked the user #2,000 of 2,000.
+    private func computePool(for t: DFSTournament) -> [DFSPlayer] {
         if t.isSingleGame, let gameID = t.gameID {
             if let sgPool = singleGamePlayers[gameID] {
                 return sgPool
@@ -1836,7 +1846,10 @@ final class DFSViewModel {
             let eveningCutoff: Date = {
                 let cal = Calendar(identifier: .gregorian)
                 let tz = TimeZone(identifier: "America/New_York")!
-                var comps = cal.dateComponents(in: tz, from: Date())
+                // 6pm on the SLATE's day, not today's: tomorrow's slate loads the night
+                // before (day-pick rule), and 'today 6pm' then preceded every game on it.
+                let anchor = slateGames.map(\.startTime).min() ?? Date()
+                var comps = cal.dateComponents(in: tz, from: anchor)
                 comps.hour = 18
                 comps.minute = 0
                 comps.second = 0
@@ -2712,7 +2725,10 @@ final class DFSViewModel {
             let eveningCutoff: Date = {
                 let cal = Calendar(identifier: .gregorian)
                 let tz = TimeZone(identifier: "America/New_York")!
-                var comps = cal.dateComponents(in: tz, from: Date())
+                // 6pm on the SLATE's day, not today's: tomorrow's slate loads the night
+                // before (day-pick rule), and 'today 6pm' then preceded every game on it.
+                let anchor = slateGames.map(\.startTime).min() ?? Date()
+                var comps = cal.dateComponents(in: tz, from: anchor)
                 comps.hour = 18
                 comps.minute = 0
                 comps.second = 0
@@ -4243,7 +4259,9 @@ final class DFSViewModel {
                 // field) and stale bots whose player IDs no longer exist in
                 // today's slate. Empty when the slate isn't loaded yet, in
                 // which case we skip this check to avoid false rejections.
-                let slatePlayerIDs: Set<String> = Set(players.map(\.id))
+                // The ACTIVE tournament's pool (window-scoped), not the whole
+                // slate — see computePool(for:).
+                let slatePlayerIDs: Set<String> = Set(activePlayers.map(\.id))
                 // Check for incomplete lineups, over-cap lineups, and wrong-game players
                 let validBots = trimmedBots.filter { bot in
                     guard bot.playerIDs.count == tournament.lineupSize else { return false }
@@ -5446,18 +5464,27 @@ final class DFSViewModel {
                     if let sgPool = singleGamePlayers[gid] { return Set(sgPool.map(\.id)) }
                     return Set(players.filter { $0.gameID == gid }.map(\.id))
                 }
-                return Set(players.map(\.id))
+                // Window slates validate against THEIR games' players.
+                return Set(computePool(for: tObj).map(\.id))
             }()
+            // Per-bot shape check: right lineup size and every player in
+            // THIS contest's pool. A handful of bad bots (an Afternoon field
+            // with 3 foreign picks in 15,992) are dropped, not grounds to
+            // rebuild a live field for everyone; more than 10% bad means the
+            // field was built from the wrong pool (a Night Only field of
+            // noon players) and is regenerated.
+            let botIsGood: (BotFieldEntry) -> Bool = { bot in
+                guard bot.playerIDs.count == tObj.lineupSize else { return false }
+                if !preCacheSlateIDs.isEmpty {
+                    guard bot.playerIDs.allSatisfy({ preCacheSlateIDs.contains($0) }) else { return false }
+                }
+                return true
+            }
             let savedBotsAreValid: Bool = {
                 guard !savedBots.isEmpty else { return false }
-                let shapeOK = savedBots.allSatisfy { bot in
-                    guard bot.playerIDs.count == tObj.lineupSize else { return false }
-                    if !preCacheSlateIDs.isEmpty {
-                        guard bot.playerIDs.allSatisfy({ preCacheSlateIDs.contains($0) }) else { return false }
-                    }
-                    return true
-                }
-                guard shapeOK else { return false }
+                let bad = savedBots.filter { !botIsGood($0) }.count
+                if bad > 0 { print("[DFS-\(sport)] Pre-cache: \(bad)/\(savedBots.count) saved bots for \(tid) are wrong-shape/foreign") }
+                guard bad * 10 <= savedBots.count else { return false }
                 // Degenerate-field check (mirrors the entries-load path):
                 // a collapsed pool once saved 1999 IDENTICAL lineups — a
                 // field with ≤ half unique lineups is not a real field.
@@ -5472,7 +5499,7 @@ final class DFSViewModel {
             }
 
             if !savedBots.isEmpty && savedBotsAreValid {
-                let trimmed = Array(savedBots.prefix(botsNeeded))
+                let trimmed = Array(savedBots.filter(botIsGood).prefix(botsNeeded))
                 field += trimmed.map { DFSFieldEntry(id: UUID(), name: $0.name, playerIDs: $0.playerIDs, isCurrentUser: false) }
             } else if shouldDeferBotGeneration(for: tObj) {
                 // NHL SG pre-lock without confirmed starting goalies — don't
