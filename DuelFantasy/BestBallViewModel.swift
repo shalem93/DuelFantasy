@@ -2030,9 +2030,20 @@ final class BestBallViewModel {
 
     /// Team → that day's opponent for the roster view's selected date, so
     /// each row can show "@MNC" / "vs ARS" and a plays-today marker.
-    struct BBDayFixture { let opp: String; let home: Bool }
+    /// A team's game in the selected day/week: opponent, venue side, kickoff,
+    /// and ESPN's live state so the roster rows can say "Sat 10:00 AM",
+    /// "1st 36'" / "Q4 3:56", or "Final" without another fetch.
+    struct BBDayFixture {
+        let opp: String
+        let home: Bool
+        var kickoff: Date? = nil
+        var state: String = "pre"      // pre / in / post
+        var period: Int = 0
+        var clock: String = ""         // ESPN displayClock ("36'", "3:56")
+    }
     var dayFixtures: [String: BBDayFixture] = [:]
     @ObservationIgnored private var dayFixturesKey: String?
+    @ObservationIgnored private var dayFixturesFetchedAt: Date?
 
     func loadDayFixtures() async {
         guard let league = currentLeague else { return }
@@ -2051,7 +2062,9 @@ final class BestBallViewModel {
         // fixtures to the WHOLE WEEK — keying off selectedDate alone only
         // ever fetched the week's first day (a Tuesday for CFB, the Thursday
         // opener for NFL), leaving everyone but the Thursday game blank.
-        let isWeekly = league.sport == "NFL" || league.sport == "CFB"
+        // Weekly sports: one game per team per week — fixtures for the whole
+        // week (EPL matchweeks included; one match a week, no day split).
+        let isWeekly = league.sport == "NFL" || league.sport == "CFB" || league.sport == "EPL"
         let dateParam: String
         if isWeekly {
             let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: selectedWeek)
@@ -2060,7 +2073,9 @@ final class BestBallViewModel {
             dateParam = df.string(from: selectedDate)
         }
         let key = "\(league.sport)|\(dateParam)"
-        guard dayFixturesKey != key else { return }
+        // Same window: re-fetch at most once a minute so live state/clock
+        // stay current; a different window always fetches.
+        if dayFixturesKey == key, let at = dayFixturesFetchedAt, Date().timeIntervalSince(at) < 60 { return }
         // CFB scoreboard defaults to Top 25 — groups=80 covers all of FBS.
         let extra = league.sport == "CFB" ? "&groups=80&limit=400" : "&limit=100"
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/scoreboard?dates=\(dateParam)\(extra)") else { return }
@@ -2080,11 +2095,19 @@ final class BestBallViewModel {
                 if (c["homeAway"] as? String) == "home" { homeAb = ab } else { awayAb = ab }
             }
             if let h = homeAb, let a = awayAb {
-                map[h] = BBDayFixture(opp: a, home: true)
-                map[a] = BBDayFixture(opp: h, home: false)
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = [.withInternetDateTime]
+                let kickoff = (event["date"] as? String).flatMap { iso.date(from: $0) }
+                let status = comp["status"] as? [String: Any] ?? event["status"] as? [String: Any] ?? [:]
+                let state = ((status["type"] as? [String: Any])?["state"] as? String) ?? "pre"
+                let period = (status["period"] as? Int) ?? 0
+                let clock = (status["displayClock"] as? String) ?? ""
+                map[h] = BBDayFixture(opp: a, home: true, kickoff: kickoff, state: state, period: period, clock: clock)
+                map[a] = BBDayFixture(opp: h, home: false, kickoff: kickoff, state: state, period: period, clock: clock)
             }
         }
         dayFixturesKey = key
+        dayFixturesFetchedAt = Date()
         dayFixtures = map
     }
 

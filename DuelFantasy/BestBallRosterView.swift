@@ -120,7 +120,9 @@ struct BestBallRosterView: View {
                 // Date selector — daily granularity only makes sense for
                 // sports that play every day (MLB/NBA). Football is one
                 // slate a week, so the MON–SUN strip was just noise.
-                if sport != "NFL" && sport != "CFB" {
+                // Weekly sports (one game per team per week) get no day
+                // selector: NFL, CFB, and EPL matchweeks.
+                if sport != "NFL" && sport != "CFB" && sport != "EPL" {
                     dateSelector
                 }
             }
@@ -401,7 +403,7 @@ struct BestBallRosterView: View {
                         .font(.subheadline.weight(.semibold))
                     // Football has no day strip, so a single date read as
                     // "this week is Tuesday" — show the week's span instead.
-                    Text(sport == "NFL" || sport == "CFB" ? formattedWeekRange : formattedSelectedDate)
+                    Text(sport == "NFL" || sport == "CFB" || sport == "EPL" ? formattedWeekRange : formattedSelectedDate)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -585,13 +587,36 @@ struct BestBallRosterView: View {
         // Weekly sports: always the full week's box score. Splitting a
         // football week by day hid Friday's players behind dashes with the
         // week total in tiny gray type.
-        if sport == "NFL" || sport == "CFB" { return false }
+        if sport == "NFL" || sport == "CFB" || sport == "EPL" { return false }
         return !todayPlayerPoints.isEmpty
     }
 
-    /// "Q4 3:56" / "Final" from the game-state pseudo-stats the football
-    /// weekly parser attaches (_ST/_P/_CK); nil when not started or unknown.
-    private func gameStatusText(_ stats: [String: Double]) -> (text: String, live: Bool)? {
+    /// Game state next to the fixture: kickoff day + time before the game
+    /// ("Sat 10:00 AM"), the live clock during it ("Q4 3:56", soccer
+    /// "1st 36'"), "Final" after. From the week's ESPN scoreboard
+    /// (dayFixtures, refreshed each poll); falls back to the football
+    /// parser's _ST/_P/_CK pseudo-stats when the fixture is unknown.
+    private func gameStatusText(team: String, stats: [String: Double]) -> (text: String, live: Bool)? {
+        if let fx = viewModel.dayFixtures[team] {
+            switch fx.state {
+            case "in":
+                if sport == "EPL" {
+                    let half = fx.period <= 1 ? "1st" : (fx.period == 2 ? "2nd" : "ET")
+                    return ("\(half) \(fx.clock)", true)
+                }
+                let label = fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
+                return ("\(label) \(fx.clock)", true)
+            case "post":
+                return ("Final", false)
+            default:
+                if let kickoff = fx.kickoff {
+                    let f = DateFormatter()
+                    f.dateFormat = "EEE h:mm a"
+                    return (f.string(from: kickoff), false)
+                }
+                return nil
+            }
+        }
         guard let st = stats["_ST"] else { return nil }
         if st == 2 { return ("Final", false) }
         guard st == 1 else { return nil }
@@ -743,10 +768,10 @@ struct BestBallRosterView: View {
                 // Own line, never truncated: the name column is narrow next
                 // to five stat columns, and "Live Q4 3:56" inline with the
                 // matchup clipped to "Live…".
-                if let status = gameStatusText(stats) {
+                if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
                     Text(status.text)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(status.live ? .red : .green)
+                        .foregroundStyle(status.live ? .red : (status.text == "Final" ? .green : .secondary))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
