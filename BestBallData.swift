@@ -390,6 +390,13 @@ struct BestBallWeeklyScore: Identifiable, Equatable {
     let playerStats: [String: [String: Double]]
     let opponentMemberID: String?
     let matchupResult: String?   // "win", "loss", "pending", nil
+
+    /// True when a current-scorer build wrote this row (`_V` stamp on its
+    /// player stats). Football rows from pre-stamp builds merged pass+rush
+    /// yards and scored them twice (a 187-point week stored as 256).
+    var isFromCurrentScorer: Bool {
+        playerStats.values.contains { ($0["_V"] ?? 0) >= 2 }
+    }
 }
 
 struct BestBallStanding: Identifiable, Equatable {

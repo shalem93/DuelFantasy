@@ -461,7 +461,12 @@ final class BestBallViewModel {
 
                 // Fetch weekly scores for this league+week
                 if let scoreRecords = try? await SupabaseService.shared.fetchWeeklyScores(leagueID: league.id, accessToken: token) {
+                    // Same trust rule as the league screen: a football row
+                    // from a pre-stamp build is double-counted — leave the
+                    // card at 0 until refreshLivePreviews rescores it.
+                    let isFootball = league.sport == "NFL" || league.sport == "CFB"
                     let scores = scoreRecords.map { $0.toModel() }
+                        .filter { !isFootball || $0.isFromCurrentScorer || ($0.playerStats.isEmpty && $0.playerPoints.isEmpty) }
                     let myScore = scores.first(where: { $0.memberID == myMembership.id && $0.week == week })
                     let oppScore = scores.first(where: { $0.memberID == oppID && $0.week == week })
 
@@ -1093,7 +1098,7 @@ final class BestBallViewModel {
                 }
 
                 let scoreRecords = try await SupabaseService.shared.fetchWeeklyScores(leagueID: leagueID, accessToken: token)
-                weeklyScores = scoreRecords.map { $0.toModel() }
+                weeklyScores = trustedForDisplay(scoreRecords.map { $0.toModel() })
                 await purgeFutureWeekScores(leagueID: leagueID, token: token)
                 let standingRecords = try await SupabaseService.shared.fetchStandings(leagueID: leagueID, accessToken: token)
                 standings = standingRecords.map { $0.toModel() }
@@ -1142,6 +1147,23 @@ final class BestBallViewModel {
     }
 
     // MARK: - Matchup Loading
+
+    /// Football weekly rows written by pre-stamp builds are hidden until this
+    /// device rescores the week. Those rows double-counted yards, so showing
+    /// them first made Standings flash 256 and then settle on 187 once the
+    /// catch-up scorer ran — and members on different builds saw different
+    /// numbers. Dropping them also makes `catchUpScoring` treat the week as
+    /// unscored, so it re-scores (and re-stamps) it immediately. Other sports'
+    /// scoring never changed, so their unstamped rows stay trusted.
+    private func trustedForDisplay(_ rows: [BestBallWeeklyScore]) -> [BestBallWeeklyScore] {
+        guard let sport = currentLeague?.sport, sport == "NFL" || sport == "CFB" else { return rows }
+        let hidden = rows.filter { !$0.isFromCurrentScorer && !($0.playerStats.isEmpty && $0.playerPoints.isEmpty) }
+        if !hidden.isEmpty {
+            print("[BestBall] Hiding \(hidden.count) pre-stamp \(sport) weekly row(s) (weeks \(Set(hidden.map(\.week)).sorted())) until rescored")
+        }
+        let hiddenIDs = Set(hidden.map(\.id))
+        return rows.filter { !hiddenIDs.contains($0.id) }
+    }
 
     func loadMatchupsForWeek(week: Int, league: BestBallLeague) {
         guard week > 0, week <= league.schedule.count else {
@@ -1961,7 +1983,7 @@ final class BestBallViewModel {
 
             // Reload scores
             let scoreRecords = try await SupabaseService.shared.fetchWeeklyScores(leagueID: leagueID, accessToken: token)
-            weeklyScores = scoreRecords.map { $0.toModel() }
+            weeklyScores = trustedForDisplay(scoreRecords.map { $0.toModel() })
 
             if let league = currentLeague {
                 loadMatchupsForWeek(week: selectedWeek, league: league)

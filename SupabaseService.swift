@@ -2947,6 +2947,23 @@ nonisolated final class SupabaseService {
         try await requestNoResponse(url: url, method: "DELETE", body: Optional<String>.none, bearerToken: accessToken)
     }
 
+    /// Current scorer version, stamped as `_V` into every player's stats on
+    /// EVERY weekly-score write path. The `bb_weekly_scores_version_guard`
+    /// trigger drops an unstamped update over a stamped row — so a write path
+    /// that forgets the stamp (the batch catch-up scorer did, until Sep 2026)
+    /// silently stops updating rows once any current build has touched them,
+    /// freezing them mid-game.
+    static let weeklyScorerVersion: Double = 2
+
+    static func stampScorerVersion(_ playerStats: [String: [String: Double]],
+                                   playerPoints: [String: Double]) -> [String: [String: Double]] {
+        var stamped = playerStats
+        for pid in Set(playerPoints.keys).union(playerStats.keys) {
+            stamped[pid, default: [:]]["_V"] = weeklyScorerVersion
+        }
+        return stamped
+    }
+
     func upsertWeeklyScore(
         leagueID: String, memberID: String, week: Int,
         totalPoints: Double, scoringPlayerIDs: [String], playerPoints: [String: Double],
@@ -2986,10 +3003,7 @@ nonisolated final class SupabaseService {
         // row when they open the league. The bestball_weekly_scores trigger
         // refuses to overwrite a stamped row with an unstamped one, so once
         // a current build scores a row it stays correct.
-        var stamped = playerStats
-        for pid in Set(playerPoints.keys).union(playerStats.keys) {
-            stamped[pid, default: [:]]["_V"] = 2
-        }
+        let stamped = Self.stampScorerVersion(playerStats, playerPoints: playerPoints)
         let payload = Payload(
             leagueId: leagueID, memberId: memberID, week: week,
             totalPoints: totalPoints, scoringPlayerIds: scoringPlayerIDs,
@@ -3130,7 +3144,8 @@ nonisolated final class SupabaseService {
         let payloads = memberScores.map {
             Payload(leagueId: leagueID, memberId: $0.memberID, week: week,
                     totalPoints: $0.totalPoints, scoringPlayerIds: $0.scoringPlayerIDs,
-                    playerPoints: $0.playerPoints, playerStats: $0.playerStats,
+                    playerPoints: $0.playerPoints,
+                    playerStats: Self.stampScorerVersion($0.playerStats, playerPoints: $0.playerPoints),
                     opponentMemberId: $0.opponentMemberID, matchupResult: $0.matchupResult)
         }
         try await requestNoResponse(url: url, method: "POST", body: payloads, bearerToken: accessToken, preferUpsert: true)
