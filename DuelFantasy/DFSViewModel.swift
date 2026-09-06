@@ -1894,6 +1894,12 @@ final class DFSViewModel {
 
     /// Returns tournaments that are still open for entry (not yet locked).
     var availableTournaments: [DFSTournament] {
+        // Before the slate's games load, `tournaments` holds reconstructed
+        // stubs from the user's entries whose lock time can't be resolved
+        // (an already-locked "Afternoon Only" read as "Locks at first
+        // game" and flashed under Available Contests until the real slate
+        // arrived). Nothing is enterable without the slate — show none.
+        guard !slateGames.isEmpty else { return [] }
         let now = Date()
         return tournaments.filter { now < lockTimeForTournament($0) && !isTournamentSettledOrSibling($0.id) }
     }
