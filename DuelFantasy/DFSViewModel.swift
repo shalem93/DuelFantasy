@@ -3333,16 +3333,37 @@ final class DFSViewModel {
         var all: [[String]] = []
         all.reserveCapacity(count)
         var produced = 0
+        // Duplicate re-roll: showdown pools are small (a dozen-odd real
+        // contributors), and the weighted draw landed 2,000 bots on a few
+        // hundred distinct lineups. Up to three fresh rolls before accepting
+        // a repeat roughly doubles the distinct lineups in a field.
+        var seenKeys = Set<String>()
         while produced < count {
             let n = min(batchSize, count - produced)
+            let seenSnapshot = seenKeys
             let batch: [[String]] = await Task.detached(priority: .userInitiated) {
-                (0..<n).map { _ in
-                    gen.generateBotLineup(
+                var local = seenSnapshot
+                var out: [[String]] = []
+                out.reserveCapacity(n)
+                for _ in 0..<n {
+                    var ids = gen.generateBotLineup(
                         from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
                         isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
                     )
+                    var rerolls = 0
+                    while rerolls < 3, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
+                        ids = gen.generateBotLineup(
+                            from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
+                            isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
+                        )
+                        rerolls += 1
+                    }
+                    local.insert(ids.sorted().joined(separator: "|"))
+                    out.append(ids)
                 }
+                return out
             }.value
+            for ids in batch { seenKeys.insert(ids.sorted().joined(separator: "|")) }
             all += batch
             produced += n
             onBatch(batch)
@@ -4025,7 +4046,7 @@ final class DFSViewModel {
                         // every player, every entry tied — so regenerating it
                         // post-lock is corruption repair, not a quality re-roll.
                         let uniqueSavedLineups = Set(bots.map { $0.playerIDs.sorted().joined(separator: ",") })
-                        if !alreadyRegenerated && bots.count >= 2 && uniqueSavedLineups.count <= bots.count / 2 {
+                        if !alreadyRegenerated && bots.count >= 2 && uniqueSavedLineups.count <= bots.count / 8 {
                             print("[DFS] Tournament locked but saved bots are degenerate (\(uniqueSavedLineups.count)/\(bots.count) unique) — discarding collapsed bot field (one-shot)")
                             savedBots = nil
                             needsResave = true
@@ -4120,7 +4141,7 @@ final class DFSViewModel {
                         if nhlGoalieMismatch {
                             // savedBots stays nil → falls through to fresh generation
                             needsResave = true
-                        } else if uniqueLineups.count <= bots.count / 2 {
+                        } else if uniqueLineups.count <= bots.count / 8 {
                             print("[DFS] Server bots for \(tournament.id) are corrupted (\(uniqueLineups.count)/\(bots.count) unique) — regenerating")
                         } else {
                             // Verify bots were generated from the SAME set of games
@@ -4644,7 +4665,7 @@ final class DFSViewModel {
                 let emptyGenerated = botEntriesToSave.filter { $0.playerIDs.isEmpty }.count
                 let uniqueGenerated = Set(botEntriesToSave.filter { !$0.playerIDs.isEmpty }.map { $0.playerIDs.sorted().joined(separator: ",") })
                 if emptyGenerated > botEntriesToSave.count / 2
-                    || (botEntriesToSave.count > 2 && uniqueGenerated.count <= botEntriesToSave.count / 2) {
+                    || (botEntriesToSave.count > 2 && uniqueGenerated.count <= botEntriesToSave.count / 8) {
                     print("[DFS-\(sport)] NOT saving bot field for \(tid) — generated field is degenerate (\(uniqueGenerated.count)/\(botEntriesToSave.count) unique; pool=\(activePlayers.count) players)")
                 } else if !botEntriesToSave.isEmpty {
                     Task {
@@ -5441,7 +5462,10 @@ final class DFSViewModel {
                 // a collapsed pool once saved 1999 IDENTICAL lineups — a
                 // field with ≤ half unique lineups is not a real field.
                 let unique = Set(savedBots.map { $0.playerIDs.sorted().joined(separator: ",") })
-                return unique.count > savedBots.count / 2
+                // Matches the save-time bar: only a field with ≤ 1/8 unique
+                // lineups is degenerate (showdown pools are small; ~40% unique
+                // is a real, if repetitive, field — not a bug to regenerate).
+                return unique.count > savedBots.count / 8
             }()
             if !savedBots.isEmpty && !savedBotsAreValid {
                 print("[DFS-\(sport)] Pre-cache: \(savedBots.count) saved bots for \(tid) are invalid (wrong size or foreign players) — regenerating from scratch")
@@ -5667,7 +5691,7 @@ final class DFSViewModel {
                 let nonEmptyToSave = botEntriesToSave.filter { !$0.playerIDs.isEmpty }
                 let uniqueToSave = Set(nonEmptyToSave.map { $0.playerIDs.sorted().joined(separator: ",") })
                 if nonEmptyToSave.count < botEntriesToSave.count / 2
-                    || (nonEmptyToSave.count > 2 && uniqueToSave.count <= nonEmptyToSave.count / 2) {
+                    || (nonEmptyToSave.count > 2 && uniqueToSave.count <= nonEmptyToSave.count / 8) {
                     print("[DFS-\(self.sport)] Pre-cache: NOT saving bot field for \(tid) — \(botEntriesToSave.count - nonEmptyToSave.count) empty, \(uniqueToSave.count) unique of \(nonEmptyToSave.count)")
                 } else if !nonEmptyToSave.isEmpty, let saveToken = accessToken {
                     Task {

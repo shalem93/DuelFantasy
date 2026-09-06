@@ -337,7 +337,15 @@ nonisolated struct DFSBotGenerator: Sendable {
         // full pool — keep the starter-only pool as long as a lineup fits.
         let confirmedThreshold: Int = {
             if effectiveSport == "NHL" { return lineupSize + 5 }
-            if effectiveSport == "NFL" || effectiveSport == "CFB" { return lineupSize + 3 }
+            if effectiveSport == "NFL" || effectiveSport == "CFB" {
+                // Classic: starters-only as soon as a lineup fits. Showdown:
+                // ~12 starters collapsed 2,000 bots onto 150–420 unique
+                // lineups (refused as degenerate, never saved), so unless a
+                // game has 20+ contributors the showdown draws from the whole
+                // priced game pool — the salary × production weighting and
+                // the one-QB-per-team rule keep backups out anyway.
+                return isSingleGame ? 20 : lineupSize + 3
+            }
             return lineupSize * 2
         }()
         let useConfirmedPool = confirmed.count >= confirmedThreshold

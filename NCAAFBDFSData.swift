@@ -995,6 +995,28 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             }
             for p in ranked.prefix(slots) { starterIDs.insert(p.id) }
         }
+        // Widen from "depth starters" to "contributors": a showdown pool of
+        // ~14 starters collapsed the 2,000-bot field onto 100–270 unique
+        // lineups (refused as degenerate, so no field was ever saved and
+        // every device regenerated its own). Played teams add anyone with
+        // a 2026 stat line averaging 4+ FPTS (rotation backs, WR4, TE2);
+        // opener teams add the next-priced skill players up to 12 per team.
+        var contributorIDs = starterIDs
+        let byTeam = Dictionary(grouping: priced.filter { starterSlots[$0.position] != nil }) { $0.team }
+        for (team, group) in byTeam {
+            if teamsPlayed.contains(team) {
+                for p in group where (curByID[p.id]?.games ?? 0) > 0 && (curByID[p.id]?.avgFPTS ?? 0) >= 4.0 {
+                    contributorIDs.insert(p.id)
+                }
+            } else {
+                let bySalary = group.sorted { a, b in
+                    a.salary != b.salary ? a.salary > b.salary
+                        : (lastByID[a.id]?.avgFPTS ?? 0) > (lastByID[b.id]?.avgFPTS ?? 0)
+                }
+                for p in bySalary.prefix(12) { contributorIDs.insert(p.id) }
+            }
+        }
+        starterIDs = contributorIDs
 
         let updated = players.map { player -> DFSPlayer in
             let isStarter = starterIDs.contains(player.id)
