@@ -451,6 +451,43 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
 
     /// Fetch roster for a single NFL team and build DFSPlayer entries.
     /// Returns top 12 players per team (starters + key reserves) plus a synthetic DEF player.
+    /// Core-API roster fallback: `seasons/{year}/teams/{id}/athletes` lists
+    /// athlete refs; each is fetched (12 at a time) for id/name/position.
+    private func fetchNFLCoreAthletes(teamID: String) async -> [(id: String, name: String, position: String, injuryStatus: String?)] {
+        let year = Calendar.current.component(.year, from: Date())
+        guard let listURL = URL(string: "https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/seasons/\(year)/teams/\(teamID)/athletes?limit=200"),
+              let (data, response) = try? await session.data(from: listURL),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return [] }
+        let refs = items.compactMap { ($0["$ref"] as? String)?.replacingOccurrences(of: "http://", with: "https://") }
+        var out: [(id: String, name: String, position: String, injuryStatus: String?)] = []
+        for chunk in stride(from: 0, to: refs.count, by: 12).map({ Array(refs[$0..<min($0 + 12, refs.count)]) }) {
+            let fetched: [(id: String, name: String, position: String, injuryStatus: String?)] = await withTaskGroup(of: (id: String, name: String, position: String, injuryStatus: String?)?.self) { group in
+                for ref in chunk {
+                    group.addTask {
+                        guard let url = URL(string: ref),
+                              let (d, r) = try? await self.session.data(from: url),
+                              let h = r as? HTTPURLResponse, (200..<300).contains(h.statusCode),
+                              let a = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                              let id = a["id"] as? String ?? (a["id"] as? Int).map(String.init) else { return nil }
+                        let rawPos = ((a["position"] as? [String: Any])?["abbreviation"] as? String) ?? ""
+                        let pos = self.mapNFLPosition(rawPos)
+                        guard self.isRelevantNFLPosition(pos) else { return nil }
+                        let name = (a["displayName"] as? String) ?? (a["fullName"] as? String) ?? "Player"
+                        let statusType = (a["status"] as? [String: Any])?["type"] as? String
+                        return (id: id, name: name, position: pos, injuryStatus: self.mapNFLInjuryStatus(nil, athleteStatus: statusType))
+                    }
+                }
+                var acc: [(id: String, name: String, position: String, injuryStatus: String?)] = []
+                for await e in group { if let e { acc.append(e) } }
+                return acc
+            }
+            out.append(contentsOf: fetched)
+        }
+        return out
+    }
+
     private func fetchNFLRoster(
         teamID: String,
         teamAbbreviation: String,
@@ -461,16 +498,24 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         let urlString = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/\(teamID)/roster"
         guard let url = URL(string: urlString) else { return [] }
 
-        guard let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            print("[NFL-DFS] Failed to fetch roster for team \(teamAbbreviation) (\(teamID))")
-            return []
+        var siteData: Data? = nil
+        if let (data, response) = try? await session.data(from: url),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            siteData = data
+        } else {
+            print("[NFL-DFS] Failed to fetch roster for team \(teamAbbreviation) (\(teamID)) — trying core API")
         }
 
         // Parse roster -- ESPN NFL roster groups athletes by position category
         let athletes: [(id: String, name: String, position: String, injuryStatus: String?)]
-        if let rosterResponse = try? JSONDecoder().decode(NFLRosterResponse.self, from: data),
-           let groups = rosterResponse.athletes {
+        if siteData == nil {
+            // ESPN's site roster 404s for individual teams at times (Arizona,
+            // Sep 5 2026). The core API's per-team athlete list still serves.
+            athletes = await fetchNFLCoreAthletes(teamID: teamID)
+            if athletes.isEmpty { return [] }
+        } else if let data = siteData,
+                  let rosterResponse = try? JSONDecoder().decode(NFLRosterResponse.self, from: data),
+                  let groups = rosterResponse.athletes {
             // Grouped format: athletes is an array of position groups with items
             var parsed: [(id: String, name: String, position: String, injuryStatus: String?)] = []
             for group in groups {
@@ -484,7 +529,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
                 }
             }
             athletes = parsed
-        } else if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        } else if let data = siteData, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             // Handle alternative formats (flat array or nested items)
             athletes = parseNFLRosterJSON(json)
         } else {
