@@ -386,6 +386,7 @@ struct BBTBuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picks: [BBTPlayer] = []
     @State private var seededFromEntry = false
+    @State private var detailPlayer: BBPlayerRef? = nil
     @State private var positionFilter: String = "ALL"
     @State private var search = ""
     @State private var showSubmitted = false
@@ -423,7 +424,15 @@ struct BBTBuilderView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Search players or teams")
+        .sheet(item: $detailPlayer) { ref in
+            let selected = picks.contains { $0.id == ref.playerID }
+            let player = viewModel.pool.first { $0.id == ref.playerID }
+            let canAdd = !selected && player.map { BBTRosterRules.canAdd($0, to: picks) == nil } ?? false
+            BestBallPlayerDetailSheet(
+                viewModel: nil, player: ref, sportOverride: "NFL",
+                onDraft: canAdd ? { if let player { picks.append(player) } } : nil
+            )
+        }
         .alert("Entry submitted", isPresented: $showSubmitted) {
             Button("Done") { dismiss() }
         } message: {
@@ -512,38 +521,74 @@ struct BBTBuilderView: View {
     }
 
     private var playerList: some View {
-        List {
-            ForEach(filtered) { p in
-                let selected = picks.contains { $0.id == p.id }
-                let blocker = selected ? nil : BBTRosterRules.canAdd(p, to: picks)
-                Button {
-                    if selected { picks.removeAll { $0.id == p.id } }
-                    else if blocker == nil { picks.append(p) }
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(p.position).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 30, height: 18).background(selected ? brandPurple : Color(.systemGray3))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(p.name).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
-                            Text(p.adp.map { "\(p.team) · ADP \(String(format: "%.0f", $0))" } ?? p.team)
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text("$\(p.price)")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(blocker == nil || selected ? .primary : .tertiary)
-                        Image(systemName: selected ? "checkmark.circle.fill" : "plus.circle")
-                            .foregroundStyle(selected ? brandPurple : (blocker == nil ? Color.secondary : Color(.systemGray4)))
+        VStack(spacing: 0) {
+            // Inline search — the navigation-bar `.searchable` field was
+            // hidden until the list was pulled down, so it read as "no search".
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search players or teams", text: $search)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .disabled(!selected && blocker != nil)
-                .listRowBackground(selected ? brandPurple.opacity(0.06) : Color.white)
             }
+            .padding(8)
+            .background(Color(.systemGray6))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+
+            List {
+                ForEach(filtered) { p in
+                    let selected = picks.contains { $0.id == p.id }
+                    let blocker = selected ? nil : BBTRosterRules.canAdd(p, to: picks)
+                    HStack(spacing: 10) {
+                        // Name / team: opens the game-log card (like DFS).
+                        Button {
+                            detailPlayer = BBPlayerRef(playerID: p.id, name: p.name, team: p.team, position: p.position)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text(p.position).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                    .frame(width: 30, height: 18).background(selected ? brandPurple : Color(.systemGray3))
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(p.name).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
+                                    Text(p.adp.map { "\(p.team) · ADP \(String(format: "%.0f", $0))" } ?? p.team)
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        // Price + add/remove: toggles the pick.
+                        Button {
+                            if selected { picks.removeAll { $0.id == p.id } }
+                            else if blocker == nil { picks.append(p) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("$\(p.price)")
+                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(blocker == nil || selected ? .primary : .tertiary)
+                                Image(systemName: selected ? "checkmark.circle.fill" : "plus.circle")
+                                    .foregroundStyle(selected ? brandPurple : (blocker == nil ? Color.secondary : Color(.systemGray4)))
+                            }
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!selected && blocker != nil)
+                    }
+                    .listRowBackground(selected ? brandPurple.opacity(0.06) : Color.white)
+                }
+            }
+            .listStyle(.plain)
         }
-        .listStyle(.plain)
     }
 
     private var submitBar: some View {

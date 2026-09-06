@@ -16,8 +16,12 @@ struct BBPlayerRef: Identifiable, Hashable {
 /// NFL/CFB. Presented from the draft board, the draft roster/inspect
 /// sheets, and the post-draft roster view.
 struct BestBallPlayerDetailSheet: View {
-    @Bindable var viewModel: BestBallViewModel
+    /// League view model (sport + bye labels). nil when opened from the
+    /// NFL Best Ball Tournament builder, which has no league.
+    var viewModel: BestBallViewModel?
     let player: BBPlayerRef
+    /// Sport when there's no league view model.
+    var sportOverride: String? = nil
     /// Non-nil when opened from the draft board while drafting is
     /// possible — renders a Draft button pinned to the bottom.
     var onDraft: (() -> Void)? = nil
@@ -31,7 +35,7 @@ struct BestBallPlayerDetailSheet: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    private var sport: String { viewModel.currentLeague?.sport ?? "NFL" }
+    private var sport: String { sportOverride ?? viewModel?.currentLeague?.sport ?? "NFL" }
 
     /// [thisSeason, lastSeason] in ESPN season-year terms.
     private var seasons: [Int] {
@@ -145,7 +149,7 @@ struct BestBallPlayerDetailSheet: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                let bye = viewModel.byeLabel(forTeam: player.team)
+                let bye = viewModel?.byeLabel(forTeam: player.team)
                 Text("\(player.position) • \(player.team)\(bye.map { " • Bye \($0)" } ?? "")")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
