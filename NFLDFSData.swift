@@ -424,7 +424,24 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             && preEvents.contains { calendar.startOfDay(for: $0.date) >= todayStart }
         // Carry-over (see NCAAFBDFSData): a still-live game from the previous
         // day rides along after the upcoming day's games.
-        let carryOver = liveIsStale ? liveEvents : []
+        // Carry-over: until the 4am ET slate rollover, the previous slate
+        // day's games (live AND final) ride along with tomorrow's slate so
+        // that day's contests keep their pools, box scores, and lock times.
+        // Carrying only still-live games left every finished game behind —
+        // Active Contests read 0.0 and the contest view couldn't build.
+        var etCal = Calendar(identifier: .gregorian)
+        etCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        func slateDayET(_ d: Date) -> Date { etCal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+        let currentSlateDay = slateDayET(Date())
+        let previousDayEvents = allEvents.filter { slateDayET($0.date) == currentSlateDay }
+        func withCarryOver(_ chosen: [NFLScoreboardEvent]) -> [NFLScoreboardEvent] {
+            guard let day = chosen.first.map({ slateDayET($0.date) }), day > currentSlateDay else { return chosen }
+            let chosenIDs = Set(chosen.map(\.id))
+            let carry = previousDayEvents.filter { !chosenIDs.contains($0.id) }
+            if !carry.isEmpty { print("[NFL-DFS] Carrying over \(carry.count) game(s) from the current slate day (until 4am ET)") }
+            return chosen + carry
+        }
+        let carryOver: [NFLScoreboardEvent] = []
         if liveIsStale {
             print("[NFL-DFS] Live game(s) from a previous day still running — showing the upcoming day (+\(carryOver.count) carry-over live)")
         }
@@ -448,7 +465,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             let sameDayPost = postEvents.filter { calendar.startOfDay(for: $0.date) == nearestDay }
             let combined = sameDayPre + sameDayPost
             print("[NFL-DFS] Found \(combined.count) upcoming events for \(dateKey(for: nearestDay))")
-            return combined.sorted { $0.date < $1.date } + carryOver
+            return withCarryOver(combined.sorted { $0.date < $1.date })
         }
 
         // All games finished: show most recent completed day

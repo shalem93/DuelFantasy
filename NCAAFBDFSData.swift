@@ -92,6 +92,16 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
                 state: competition.status.type.state
             )
         }
+        // Carry-over games (previous slate day, until the 4am rollover) are appended
+        // after the slate's own games — the slate's date and Main come from
+        // the latest slate day, never a carry-over.
+        let carryOverIDs: Set<String> = {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
+            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
+        }()
 
         // 4. Collect unique teams from events (limit to teams playing in fetched events)
         let teamRefs = uniqueTeams(from: events)
@@ -134,7 +144,11 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let dedupedTrimmed = realSalaries.isEmpty
             ? rawPool
             : trimToSlateDepth(rawPool) { player in
-                RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: realSalaries) != nil
+                // Carry-over players have no prices in TODAY's DK feed but
+                // must stay in the pool (their contests' lineups + fields
+                // reference them) — treat them as kept.
+                carryOverIDs.contains(player.gameID ?? "")
+                    || RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: realSalaries) != nil
                     || RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) != nil
             }
         if dedupedTrimmed.count != rawPool.count {
@@ -143,8 +157,11 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let deduped = dedupedTrimmed
         let finalPlayers: [DFSPlayer]
         if !realSalaries.isEmpty {
-            let matchCount = deduped.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }.count
-            let matchRate = Double(matchCount) / Double(max(1, deduped.count))
+            // Gate on the NEW day's players only — carry-over players
+            // legitimately have no prices in today's feed.
+            let gated = deduped.filter { !carryOverIDs.contains($0.gameID ?? "") }
+            let matchCount = gated.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }.count
+            let matchRate = Double(matchCount) / Double(max(1, gated.count))
             let sameSlate = matchRate > 0.30
 
             if sameSlate {
@@ -203,16 +220,6 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let sortedPlayers = projectedPlayers.sorted(by: { $0.salary > $1.salary })
 
         // 7. Build tournaments using shared builder
-        // Carry-over games (previous slate day, still live) are appended
-        // after the slate's own games — the slate's date and Main come from
-        // the latest slate day, never a carry-over.
-        let carryOverIDs: Set<String> = {
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
-            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
-            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
-        }()
         let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first?.date ?? Date()
         let tournamentID = "cfb-\(dateKey(for: slateDate))"
         let isSingleGame = includedGames.count == 1
@@ -484,7 +491,24 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         // (appended AFTER the upcoming day's games) so the previous day's
         // contests keep their pools, live scoring, and lock times. It gets
         // no new contests (sgExcludedGameIDs) and stays out of Main/windows.
-        let carryOver = liveIsStale ? liveEvents : []
+        // Carry-over: until the 4am ET slate rollover, the previous slate
+        // day's games (live AND final) ride along with tomorrow's slate so
+        // that day's contests keep their pools, box scores, and lock times.
+        // Carrying only still-live games left every finished game behind —
+        // Active Contests read 0.0 and the contest view couldn't build.
+        var etCal = Calendar(identifier: .gregorian)
+        etCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        func slateDayET(_ d: Date) -> Date { etCal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+        let currentSlateDay = slateDayET(Date())
+        let previousDayEvents = allEvents.filter { slateDayET($0.date) == currentSlateDay }
+        func withCarryOver(_ chosen: [NCAAFBScoreboardEvent]) -> [NCAAFBScoreboardEvent] {
+            guard let day = chosen.first.map({ slateDayET($0.date) }), day > currentSlateDay else { return chosen }
+            let chosenIDs = Set(chosen.map(\.id))
+            let carry = previousDayEvents.filter { !chosenIDs.contains($0.id) }
+            if !carry.isEmpty { print("[CFB-DFS] Carrying over \(carry.count) game(s) from the current slate day (until 4am ET)") }
+            return chosen + carry
+        }
+        let carryOver: [NCAAFBScoreboardEvent] = []
         if liveIsStale {
             print("[CFB-DFS] Live game(s) from a previous day still running — showing the upcoming day (+\(carryOver.count) carry-over live)")
         }
@@ -507,15 +531,15 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             if !sameDayPost.isEmpty {
                 let combined = (sameDayPre + sameDayPost).sorted(by: { $0.date < $1.date })
                 print("[CFB-DFS] Found \(combined.count) events (pre+post day)")
-                return combined + carryOver
+                return withCarryOver(combined)
             }
             let groupedByDay = Dictionary(grouping: preEvents) { calendar.startOfDay(for: $0.date) }
             if let earliestDay = groupedByDay.keys.sorted().first {
                 let dayEvents = (groupedByDay[earliestDay] ?? []).sorted(by: { $0.date < $1.date })
                 print("[CFB-DFS] Found \(dayEvents.count) upcoming events")
-                return dayEvents + carryOver
+                return withCarryOver(dayEvents)
             }
-            return preEvents + carryOver
+            return withCarryOver(preEvents)
         }
 
         // No live or pre games -- return most recent finished games for settlement
