@@ -599,7 +599,7 @@ struct BestBallRosterView: View {
         let secs = Int(stats["_CK"] ?? 0)
         let clock = String(format: "%d:%02d", secs / 60, secs % 60)
         let label = period > 4 ? "OT" : "Q\(max(1, period))"
-        return ("Live \(label) \(clock)", true)
+        return ("\(label) \(clock)", true)
     }
 
     // Effective stats to display: daily if available, otherwise weekly
@@ -730,23 +730,25 @@ struct BestBallRosterView: View {
                 // so no extra marker is needed.
                 // The player's OWN team reads darker/semibold so it stays the
                 // scannable part; the matchup half stays light.
-                HStack(spacing: 4) {
-                    (
-                        Text(pick.playerTeam)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        + Text(viewModel.dayFixtures[pick.playerTeam].map { " \($0.home ? "vs" : "@") \($0.opp)" } ?? "")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    if let status = gameStatusText(stats) {
-                        Text(status.text)
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(status.live ? .red : .green)
-                            .lineLimit(1)
-                    }
+                (
+                    Text(pick.playerTeam)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    + Text(viewModel.dayFixtures[pick.playerTeam].map { " \($0.home ? "vs" : "@") \($0.opp)" } ?? "")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                )
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                // Own line, never truncated: the name column is narrow next
+                // to five stat columns, and "Live Q4 3:56" inline with the
+                // matchup clipped to "Live…".
+                if let status = gameStatusText(stats) {
+                    Text(status.text)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(status.live ? .red : .green)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
