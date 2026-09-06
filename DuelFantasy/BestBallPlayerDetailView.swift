@@ -244,7 +244,29 @@ struct BestBallPlayerDetailSheet: View {
     /// Best Ball fantasy points for a game. Football recomputes with the
     /// app's scoring model (the provider's stored value is DK-scored with
     /// yardage bonuses); other sports use the provider's value.
+    /// The league's own scored points for this player in the current week
+    /// (from the persisted/live weekly rows), plus lost fumbles. ESPN's
+    /// game-log feed carries no fumble data, so the card showed 18.9 where
+    /// the roster (box-score parser, -2 per lost fumble) showed 16.9 — for
+    /// the current week's game the card defers to the league's number.
+    private var leagueWeekPoints: (week: Int, points: Double, fumbles: Int)? {
+        guard let rows = viewModel?.weeklyScores else { return nil }
+        let mine = rows.filter { $0.playerPoints[player.playerID] != nil }
+        guard let latest = mine.max(by: { $0.week < $1.week }),
+              let pts = latest.playerPoints[player.playerID] else { return nil }
+        let fum = Int(latest.playerStats[player.playerID]?["FUM"] ?? 0)
+        return (latest.week, pts, fum)
+    }
+
+    private func isInLeagueWeek(_ g: DFSPlayerGameLog) -> Bool {
+        guard let lw = leagueWeekPoints else { return false }
+        let (start, end) = BestBallSeasonHelper.weekDateRange(sport: sport, week: lw.week)
+        let endPlusDay = Calendar.current.date(byAdding: .day, value: 1, to: end) ?? end
+        return g.sortDate >= start && g.sortDate <= endPlusDay
+    }
+
     private func fantasyPoints(_ g: DFSPlayerGameLog) -> Double {
+        if let lw = leagueWeekPoints, isInLeagueWeek(g) { return lw.points }
         switch sport {
         case "NFL", "CFB":
             // Football field mapping in DFSPlayerGameLog:
@@ -265,6 +287,9 @@ struct BestBallPlayerDetailSheet: View {
         switch sport {
         case "NFL", "CFB":
             var parts: [String] = []
+            if let lw = leagueWeekPoints, isInLeagueWeek(g), lw.fumbles > 0 {
+                parts.append("\(lw.fumbles) FumL")
+            }
             if g.points != 0 || g.rebounds != 0 || g.assists != 0 {
                 var s = "\(g.points) PaYd"
                 if g.rebounds > 0 { s += ", \(g.rebounds) PaTD" }
