@@ -308,24 +308,30 @@ struct DFSPlayerDetailView: View {
 
     // MARK: - Game Log
 
-    private var gameLogSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Game Log")
-                    .font(.headline)
-                Spacer()
-                if supportsSeasonToggle {
-                    Picker("Season", selection: $showLastSeason) {
-                        Text(String(currentSeasonYear)).tag(false)
-                        Text(String(currentSeasonYear - 1)).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 140)
-                    .onChange(of: showLastSeason) { _, _ in
-                        Task { await loadGameLogs(reloadNews: false) }
-                    }
+    /// "Game Log" title + the season toggle, shared by every sport's log
+    /// section (football/MLB/NHL/soccer each render their own columns).
+    private var gameLogHeader: some View {
+        HStack {
+            Text("Game Log")
+                .font(.headline)
+            Spacer()
+            if supportsSeasonToggle {
+                Picker("Season", selection: $showLastSeason) {
+                    Text(String(currentSeasonYear)).tag(false)
+                    Text(String(currentSeasonYear - 1)).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+                .onChange(of: showLastSeason) { _, _ in
+                    Task { await loadGameLogs(reloadNews: false) }
                 }
             }
+        }
+    }
+
+    private var gameLogSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            gameLogHeader
 
             if isLoading {
                 HStack {
@@ -511,8 +517,7 @@ struct DFSPlayerDetailView: View {
 
     private var mlbGameLogSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Game Log")
-                .font(.headline)
+            gameLogHeader
 
             if isLoading {
                 HStack {
@@ -700,8 +705,7 @@ struct DFSPlayerDetailView: View {
 
     private var nhlGameLogSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Game Log")
-                .font(.headline)
+            gameLogHeader
 
             if isLoading {
                 HStack {
@@ -915,8 +919,7 @@ struct DFSPlayerDetailView: View {
 
     private var soccerGameLogSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Game Log")
-                .font(.headline)
+            gameLogHeader
 
             if isLoading {
                 HStack {
@@ -1377,8 +1380,7 @@ struct DFSPlayerDetailView: View {
 
     private var footballGameLogSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Game Log")
-                .font(.headline)
+            gameLogHeader
 
             if isLoading {
                 HStack {
