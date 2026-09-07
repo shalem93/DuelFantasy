@@ -32,10 +32,17 @@ actor AppVersionChecker {
         }
         guard let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
               let bundleID = Bundle.main.bundleIdentifier,
-              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)") else {
+              // Cache-buster: Apple answers with max-age≈21h and URLSession's
+              // shared cache honors it, so a phone that checked before a
+              // release kept replaying the old version for most of a day
+              // (dad's 1.3.1 never saw 1.3.5). A unique query string misses
+              // both the on-device cache and Apple's CDN edge.
+              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)&_=\(Int(Date().timeIntervalSince1970))") else {
             return nil
         }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = json["results"] as? [[String: Any]],
