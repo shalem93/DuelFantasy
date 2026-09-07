@@ -135,8 +135,33 @@ struct DFSContestView: View {
     }
 
     /// View model for the currently selected sport pill.
-    private var selectedSportViewModel: DFSViewModel {
-        switch selectedSport {
+    private var selectedSportViewModel: DFSViewModel { viewModel(for: selectedSport) }
+
+    /// Reveal pills for sports with nothing to play right now (off-season,
+    /// no slate today). Off by default to keep the row uncluttered.
+    @State private var showAllSports = false
+
+    /// A sport earns a pill when it has something to do: an enterable
+    /// slate, contests in progress, or one of the user's entries. Sports
+    /// whose slate hasn't loaded yet stay visible only if they're in
+    /// season, so the row doesn't flash NBA/NHL in September while their
+    /// loads come back empty. The selected sport is always shown.
+    private func sportHasSomethingToShow(_ sport: DFSSport) -> Bool {
+        let vm = viewModel(for: sport)
+        if !vm.enteredTournamentIDs.isEmpty { return true }
+        if vm.tournament != nil, !vm.availableTournaments.isEmpty || !vm.lockedTournaments.isEmpty { return true }
+        if !vm.hasAttemptedLoad || vm.isLoading { return sport.isInSeason() }
+        return false
+    }
+
+    private var visibleSports: [DFSSport] {
+        let all = DFSSport.orderedForToday()
+        if showAllSports { return all }
+        return all.filter { $0 == selectedSport || sportHasSomethingToShow($0) }
+    }
+
+    private func viewModel(for sport: DFSSport) -> DFSViewModel {
+        switch sport {
         case .nba: return viewModel
         case .nhl: return nhlViewModel
         case .mlb: return mlbViewModel
@@ -185,7 +210,9 @@ struct DFSContestView: View {
                 if selectedTab == .today {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            ForEach(DFSSport.orderedForToday(), id: \.self) { sport in
+                            let shown = visibleSports
+                            let hiddenCount = DFSSport.allCases.count - shown.count
+                            ForEach(shown, id: \.self) { sport in
                                 Button {
                                     Haptics.light()
                                     withAnimation(.easeInOut(duration: 0.15)) {
@@ -198,6 +225,23 @@ struct DFSContestView: View {
                                         .padding(.vertical, 8)
                                         .background(selectedSport == sport ? brandPurple : Color(.systemGray5))
                                         .foregroundStyle(selectedSport == sport ? .white : .secondary)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                            // Sports with nothing on today collapse behind a
+                            // "+N" pill (past results for them still live
+                            // under My Contests); tap to reveal, tap to fold.
+                            if hiddenCount > 0 || showAllSports {
+                                Button {
+                                    Haptics.light()
+                                    withAnimation(.easeInOut(duration: 0.15)) { showAllSports.toggle() }
+                                } label: {
+                                    Text(showAllSports ? "Less" : "+\(hiddenCount)")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background(Color(.systemGray6))
+                                        .foregroundStyle(.secondary)
                                         .clipShape(Capsule())
                                 }
                             }
