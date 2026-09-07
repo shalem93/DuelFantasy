@@ -6440,6 +6440,10 @@ final class DFSViewModel {
     /// "Final W 24-17 ARI @ CAL" line under each standings row.
     var pastTournamentGameInfo: [String: DFSGameLiveInfo] = [:]
     var pastTournamentSlateSalaries: [String: Int] = [:]  // tournament-level salary map for fallback
+    /// Roster positions persisted with the tournament at submit time — the
+    /// live pool is gone once a contest settles, so settled rows (soccer
+    /// DEF/MID/FWD, football RB/WR/TE) read their badge from here.
+    var pastTournamentPlayerPositions: [String: String] = [:]
     private var pastTournamentStatsLoaded: String? = nil  // tournament ID for which stats were loaded
 
     /// Event IDs whose summary fetch just failed, shared across every sport
@@ -6595,6 +6599,7 @@ final class DFSViewModel {
         let slateSalaries: [String: Int]
         let userResultIDs: Set<String>
         let timestamp: Date
+        var playerPositions: [String: String] = [:]
     }
     private var standingsCache: [String: StandingsCache] = [:]
 
@@ -7180,6 +7185,7 @@ final class DFSViewModel {
                 pastTournamentLeaderboard = cached.leaderboard
                 pastTournamentFieldEntries = cached.fieldEntries
                 pastTournamentSlateSalaries = cached.slateSalaries
+                pastTournamentPlayerPositions = cached.playerPositions
                 return
             }
         }
@@ -7460,12 +7466,9 @@ final class DFSViewModel {
             }
 
             // Load tournament-level salary data for fallback display
-            if let tournament = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentId, accessToken: token),
-               let salaries = tournament.playerSalaries {
-                pastTournamentSlateSalaries = salaries
-            } else {
-                pastTournamentSlateSalaries = [:]
-            }
+            let serverTournamentRecord = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentId, accessToken: token)
+            pastTournamentSlateSalaries = serverTournamentRecord?.playerSalaries ?? [:]
+            pastTournamentPlayerPositions = serverTournamentRecord?.playerPositions ?? [:]
 
             if !results.isEmpty {
                 pastTournamentResultRecords = results
@@ -7824,7 +7827,8 @@ final class DFSViewModel {
                     fieldEntries: pastTournamentFieldEntries,
                     slateSalaries: pastTournamentSlateSalaries,
                     userResultIDs: userResultIDs,
-                    timestamp: Date()
+                    timestamp: Date(),
+                    playerPositions: pastTournamentPlayerPositions
                 )
                 return
             }

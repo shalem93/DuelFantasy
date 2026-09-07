@@ -12,6 +12,23 @@ struct DFSPlayerDetailView: View {
     @State private var newsItems: [ESPNPlayerNews] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    /// Season the game log shows. ESPN's gamelog endpoint without a season
+    /// sometimes serves the previous year for college players until deep
+    /// into the new season, so the current season is always requested
+    /// explicitly; an empty current season falls back to last season once.
+    @State private var showLastSeason = false
+    @State private var autoFellBack = false
+
+    /// Season year ESPN expects for this sport. Football (NFL/CFB) is
+    /// labeled by its kickoff year, so Jan–Jul still belongs to last year.
+    private var currentSeasonYear: Int {
+        let now = Date()
+        let year = Calendar.current.component(.year, from: now)
+        let month = Calendar.current.component(.month, from: now)
+        if isFootball, month < 8 { return year - 1 }
+        return year
+    }
+    private var supportsSeasonToggle: Bool { !isUFC && !isNASCAR }
     @Environment(\.dismiss) private var dismiss
 
     private var brandPurple: Color {
@@ -293,8 +310,22 @@ struct DFSPlayerDetailView: View {
 
     private var gameLogSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Game Log")
-                .font(.headline)
+            HStack {
+                Text("Game Log")
+                    .font(.headline)
+                Spacer()
+                if supportsSeasonToggle {
+                    Picker("Season", selection: $showLastSeason) {
+                        Text(String(currentSeasonYear)).tag(false)
+                        Text(String(currentSeasonYear - 1)).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 140)
+                    .onChange(of: showLastSeason) { _, _ in
+                        Task { await loadGameLogs(reloadNews: false) }
+                    }
+                }
+            }
 
             if isLoading {
                 HStack {
@@ -1428,18 +1459,34 @@ struct DFSPlayerDetailView: View {
         .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
     }
 
-    private func loadGameLogs() async {
+    private func loadGameLogs(reloadNews: Bool = true) async {
         isLoading = true
         errorMessage = nil
         let provider = ESPNPlayerGameLogProvider()
+        let season: Int? = supportsSeasonToggle
+            ? (showLastSeason ? currentSeasonYear - 1 : currentSeasonYear)
+            : nil
         do {
-            gameLogs = try await provider.fetchGameLog(playerID: player.id, position: player.position)
+            gameLogs = try await provider.fetchGameLog(playerID: player.id, position: player.position, season: season)
+            if gameLogs.isEmpty, supportsSeasonToggle, !showLastSeason, !autoFellBack {
+                // Nothing this season yet (preseason, or ESPN hasn't posted
+                // the first game) — show last season once, and flip the
+                // toggle so it's obvious which year is on screen.
+                autoFellBack = true
+                let lastSeason = try await provider.fetchGameLog(playerID: player.id, position: player.position, season: currentSeasonYear - 1)
+                if !lastSeason.isEmpty {
+                    gameLogs = lastSeason
+                    showLastSeason = true
+                }
+            }
             if gameLogs.isEmpty {
                 errorMessage = "No game log data found for this player."
             }
         } catch {
             errorMessage = "Unable to load game stats."
         }
+        isLoading = false
+        guard reloadNews else { return }
         // Fetch news filtered to articles mentioning this player
         if let news = try? await provider.fetchNews(playerID: player.id, playerName: player.name) {
             newsItems = news
