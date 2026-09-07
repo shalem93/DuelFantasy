@@ -909,6 +909,19 @@ struct ContentView: View {
             // settlement chunks saturated the main actor.
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             while !Task.isCancelled {
+                // Every sport's slate loads CONCURRENTLY, in parallel with the
+                // settle sweep below. Serial loads meant UFC/WNBA/NASCAR (last
+                // in the chain) didn't learn "no slate today" for minutes, so
+                // their pills sat in the row until tapped and then vanished.
+                let slateVMs = [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
+                                eplDFSViewModel, uclDFSViewModel, ufcDFSViewModel, nflDFSViewModel,
+                                cfbDFSViewModel, wcDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel,
+                                nascarDFSViewModel]
+                async let slateLoads: Void = withTaskGroup(of: Void.self) { group in
+                    for vm in slateVMs {
+                        group.addTask { await vm.loadSlateIfNeeded() }
+                    }
+                }
                 // Settle past contests FIRST, before the slow/serial slate loads
                 // below. Those 9 loadSlateIfNeeded calls hit flaky external APIs
                 // and can take 10s+ (or get cancelled), which used to delay the
@@ -939,25 +952,7 @@ struct ContentView: View {
                 dfsSettleReady = true
                 lastStableDfsRR = dfsRRDelta
 
-                await dfsViewModel.loadSlateIfNeeded()
-                await nhlDFSViewModel.loadSlateIfNeeded()
-                await mlbDFSViewModel.loadSlateIfNeeded()
-                await pgaDFSViewModel.loadSlateIfNeeded()
-                await eplDFSViewModel.loadSlateIfNeeded()
-                await uclDFSViewModel.loadSlateIfNeeded()
-                await ufcDFSViewModel.loadSlateIfNeeded()
-                await nflDFSViewModel.loadSlateIfNeeded()
-                await cfbDFSViewModel.loadSlateIfNeeded()
-                // wc/ncaam/wnba were missing here — without their periodic
-                // refreshLive, World Cup never re-probed confirmed XIs or re-ran
-                // bot late-swap while the app was open, so confirmed starters and
-                // bot lineups only updated on a cold launch (force-quit). That's
-                // what left staggered-slate bots stuck on the first game and
-                // stale single-game lineups holding non-starters.
-                await wcDFSViewModel.loadSlateIfNeeded()
-                await ncaamDFSViewModel.loadSlateIfNeeded()
-                await wnbaDFSViewModel.loadSlateIfNeeded()
-                await nascarDFSViewModel.loadSlateIfNeeded()
+                await slateLoads
                 if dfsViewModel.tournament != nil && (!dfsViewModel.fieldEntries.isEmpty || !dfsViewModel.enteredTournamentIDs.isEmpty) {
                     await dfsViewModel.refreshLive()
                 }
