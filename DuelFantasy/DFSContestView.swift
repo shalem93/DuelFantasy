@@ -154,10 +154,44 @@ struct DFSContestView: View {
         return false
     }
 
+    /// The row the user sees. Starts from the set remembered at the end of
+    /// the last launch (so the tab opens already sorted instead of pills
+    /// dropping out one by one as loads finish), then updates ONCE when
+    /// every sport's slate has been attempted — a single settle, no jitter.
+    @State private var pillSports: [DFSSport] = DFSContestView.rememberedPillSports()
+    @AppStorage("dfsPillSportsRemembered") private var rememberedPillsRaw: String = ""
+
+    private static func rememberedPillSports() -> [DFSSport] {
+        let raw = UserDefaults.standard.string(forKey: "dfsPillSportsRemembered") ?? ""
+        let remembered = raw.split(separator: ",").compactMap { DFSSport(rawValue: String($0)) }
+        let ordered = DFSSport.orderedForToday()
+        if remembered.isEmpty { return ordered.filter { $0.isInSeason() } }
+        return ordered.filter { remembered.contains($0) }
+    }
+
+    private var allSlatesAttempted: Bool {
+        DFSSport.allCases.allSatisfy { sport in
+            let vm = viewModel(for: sport)
+            return vm.hasAttemptedLoad && !vm.isLoading
+        }
+    }
+
+    /// Ground truth, recomputed from the view models. Only applied to the
+    /// visible row once every slate has been attempted.
+    private var computedVisibleSports: [DFSSport] {
+        DFSSport.orderedForToday().filter { $0 == selectedSport || sportHasSomethingToShow($0) }
+    }
+
+    /// Change key: empty while loads are in flight, so the row holds still.
+    private var visibleSportsKey: String {
+        allSlatesAttempted ? computedVisibleSports.map(\.rawValue).joined(separator: ",") : ""
+    }
+
     private var visibleSports: [DFSSport] {
-        let all = DFSSport.orderedForToday()
-        if showAllSports { return all }
-        return all.filter { $0 == selectedSport || sportHasSomethingToShow($0) }
+        if showAllSports { return DFSSport.orderedForToday() }
+        // Always include the selected sport so it can't vanish under the user.
+        return pillSports.contains(selectedSport) ? pillSports
+            : DFSSport.orderedForToday().filter { $0 == selectedSport || pillSports.contains($0) }
     }
 
     private func viewModel(for sport: DFSSport) -> DFSViewModel {
@@ -357,6 +391,14 @@ struct DFSContestView: View {
                     }
                 }
             }
+        }
+        .onChange(of: visibleSportsKey, initial: true) { _, key in
+            guard !key.isEmpty else { return }
+            let fresh = computedVisibleSports
+            if fresh != pillSports {
+                withAnimation(.easeInOut(duration: 0.2)) { pillSports = fresh }
+            }
+            rememberedPillsRaw = key
         }
         .task {
             // The VISIBLE sport's slate loads before anything else — the
