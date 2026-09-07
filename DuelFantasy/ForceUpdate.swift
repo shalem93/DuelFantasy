@@ -23,11 +23,44 @@ actor AppVersionChecker {
         }
     }
 
-    /// Returns version info only when the installed build is BEHIND the
-    /// App Store's published version. Returns nil otherwise (already
-    /// up-to-date, network failed, throttled within the last hour, etc.).
+    /// Server-flagged floor: `app_config` row `ios_min_version`. Installed
+    /// builds BELOW it hit the update wall; anything at or above it runs,
+    /// even when the App Store has something newer. Empty/unreachable →
+    /// no wall (a routine release must never lock people out by accident).
+    private func fetchMinimumSupportedVersion() async -> String? {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/app_config"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "select", value: "value"),
+            URLQueryItem(name: "key", value: "eq.ios_min_version"),
+            URLQueryItem(name: "_", value: String(Int(Date().timeIntervalSince1970)))
+        ]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SupabaseConfig.publishableKey)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let value = rows.first?["value"] as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Returns version info only when the installed build is below the
+    /// server-flagged minimum (`app_config.ios_min_version`) AND the App
+    /// Store already serves a version that satisfies it — so a flag set a
+    /// beat before the release propagates can't strand anyone on a wall
+    /// with nothing to update to. Routine releases without a flag never
+    /// wall. Returns nil otherwise (up-to-date, no flag, network failed,
+    /// throttled within the last hour).
     func checkForUpdate(force: Bool = false) async -> VersionInfo? {
         if !force, let last = lastCheckAt, Date().timeIntervalSince(last) < throttle {
+            return nil
+        }
+        guard let minVersion = await fetchMinimumSupportedVersion(),
+              let installedVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              Self.compareVersions(installedVersion, minVersion) == .orderedAscending else {
             return nil
         }
         guard let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
@@ -52,6 +85,8 @@ actor AppVersionChecker {
         }
         lastCheckAt = Date()
         let appStoreURL = (first["trackViewUrl"] as? String).flatMap(URL.init(string:))
+        // The store must already carry a build that clears the floor.
+        guard Self.compareVersions(latest, minVersion) != .orderedAscending else { return nil }
         let info = VersionInfo(installed: installed, latest: latest, appStoreURL: appStoreURL)
         return info.isOutdated ? info : nil
     }

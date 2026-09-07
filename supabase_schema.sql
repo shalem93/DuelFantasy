@@ -1717,3 +1717,26 @@ create trigger bb_weekly_scores_version_guard
   before update on public.bestball_weekly_scores
   for each row execute function public.bb_weekly_scores_version_guard();
 
+
+
+-- ---------------------------------------------------------------------------
+-- App config: server-side switches read by the client with the anon key.
+-- `ios_min_version` is the force-update floor — installed builds BELOW this
+-- version get the non-dismissable update wall; everything at or above it
+-- runs even when the App Store has something newer. Leave it low (or blank)
+-- for routine releases; raise it only when an old build must be retired
+-- (broken scoring, schema change). Set with:
+--   update public.app_config set value = '1.3.6', updated_at = now()
+--   where key = 'ios_min_version';
+-- ---------------------------------------------------------------------------
+create table if not exists public.app_config (
+    key text primary key,
+    value text not null default '',
+    updated_at timestamptz not null default now()
+);
+alter table public.app_config enable row level security;
+grant select on table public.app_config to anon, authenticated;
+drop policy if exists "app_config_read" on public.app_config;
+create policy "app_config_read" on public.app_config for select using (true);
+insert into public.app_config (key, value) values ('ios_min_version', '1.3.5')
+on conflict (key) do nothing;
