@@ -889,7 +889,11 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     /// tasks (see the BBProjectionCache heap-corruption crash).
     private nonisolated final class GameLogSummaryCache: @unchecked Sendable {
         static let shared = GameLogSummaryCache()
-        struct Summary { let games: Int; let avgFPTS: Double; let fetchedAt: Date }
+        struct Summary {
+            let games: Int; let avgFPTS: Double; let fetchedAt: Date
+            /// Date of the most recent game in the log (current season only).
+            var lastGame: Date? = nil
+        }
         private let lock = NSLock()
         private var store: [String: Summary] = [:]
         /// Last-season summaries never change — persisted so the slate
@@ -963,7 +967,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let log = (try? await provider.fetchGameLog(playerID: playerID, position: position, limit: 15, season: season)) ?? []
         let games = log.count
         let avg = games > 0 ? log.reduce(0.0) { $0 + $1.fantasyPoints } / Double(games) : 0
-        let summary = GameLogSummaryCache.Summary(games: games, avgFPTS: avg, fetchedAt: Date())
+        let summary = GameLogSummaryCache.Summary(games: games, avgFPTS: avg, fetchedAt: Date(),
+                                                  lastGame: log.map(\.sortDate).max())
         cache.set(key, summary, persist: !isCurrentSeason)
         return summary
     }
@@ -1009,6 +1014,25 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         var teamsPlayed = Set<String>()
         for player in players where (curByID[player.id]?.games ?? 0) > 0 {
             teamsPlayed.insert(player.team)
+        }
+        // Per team: how many 2026 games it has played (max over its players)
+        // and when its most recent one was. A player on a team with 2+ games
+        // whose own last game predates the team's latest missed that game —
+        // injured or benched — and is treated exactly like a DNP: never a
+        // starter/contributor, never in a bot lineup. Week-2 request: bots
+        // only roster players who actually played in weeks 0–1.
+        var teamGames: [String: Int] = [:]
+        var teamLatest: [String: Date] = [:]
+        for player in players {
+            guard let cur = curByID[player.id], cur.games > 0 else { continue }
+            teamGames[player.team] = max(teamGames[player.team] ?? 0, cur.games)
+            if let d = cur.lastGame, d > (teamLatest[player.team] ?? .distantPast) { teamLatest[player.team] = d }
+        }
+        func playedThisSeason(_ p: DFSPlayer) -> Bool {
+            guard let cur = curByID[p.id], cur.games > 0 else { return false }
+            guard (teamGames[p.team] ?? 0) >= 2, let latest = teamLatest[p.team] else { return true }
+            guard let mine = cur.lastGame else { return true }
+            return mine >= latest.addingTimeInterval(-36 * 3600)
         }
 
         // Phase 2: last season for EVERY priced player. Projection rule 3
@@ -1073,7 +1097,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             let ranked: [DFSPlayer]
             if teamsPlayed.contains(team) {
                 ranked = group
-                    .filter { (curByID[$0.id]?.games ?? 0) > 0 }
+                    .filter { playedThisSeason($0) }
                     .sorted { a, b in
                         let pa = curByID[a.id]?.avgFPTS ?? 0, pb = curByID[b.id]?.avgFPTS ?? 0
                         return pa != pb ? pa > pb : a.salary > b.salary
@@ -1096,7 +1120,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let byTeam = Dictionary(grouping: priced.filter { starterSlots[$0.position] != nil }) { $0.team }
         for (team, group) in byTeam {
             if teamsPlayed.contains(team) {
-                for p in group where (curByID[p.id]?.games ?? 0) > 0 && (curByID[p.id]?.avgFPTS ?? 0) >= 4.0 {
+                for p in group where playedThisSeason(p) && (curByID[p.id]?.avgFPTS ?? 0) >= 4.0 {
                     contributorIDs.insert(p.id)
                 }
             } else {
@@ -1114,9 +1138,14 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             // Games with a stat line, this season + last — the bots'
             // "proven volume" signal (see DFSBotGenerator CFB showdown weighting).
             let history = (curByID[player.id]?.games ?? 0) + (lastByID[player.id]?.games ?? 0)
+            // `playedRecently` = has a 2026 game AND didn't miss the team's
+            // latest one. Teams yet to play their opener can't be judged —
+            // they keep the default (true) and the price-ranked depth chart.
+            let active = teamsPlayed.contains(player.team) ? playedThisSeason(player) : true
             guard let proj = projections[player.id] else {
                 var copy = player
                 copy.isConfirmedActive = isStarter
+                copy.playedRecently = active
                 copy.gamesPlayed = history
                 return copy
             }
@@ -1127,13 +1156,14 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
                 gameID: player.gameID, injuryStatus: player.injuryStatus
             )
             copy.isConfirmedActive = isStarter
-            copy.playedRecently = player.playedRecently
+            copy.playedRecently = active
             copy.gamesPlayed = history
             return copy
         }
         let nonZero = updated.filter { $0.projectedPoints > 0 }.count
         let teamsWithStarters = Set(updated.filter(\.isConfirmedActive).map(\.team)).count
-        print("[CFB-DFS] Game-log projections: \(nonZero)/\(updated.count) players projected > 0; depth starters \(starterIDs.count) across \(teamsWithStarters) teams (\(teamsPlayed.count) teams have 2026 games)")
+        let benched = updated.filter { teamsPlayed.contains($0.team) && !$0.playedRecently }.count
+        print("[CFB-DFS] Game-log projections: \(nonZero)/\(updated.count) players projected > 0; depth starters \(starterIDs.count) across \(teamsWithStarters) teams (\(teamsPlayed.count) teams have 2026 games); \(benched) players on played teams excluded as DNP/missed-latest")
         return updated
     }
 

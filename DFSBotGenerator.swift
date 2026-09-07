@@ -293,6 +293,13 @@ nonisolated struct DFSBotGenerator: Sendable {
             // This catches DNPs that pass the GP threshold (retired mid-season, prolonged
             // healthy scratch, etc.) — goalies are exempt since they cycle starts.
             if nhlHasRecencyData, p.position != "G", !p.playedRecently { isOut = true }
+            // CFB: `playedRecently` is stamped by the slate builder from 2026
+            // game logs — false for anyone on a team that has played who
+            // has no 2026 game or missed the team's most recent one. Bots
+            // never roster them, even when a showdown's confirmed pool is
+            // too small to use on its own (that fallback used to hand $4K
+            // DNPs 50% ownership).
+            if effectiveSport == "CFB", !p.playedRecently { isOut = true }
             // NHL SG: hard-require recent play for skaters regardless of the
             // global `nhlHasRecencyData` flag. Previously this gate only fired
             // when SOME other player had recency data — but a team whose last
