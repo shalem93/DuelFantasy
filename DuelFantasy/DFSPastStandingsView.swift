@@ -215,6 +215,9 @@ struct DFSPastStandingsView: View {
         )
         .navigationTitle("Standings")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $inspectedPlayer) { player in
+            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false) {}
+        }
         .task(id: result.tournamentId) {
             if let tournamentId = result.tournamentId {
                 await viewModel.loadPastTournamentStandings(tournamentId: tournamentId)
@@ -316,6 +319,8 @@ struct DFSPastStandingsView: View {
 
     @State private var expandedEntryID: UUID? = nil
     @State private var leaderboardPageSize: Int = 25
+    /// Player whose game log sheet is open (tap a name in an expanded lineup).
+    @State private var inspectedPlayer: DFSPlayer? = nil
 
     // Cached maps — rebuilt only when the underlying data changes
     @State private var cachedResultByEntryID: [UUID: DFSTournamentResultRecord] = [:]
@@ -851,7 +856,7 @@ struct DFSPastStandingsView: View {
                             .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
                             .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                        Text(name)
+                        nameButton(name, playerID: playerID, record: record)
                             .font(.caption.weight(.medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -951,7 +956,7 @@ struct DFSPastStandingsView: View {
                         .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
                         .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                    Text(lastName(name))
+                    nameButton(lastName(name), playerID: playerID, record: record)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
 
@@ -1051,7 +1056,7 @@ struct DFSPastStandingsView: View {
                         .background(brandPurple.opacity(0.7))
                         .clipShape(Circle())
 
-                    Text(lastName(name))
+                    nameButton(lastName(name), playerID: playerID, record: record)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
 
@@ -1156,7 +1161,7 @@ struct DFSPastStandingsView: View {
                         .frame(width: 18, height: 18)
                         .background(Color(red: 0.6, green: 0.1, blue: 0.1))
                         .clipShape(Circle())
-                    Text(lastName(name))
+                    nameButton(lastName(name), playerID: playerID, record: record)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
                     if let sal = salaryForPlayer(playerID, in: record) {
@@ -1253,7 +1258,7 @@ struct DFSPastStandingsView: View {
                             .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
                     }
 
-                    Text(lastName(name))
+                    nameButton(lastName(name), playerID: playerID, record: record)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
 
@@ -1392,7 +1397,7 @@ struct DFSPastStandingsView: View {
                         .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
                         .clipShape(isWideSlotExp ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                    Text(lastName(name))
+                    nameButton(lastName(name), playerID: playerID, record: record)
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
 
@@ -1477,7 +1482,7 @@ struct DFSPastStandingsView: View {
                             .background(isGoalieMVP ? Color.yellow : brandPurple.opacity(0.7))
                             .clipShape(isGoalieMVP ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                        Text(lastName(name))
+                        nameButton(lastName(name), playerID: playerID, record: record)
                             .font(.caption.weight(.medium))
                             .lineLimit(1)
 
@@ -1654,7 +1659,7 @@ struct DFSPastStandingsView: View {
                     .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
                     .clipShape(isWide ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                Text(lastName(name))
+                nameButton(lastName(name), playerID: playerID, record: record)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
 
@@ -1737,7 +1742,7 @@ struct DFSPastStandingsView: View {
                     .background(isMVP ? Color.yellow : Color.blue.opacity(0.6))
                     .clipShape(isWide ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                Text(lastName(name))
+                nameButton(lastName(name), playerID: playerID, record: record)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
 
@@ -1834,7 +1839,7 @@ struct DFSPastStandingsView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(lastName(name))
+                            nameButton(lastName(name), playerID: playerID, record: record)
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)
                             // Show finishing position (e.g. "T4", "1", "CUT")
@@ -2138,6 +2143,35 @@ struct DFSPastStandingsView: View {
 
     /// Direct salary lookup (per-entry record, then tournament slate). Treats
     /// $0 as missing. No floor fallback — callers add that.
+    /// Tappable player name: opens the same game-log / news sheet the lineup
+    /// builder uses, rebuilt from the settled row (id, stored name, box-score
+    /// team, salary) since the live pool is gone once a contest settles.
+    private func nameButton(_ display: String, playerID: String, record: DFSTournamentResultRecord) -> some View {
+        Button {
+            let stats = viewModel.pastTournamentPlayerStats[playerID]
+            var position = slotPosition(for: playerID)
+            if position.isEmpty, let stats {
+                if isFootball {
+                    position = (stats.fgm > 0 || stats.fga > 0) ? "QB" : "FLEX"
+                } else if isSoccer, stats.minutes.contains("GK") {
+                    position = "GK"
+                }
+            }
+            inspectedPlayer = DFSPlayer(
+                id: playerID,
+                name: resolvePlayerName(storedName: display, playerID: playerID),
+                team: stats?.team ?? "",
+                position: position,
+                salary: salaryForPlayer(playerID, in: record) ?? 0,
+                projectedPoints: 0,
+                gameID: stats?.gameID
+            )
+        } label: {
+            Text(display)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func rawSalary(_ playerID: String, in record: DFSTournamentResultRecord) -> Int? {
         if let sal = record.playerSalaries?[playerID], sal > 0 { return sal }
         if let sal = viewModel.pastTournamentSlateSalaries[playerID], sal > 0 { return sal }

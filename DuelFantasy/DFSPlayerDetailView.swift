@@ -3,6 +3,9 @@ import SwiftUI
 struct DFSPlayerDetailView: View {
     let player: DFSPlayer
     let isSelected: Bool
+    /// false when opened from a settled standings row — there is no lineup
+    /// to add the player to, so the Add/Selected pill is hidden.
+    var showsToggle: Bool = true
     let onToggle: () -> Void
 
     @State private var gameLogs: [DFSPlayerGameLog] = []
@@ -174,6 +177,7 @@ struct DFSPlayerDetailView: View {
                 }
                 Spacer()
 
+                if showsToggle {
                 Button {
                     Haptics.medium()
                     onToggle()
@@ -192,6 +196,7 @@ struct DFSPlayerDetailView: View {
                     .clipShape(Capsule())
                 }
                 .fixedSize(horizontal: true, vertical: false)
+                }
             }
         }
         .padding(20)
