@@ -45,7 +45,7 @@ import SwiftUI
             case .epl:
                 return mmdd >= 815 || mmdd <= 525
             case .ucl:
-                return mmdd >= 915 || mmdd <= 607
+                return mmdd >= 815 || mmdd <= 607        // play-off round (late Aug) → final; slates ran Sep 7 2026
             case .wnba:
                 return mmdd >= 515 && mmdd <= 1020       // regular season → Finals
             case .ncaam:
