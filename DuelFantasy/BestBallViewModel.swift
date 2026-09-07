@@ -202,6 +202,99 @@ final class BestBallViewModel {
     /// switching leagues with different pools refetches.
     private var availablePlayersKey: String?
 
+    // MARK: - League leaders
+
+    /// One row of the Leaders tab: season fantasy points for every player
+    /// in the league's pool, owned or not.
+    struct LeagueLeader: Identifiable, Equatable {
+        let id: String            // player ID
+        let name: String
+        let team: String
+        let position: String
+        let points: Double
+        let ownerMemberID: String?
+        let ownerName: String?    // nil = free agent
+    }
+    var leagueLeaders: [LeagueLeader] = []
+    var isLoadingLeaders = false
+    var leadersThroughWeek: Int = 0
+    private var leadersLoadedAt: Date? = nil
+    private var leadersLoadedKey: String? = nil
+    /// Per-week all-player points, cached for the session once a week is
+    /// over (a CFB week is ~70 box scores — never refetch a finished one).
+    private var leadersWeekPointsCache: [String: [String: Double]] = [:]
+
+    /// Season totals for every scored player in the league's sport, with
+    /// the owning team overlaid from the draft picks. Same per-player
+    /// scoring the weekly rows use (one provider), so an owned player's
+    /// number here matches their roster line.
+    func loadLeagueLeaders(leagueID: String, force: Bool = false) async {
+        guard let league = currentLeague, let state = draftState, !isLoadingLeaders else { return }
+        let realWeek = max(1, min(BestBallSeasonHelper.currentWeekNumber(for: league.sport), league.totalWeeks))
+        let key = "\(leagueID)|\(realWeek)"
+        if !force, leadersLoadedKey == key, let at = leadersLoadedAt,
+           Date().timeIntervalSince(at) < 120, !leagueLeaders.isEmpty { return }
+        isLoadingLeaders = true
+        defer { isLoadingLeaders = false }
+
+        // Names/teams/positions come from the sport's player pool (free
+        // agents aren't in any pick). Load it if the draft screen never did.
+        let poolKey = "\(league.sport)|\(league.cfbPool ?? "all")"
+        if availablePlayers.isEmpty || availablePlayersKey != poolKey {
+            let players = (try? await playerProvider.fetchPlayers(sport: league.sport, cfbPool: league.cfbPool)) ?? []
+            if !players.isEmpty {
+                availablePlayers = players
+                availablePlayersKey = poolKey
+            }
+        }
+
+        var totals: [String: Double] = [:]
+        for week in 1...realWeek {
+            let cacheKey = "\(poolKey)|\(week)"
+            let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+            let weekIsOver = Date() > end.addingTimeInterval(24 * 3600)
+            var weekPoints = weekIsOver ? leadersWeekPointsCache[cacheKey] : nil
+            if weekPoints == nil {
+                let result = try? await scoringProvider.fetchWeeklyAllPlayerStats(
+                    sport: league.sport, weekStartDate: start, weekEndDate: end, restrictToPlayerIDs: nil
+                )
+                let pts: [String: Double] = league.isDingersOnly
+                    ? (result?.playerStats.mapValues { $0["HR"] ?? 0 } ?? [:])
+                    : (result?.playerPoints ?? [:])
+                weekPoints = pts
+                if weekIsOver, !pts.isEmpty { leadersWeekPointsCache[cacheKey] = pts }
+            }
+            for (pid, p) in weekPoints ?? [:] { totals[pid, default: 0] += p }
+        }
+
+        let memberName = Dictionary(currentMembers.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+        var pickByPlayer: [String: BestBallPick] = [:]
+        for pick in state.picks { pickByPlayer[pick.playerID] = pick }
+        let poolByID = Dictionary(availablePlayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        var rows: [LeagueLeader] = []
+        rows.reserveCapacity(totals.count)
+        for (pid, pts) in totals where pts > 0 {
+            let pool = poolByID[pid]
+            let pick = pickByPlayer[pid]
+            guard let name = pool?.name ?? pick?.playerName else { continue }
+            rows.append(LeagueLeader(
+                id: pid,
+                name: name,
+                team: pool?.team ?? pick?.playerTeam ?? "",
+                position: pool?.position ?? pick?.playerPosition ?? "",
+                points: (pts * 10).rounded() / 10,
+                ownerMemberID: pick?.memberID,
+                ownerName: pick.flatMap { memberName[$0.memberID] }
+            ))
+        }
+        rows.sort { $0.points != $1.points ? $0.points > $1.points : $0.name < $1.name }
+        leagueLeaders = Array(rows.prefix(200))
+        leadersThroughWeek = realWeek
+        leadersLoadedAt = Date()
+        leadersLoadedKey = key
+    }
+
     // Draft polling
     private var draftPollTask: Task<Void, Never>?
     /// Wall-clock of the last observed pick landing (or the drafting state

@@ -16,10 +16,11 @@ struct BestBallLeagueDetailView: View {
         case standings = "Standings"
         case myTeam = "My Team"
         case myMatchup = "Matchup"
+        case leaders = "Leaders"
 
         static func tabs(for league: BestBallLeague?) -> [LeagueTab] {
             if league?.isDingersOnly == true {
-                return [.standings, .myTeam]
+                return [.standings, .myTeam, .leaders]
             }
             return allCases
         }
@@ -167,6 +168,8 @@ struct BestBallLeagueDetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, 60)
                 }
+            case .leaders:
+                BestBallLeadersView(viewModel: viewModel, leagueID: leagueID)
             case .myMatchup:
                 if let matchup = selectedMatchup ?? viewModel.myMatchup {
                     BestBallMatchupView(viewModel: viewModel, initialMatchup: matchup)
@@ -1283,5 +1286,184 @@ private struct BestBallRankingsSheet: View {
         case "EPL": return 38
         default: return 17
         }
+    }
+}
+
+
+// MARK: - League leaders
+
+/// Season points leaderboard for every player in the league's pool —
+/// who has the most fantasy points, how many, and which team owns them
+/// (or "Free Agent"). Tap a name for the game log.
+struct BestBallLeadersView: View {
+    @Bindable var viewModel: BestBallViewModel
+    let leagueID: String
+
+    private enum Scope: String, CaseIterable { case all = "All", freeAgents = "Free Agents", mine = "My Team" }
+    @State private var scope: Scope = .all
+    @State private var positionFilter: String = "All"
+    @State private var detailPlayer: BBPlayerRef? = nil
+
+    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
+    private var isDingers: Bool { viewModel.currentLeague?.isDingersOnly == true }
+
+    private var positions: [String] {
+        let set = Set(viewModel.leagueLeaders.map { $0.position.uppercased() }.filter { !$0.isEmpty })
+        let preferred = ["QB", "RB", "WR", "TE", "GK", "DEF", "MID", "FWD", "SP", "C", "1B", "2B", "3B", "SS", "OF"]
+        let ordered = preferred.filter { set.contains($0) } + set.subtracting(preferred).sorted()
+        return ["All"] + ordered
+    }
+
+    private var rows: [BestBallViewModel.LeagueLeader] {
+        viewModel.leagueLeaders.filter { row in
+            switch scope {
+            case .all: break
+            case .freeAgents: if row.ownerMemberID != nil { return false }
+            case .mine: if row.ownerMemberID != viewModel.myMemberID { return false }
+            }
+            return positionFilter == "All" || row.position.uppercased() == positionFilter
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        ForEach(Scope.allCases, id: \.self) { s in
+                            pill(s.rawValue, selected: scope == s) { scope = s }
+                        }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(positions, id: \.self) { p in
+                                pill(p, selected: positionFilter == p) { positionFilter = p }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("League Leaders")
+                            .font(.headline)
+                        Spacer()
+                        if viewModel.leadersThroughWeek > 0 {
+                            Text("Through Week \(viewModel.leadersThroughWeek)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+
+                    HStack(spacing: 0) {
+                        Text("#").frame(width: 30, alignment: .leading)
+                        Text("PLAYER").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("OWNER").frame(width: 96, alignment: .leading)
+                        Text(isDingers ? "HR" : "PTS").frame(width: 56, alignment: .trailing)
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+
+                    if viewModel.isLoadingLeaders && viewModel.leagueLeaders.isEmpty {
+                        VStack(spacing: 8) {
+                            ProgressView()
+                            Text("Scoring every player in the pool…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                    } else if rows.isEmpty {
+                        Text(viewModel.leagueLeaders.isEmpty ? "No games scored yet this season." : "No players match this filter.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                    } else {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            leaderRow(rank: index + 1, row: row)
+                            if index < rows.count - 1 {
+                                Divider().padding(.leading, 46)
+                            }
+                        }
+                    }
+                }
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .sheet(item: $detailPlayer) { ref in
+            BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
+        }
+        .task(id: leagueID) {
+            await viewModel.loadLeagueLeaders(leagueID: leagueID)
+        }
+        .refreshable {
+            await viewModel.loadLeagueLeaders(leagueID: leagueID, force: true)
+        }
+    }
+
+    private func pill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(selected ? brandPurple : Color(.systemGray5))
+                .foregroundStyle(selected ? .white : .secondary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func leaderRow(rank: Int, row: BestBallViewModel.LeagueLeader) -> some View {
+        let isMine = row.ownerMemberID != nil && row.ownerMemberID == viewModel.myMemberID
+        return HStack(spacing: 0) {
+            Text("\(rank)")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(rank <= 3 ? brandPurple : .secondary)
+                .frame(width: 30, alignment: .leading)
+
+            Button {
+                detailPlayer = BBPlayerRef(playerID: row.id, name: row.name, team: row.team, position: row.position)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text([row.team, row.position].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            Text(row.ownerName ?? "Free Agent")
+                .font(.caption.weight(row.ownerName == nil ? .semibold : .regular))
+                .foregroundStyle(row.ownerName == nil ? Color.green : (isMine ? brandPurple : Color.secondary))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 96, alignment: .leading)
+
+            Text(isDingers ? String(Int(row.points)) : String(format: "%.1f", row.points))
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(brandPurple)
+                .frame(width: 56, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(isMine ? brandPurple.opacity(0.06) : Color.clear)
     }
 }
