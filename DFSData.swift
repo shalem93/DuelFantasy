@@ -561,7 +561,10 @@ func buildMultiTournamentSlate(
     sgExcludedGameIDs: Set<String> = [],
     // Additional DK-style window slates ("Afternoon Only", "Night Only").
     // When non-empty, the legacy generic evening slate is skipped.
-    windowSlates: [DFSWindowSlate] = []
+    windowSlates: [DFSWindowSlate] = [],
+    // false on showdown-only days (Labor Day Monday, MNF): DK runs no classic
+    // slate, so neither do we — only the per-game showdowns are built.
+    buildMainSlate: Bool = true
 ) -> (tournaments: [DFSTournament], singleGamePlayers: [String: [DFSPlayer]]) {
     var tournaments: [DFSTournament] = []
     var sgPlayers: [String: [DFSPlayer]] = [:]
@@ -640,7 +643,7 @@ func buildMultiTournamentSlate(
     // The pool itself is still the full main-slate pool — `computeActivePool`
     // falls through to `return players` when isSingleGame=true and gameID=nil.
     let mainIsCaptain = mainRosterSlots?.first == "MVP"
-    for size in fieldSizes {
+    for size in fieldSizes where buildMainSlate {
         tournaments.append(DFSTournament(
             id: "\(baseID)-\(size)",
             title: tournamentTitle(for: size, league: league),
@@ -658,7 +661,7 @@ func buildMultiTournamentSlate(
     // 1b. DK-style window slates ("Afternoon Only" / "Night Only") from
     // the provider's window definitions — same format as main, scoped to
     // the window's games for pool, lock, and bots.
-    for window in windowSlates {
+    for window in windowSlates where buildMainSlate {
         let windowIDSet = Set(window.gameIDs)
         let windowPlayerCount = mainPlayers.filter { windowIDSet.contains($0.gameID ?? "") }.count
         guard windowPlayerCount >= mainLineupSize else { continue }

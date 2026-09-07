@@ -2913,6 +2913,7 @@ final class DFSViewModel {
             }
             await syncTournamentBackend()
         } catch {
+            print("[DFS-\(sport)] Slate load failed: \((error as NSError).domain) \((error as NSError).code) — \(error.localizedDescription)")
             // Only show error if we don't already have a tournament loaded
             if tournament == nil {
                 // Our own providers throw curated, user-presentable messages

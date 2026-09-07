@@ -50,6 +50,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
 
         // Start fetching real DraftKings salaries in parallel with ESPN data
         async let rgSalaries = RotoGrindersSalaryProvider.shared.fetchSalaries(sport: "nfl", maxClassicSalary: 10000)
+        async let dkShowdownSalariesTask = RotoGrindersSalaryProvider.shared.fetchAllShowdownSalaries(sport: "nfl")
 
         // 1. Fetch NFL events (games) across the relevant date window
         let events = try await fetchNFLEvents()
@@ -166,9 +167,19 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             }
         }
 
+        let carryOverIDs: Set<String> = {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
+            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
+        }()
+
         // 5. Apply real DraftKings salaries from RotoGrinders where available
         let realSalaries = await rgSalaries
+        let dkShowdownSalaries = await dkShowdownSalariesTask
         let finalPlayers: [DFSPlayer]
+        var showdownOnlyDay = false
         if !realSalaries.isEmpty {
             let matchCount = allPlayers.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }.count
             let matchRate = Double(matchCount) / Double(max(1, allPlayers.count))
@@ -223,6 +234,30 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             } else {
                 throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
             }
+        } else if !dkShowdownSalaries.isEmpty {
+            // Showdown-only day (Monday/Thursday night): DK runs no classic
+            // slate, so the classic feed is empty — price the pool from the
+            // showdown feed instead of throwing the whole tab into
+            // "Waiting for salary data" until Sunday.
+            var priced = 0
+            finalPlayers = allPlayers.compactMap { player in
+                if carryOverIDs.contains(player.gameID ?? "") { return player }
+                guard let sd = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) else { return nil }
+                priced += 1
+                var matched = DFSPlayer(
+                    id: player.id, name: player.name, team: player.team,
+                    position: player.position, salary: sd,
+                    projectedPoints: player.projectedPoints,
+                    gameID: player.gameID, injuryStatus: player.injuryStatus
+                )
+                matched.isConfirmedActive = true
+                return matched
+            }
+            guard priced >= 12 else {
+                throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
+            }
+            showdownOnlyDay = true
+            print("[NFL-DFS] Showdown-only day: no DK classic slate — \(priced) players priced from the showdown feed")
         } else {
             throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
         }
@@ -242,13 +277,6 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // 6. Build tournaments using shared builder
-        let carryOverIDs: Set<String> = {
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
-            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
-            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
-        }()
         let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first?.date ?? Date()
         let tournamentID = "nfl-\(dateKey(for: slateDate))"
         let isSingleGame = includedGames.count == 1
@@ -295,10 +323,15 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
+            showdownSalaries: showdownOnlyDay ? dkShowdownSalaries : nil,
             mainWindowGameIDs: mainWindow,
             sgExcludedGameIDs: carryOverIDs,
-            windowSlates: windowSlates
+            windowSlates: windowSlates,
+            buildMainSlate: !showdownOnlyDay
         )
+        guard !tournaments.isEmpty else {
+            throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
+        }
 
         let slate = DFSSlate(
             tournaments: tournaments,

@@ -156,6 +156,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         }
         let deduped = dedupedTrimmed
         let finalPlayers: [DFSPlayer]
+        var showdownOnlyDay = false
         if !realSalaries.isEmpty {
             // Gate on the NEW day's players only — carry-over players
             // legitimately have no prices in today's feed.
@@ -204,6 +205,33 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             } else {
                 throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
             }
+        } else if !dkShowdownSalaries.isEmpty {
+            // Showdown-only day (Labor Day Monday, a lone Friday game): DK
+            // runs no classic slate, so the classic feed is empty — but its
+            // showdown feed prices the game. Build the pool from that:
+            // priced players confirmed at their DK UTIL price, carry-over
+            // players untouched, everyone else dropped. Throwing here left
+            // the tab on "No NCAAF Games Today" all day and never surfaced
+            // the FSU showdown.
+            var priced = 0
+            finalPlayers = deduped.compactMap { player in
+                if carryOverIDs.contains(player.gameID ?? "") { return player }
+                guard let sd = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) else { return nil }
+                priced += 1
+                var matched = DFSPlayer(
+                    id: player.id, name: player.name, team: player.team,
+                    position: player.position, salary: sd,
+                    projectedPoints: player.projectedPoints,
+                    gameID: player.gameID, injuryStatus: player.injuryStatus
+                )
+                matched.isConfirmedActive = true
+                return matched
+            }
+            guard priced >= 12 else {
+                throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
+            }
+            showdownOnlyDay = true
+            print("[CFB-DFS] Showdown-only day: no DK classic slate — \(priced) players priced from the showdown feed")
         } else {
             throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
         }
@@ -312,7 +340,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             // No DK classic master (early week, outage) — fall back to the
             // price-coverage heuristic: a game with mostly estimated prices
             // isn't one DK is offering.
-            for game in includedGames {
+            // Showdown-only day: nothing is a Main-slate game — every
+            // priced game becomes its own showdown below.
+            for game in includedGames where !showdownOnlyDay {
                 let gamePlayers = finalPlayers.filter { $0.gameID == game.id }
                 guard !gamePlayers.isEmpty else { continue }
                 let real = gamePlayers.filter { $0.isConfirmedActive }.count
@@ -332,7 +362,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             coveredGames += carryOverGames
             print("[CFB-DFS] Carrying over \(carryOverGames.count) still-live game(s) from the previous slate day")
         }
-        guard !coveredGames.isEmpty else {
+        guard !coveredGames.isEmpty || showdownOnlyDay else {
             throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
         }
         let coveredIDs = Set(coveredGames.map(\.id))
@@ -347,10 +377,14 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         for game in includedGames where !coveredIDs.contains(game.id) {
             let gamePlayers = sortedPlayers.filter { $0.gameID == game.id }
             guard !gamePlayers.isEmpty else { continue }
-            let sdSalaries = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
+            var sdSalaries = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
                 sport: "cfb", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam,
                 startTime: game.startTime
             )
+            // Showdown-only day: the merged showdown feed already priced
+            // this game's players — don't let a hashtag mismatch in the
+            // per-game lookup drop the only contest of the day.
+            if sdSalaries.isEmpty, showdownOnlyDay { sdSalaries = dkShowdownSalaries }
             guard !sdSalaries.isEmpty else { continue }
             let matched = gamePlayers.filter {
                 RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: sdSalaries) != nil
@@ -365,6 +399,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             perGameShowdown[game.id] = sdSalaries
         }
         let showdownOnlyIDs = Set(showdownOnlyGames.map(\.id))
+        if showdownOnlyDay, showdownOnlyGames.isEmpty {
+            throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
+        }
 
         // Rescued showdown-only games contribute ONLY players DK actually
         // prices for that game — an unmatched player would fall back to a
@@ -398,7 +435,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             mainLineupSize: 8,
             // DK college classic layout — SFLEX (superflex) takes QB too.
             mainRosterSlots: ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"],
-            isSingleGameSlate: coveredGames.count == 1,
+            isSingleGameSlate: !showdownOnlyDay && coveredGames.count == 1,
             includedGames: coveredGames + showdownOnlyGames,
             mainPlayers: coveredPlayers,
             perGameShowdownSalaries: perGameShowdown.isEmpty ? nil : perGameShowdown,
@@ -406,8 +443,12 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             // tournaments (pool + lock) to the DK-covered games explicitly.
             mainWindowGameIDs: primaryGameIDs ?? (showdownOnlyGames.isEmpty ? nil : coveredGames.map(\.id)),
             sgExcludedGameIDs: carryOverIDs,
-            windowSlates: windowSlates
+            windowSlates: windowSlates,
+            buildMainSlate: !showdownOnlyDay
         )
+        guard !tournaments.isEmpty else {
+            throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
+        }
 
         let slate = DFSSlate(
             tournaments: tournaments,
