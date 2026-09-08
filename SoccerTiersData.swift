@@ -226,28 +226,10 @@ struct SoccerTiersEngine {
     }
 
     /// RR delta calculation (same tiers as DFS/Playoff Tiers)
+    /// Zero-sum across the field — see FantasyRRPayouts. The old fixed
+    /// table paid ~+2,985 more than it collected on a 1,000-entry field.
     static func rrDelta(forRank rank: Int, totalEntries: Int) -> Int {
-        switch rank {
-        case 1:         return 700
-        case 2:         return 500
-        case 3:         return 350
-        case 4:         return 250
-        case 5:         return 200
-        case 6:         return 160
-        case 7:         return 130
-        case 8:         return 110
-        case 9:         return 100
-        case 10...12:   return 80
-        case 13...15:   return 70
-        case 16...18:   return 60
-        case 19...27:   return 50
-        case 28...36:   return 40
-        case 37...54:   return 35
-        case 55...81:   return 30
-        case 82...126:  return 25
-        case 127...300: return 20
-        default:        return -10
-        }
+        FantasyRRPayouts.rrDelta(forRank: rank, entries: totalEntries)
     }
 }
 

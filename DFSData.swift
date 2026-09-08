@@ -6494,6 +6494,101 @@ func fetchSlateGamesForDate(_ dateKey: String, espnSport: String) async -> [DFSS
     }
 }
 
+
+// MARK: - Zero-sum RR payouts (all fantasy modes, any field size)
+
+/// One payout curve for every contest that isn't a fixed DFS size: Tiers
+/// (1,000 bots), the Best Ball tournament (5,000 bots), odd private
+/// fields. Everyone outside the top ~21% loses 10 RR; the winners split
+/// EXACTLY that pool on the DFS 2K curve (1st ≈ 6.3% of the pool, then a
+/// long tail of +20s), so a field of any size nets to zero — the way the
+/// 2,000-entry DFS table was balanced to pay through ~423rd. Bigger field,
+/// bigger prizes; smaller field, smaller prizes; never inflation.
+nonisolated enum FantasyRRPayouts {
+    static let lossPerEntry = 10
+    static let winnerShare = 0.2115   // 423 / 2000
+
+    /// Shape of the DFS 2K table, used as relative weights.
+    private static func baseWeight(rank: Int) -> Int {
+        switch rank {
+        case 1:          return 1000
+        case 2:          return 700
+        case 3:          return 500
+        case 4:          return 350
+        case 5:          return 280
+        case 6:          return 220
+        case 7:          return 180
+        case 8:          return 150
+        case 9...10:     return 130
+        case 11...15:    return 100
+        case 16...20:    return 80
+        case 21...30:    return 65
+        case 31...45:    return 55
+        case 46...72:    return 45
+        case 73...108:   return 35
+        case 109...162:  return 30
+        case 163...252:  return 25
+        default:         return 20
+        }
+    }
+
+    private static let cacheLock = NSLock()
+    nonisolated(unsafe) private static var cache: [Int: [Int]] = [:]
+
+    /// Payouts for ranks 1...winners (index 0 = 1st). Everyone else: -10.
+    static func table(entries: Int) -> [Int] {
+        guard entries >= 2 else { return [] }
+        cacheLock.lock()
+        if let hit = cache[entries] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+        let winners = max(1, min(entries - 1, Int((Double(entries) * winnerShare).rounded())))
+        let pool = lossPerEntry * (entries - winners)
+        let weights = (1...winners).map { Double(baseWeight(rank: $0)) }
+        let sum = weights.reduce(0, +)
+        let exact = weights.map { Double(pool) * $0 / sum }
+        var payouts = exact.map { Int($0.rounded(.down)) }
+        // Largest-remainder rounding: hand the leftover units to the ranks
+        // that were closest to rounding up, so the field nets to exactly
+        // zero without dumping the residue on 1st.
+        var residual = pool - payouts.reduce(0, +)
+        for i in exact.indices.sorted(by: { (exact[$0] - exact[$0].rounded(.down)) > (exact[$1] - exact[$1].rounded(.down)) }) where residual > 0 {
+            payouts[i] += 1
+            residual -= 1
+        }
+        cacheLock.lock(); cache[entries] = payouts; cacheLock.unlock()
+        return payouts
+    }
+
+    static func rrDelta(forRank rank: Int, entries: Int) -> Int {
+        let t = table(entries: entries)
+        guard rank >= 1, rank <= t.count else { return -lossPerEntry }
+        return t[rank - 1]
+    }
+
+    /// Display tiers: consecutive ranks with the same payout collapse into
+    /// one row ("253rd-423rd", 20), then the losing tail.
+    static func tiers(entries: Int) -> [(rankLabel: String, rrDelta: Int)] {
+        let t = table(entries: entries)
+        guard !t.isEmpty else { return [] }
+        func ord(_ n: Int) -> String {
+            let s = n % 100
+            let suffix = (11...13).contains(s) ? "th" : (n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th")
+            return "\(n)\(suffix)"
+        }
+        var out: [(String, Int)] = []
+        var start = 1
+        for r in 1...t.count {
+            let last = r == t.count || t[r] != t[r - 1]
+            if last {
+                out.append((start == r ? ord(r) : "\(ord(start))-\(ord(r))", t[r - 1]))
+                start = r + 1
+            }
+        }
+        out.append(("\(ord(t.count + 1))+", -lossPerEntry))
+        return out
+    }
+}
+
 nonisolated enum DFSEngine {
     static func simulateResult(for lineup: [DFSPlayer], tournament: DFSTournament) -> (rank: Int, points: Double, rrDelta: Int) {
         let lineupPoints = lineup.reduce(0.0) { partial, player in
@@ -6521,9 +6616,11 @@ nonisolated enum DFSEngine {
         case 10:   return rrDelta10Man(forRank: rank)
         case 100:  return rrDelta100Man(forRank: rank)
         case 500:  return rrDelta500Man(forRank: rank)
-        case 1000: return rrDelta1000(forRank: rank)
         case 2000: return rrDelta2000Man(forRank: rank)
-        default:   return rrDelta2000Man(forRank: rank)
+        // Every other field size (1,000-entry Tiers, a 5,000-bot Best Ball
+        // tournament, an odd-sized private field) pays on the shared
+        // zero-sum curve — winners split exactly what the losers put in.
+        default:   return FantasyRRPayouts.rrDelta(forRank: rank, entries: entryCount)
         }
     }
 
@@ -6693,7 +6790,7 @@ nonisolated enum DFSEngine {
                 ("424th+", -10)
             ]
         default:
-            return DFSEngine.payoutTiers(forEntryCount: 2000)
+            return FantasyRRPayouts.tiers(entries: entryCount)
         }
     }
 

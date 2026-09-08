@@ -18,7 +18,7 @@ nonisolated enum BBTConfig {
     static let title = "NFL Best Ball Tournament"
     static let rosterSize = 15
     static let budget = 200
-    static let botCount = 2000
+    static let botCount = 5000
     static let maxEntriesPerUser = 10
     static let entryFeeRR = 10
     static let totalWeeks = 18
