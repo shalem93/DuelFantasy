@@ -203,6 +203,23 @@ struct BestBallStandingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(viewModel.standings.isEmpty ? "Teams" : "Standings")
                 .font(.headline)
+            if let league = viewModel.currentLeague, league.entryFee > 0,
+               let summary = BestBallViewModel.prizeSummary(
+                    fee: league.entryFee,
+                    members: league.status == "open" ? league.maxMembers : max(viewModel.currentMembers.count, 2)) {
+                HStack(spacing: 6) {
+                    Image(systemName: "trophy.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.yellow)
+                    Text(summary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("· paid at season end")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.top, -4)
+            }
 
             if viewModel.currentLeague?.isDingersOnly == true && !viewModel.liveHRByMember.isEmpty {
                 // Dingers-only: always prefer live HR counts when available

@@ -2679,7 +2679,14 @@ struct ContentView: View {
                     stats.rr += dfs.rrDelta
                     userStats[dfs.userID] = stats
                 }
+                // Best Ball entry fees only count once the league's season is
+                // over (payout lands at the same time). Mid-season, everyone
+                // in a paid league read as -10 on the Fantasy board.
+                let completedLeagues: Set<String> = allLedger.contains(where: { $0.kind == "bestball_entry" })
+                    ? ((try? await SupabaseService.shared.fetchCompletedBestBallLeagueIDs(accessToken: token)) ?? [])
+                    : []
                 for row in allLedger {
+                    if row.kind == "bestball_entry", let ref = row.refID, !completedLeagues.contains(ref) { continue }
                     var stats = userStats[row.userID, default: (rr: 0, wins: 0, losses: 0)]
                     stats.rr += row.rrDelta
                     userStats[row.userID] = stats

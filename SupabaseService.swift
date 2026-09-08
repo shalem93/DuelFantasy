@@ -2407,18 +2407,38 @@ nonisolated final class SupabaseService {
         let userID: String
         let rrDelta: Int
         let createdAt: Date?
+        var refID: String? = nil
+        var kind: String? = nil
         enum CodingKeys: String, CodingKey {
             case userID = "user_id"
             case rrDelta = "rr_delta"
             case createdAt = "created_at"
+            case refID = "ref_id"
+            case kind
         }
+    }
+
+    /// IDs of Best Ball leagues whose season is over. The leaderboard only
+    /// counts a league's entry fee once it's in this set — an active league
+    /// is an unrealized position, not a loss.
+    func fetchCompletedBestBallLeagueIDs(accessToken: String) async throws -> Set<String> {
+        struct IDRow: Codable { let id: String }
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_leagues"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "select", value: "id"),
+            URLQueryItem(name: "status", value: "eq.completed"),
+            URLQueryItem(name: "limit", value: "2000")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        let rows: [IDRow] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        return Set(rows.map(\.id))
     }
 
     func fetchAllFantasyLedgerSince(sinceISO: String, accessToken: String) async throws -> [AllUserFantasyLedgerRow] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/fantasy_rr_ledger"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "created_at", value: "gte.\(sinceISO)"),
-            URLQueryItem(name: "select", value: "user_id,rr_delta,created_at"),
+            URLQueryItem(name: "select", value: "user_id,rr_delta,created_at,ref_id,kind"),
             URLQueryItem(name: "order", value: "created_at.desc"),
             URLQueryItem(name: "limit", value: "5000")
         ]

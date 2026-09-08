@@ -808,24 +808,31 @@ final class BestBallViewModel {
 
     /// RR payout multiples by final standing. Season-long investment, so
     /// the top of the table pays meaningfully better than a daily contest.
+    /// Season prizes as shares of the pot (entry fee × members): 50/30/20%
+    /// to the top three in any league of six or more; 75/25% in smaller
+    /// leagues. Bots count as members — the pot is the league's size, not
+    /// its human count. Rounded down so the payouts never exceed the pot.
+    static func bestBallPrizes(fee: Int, members: Int) -> [Int] {
+        guard fee > 0, members >= 2 else { return [] }
+        let pot = Double(fee * members)
+        let shares: [Double] = members >= 6 ? [0.5, 0.3, 0.2] : [0.75, 0.25]
+        return shares.map { Int((pot * $0).rounded(.down)) }
+    }
+
     static func bestBallPayout(fee: Int, rank: Int, members: Int) -> Int {
-        guard fee > 0, rank > 0 else { return 0 }
-        if members >= 10 {
-            switch rank {
-            case 1: return fee * 5
-            case 2: return fee * 2
-            case 3: return fee
-            default: return 0
-            }
-        }
-        if members >= 6 {
-            switch rank {
-            case 1: return fee * 4
-            case 2: return fee * 3 / 2
-            default: return 0
-            }
-        }
-        return rank == 1 ? fee * 3 : 0
+        let prizes = bestBallPrizes(fee: fee, members: members)
+        guard rank >= 1, rank <= prizes.count else { return 0 }
+        return prizes[rank - 1]
+    }
+
+    /// "1st 1,250 · 2nd 750 · 3rd 500 RR" for a league card/header.
+    static func prizeSummary(fee: Int, members: Int) -> String? {
+        let prizes = bestBallPrizes(fee: fee, members: members)
+        guard !prizes.isEmpty else { return nil }
+        let labels = ["1st", "2nd", "3rd"]
+        let f = NumberFormatter(); f.numberStyle = .decimal
+        let parts = prizes.enumerated().map { "\(labels[$0.offset]) \(f.string(from: NSNumber(value: $0.element)) ?? String($0.element))" }
+        return parts.joined(separator: " · ") + " RR"
     }
 
     /// Lazy self-charging + payouts. Fees are charged when a paid league
@@ -861,7 +868,7 @@ final class BestBallViewModel {
                 if let mine = standings.first(where: { $0.memberID == membership.id }) {
                     let payout = Self.bestBallPayout(
                         fee: league.entryFee, rank: mine.rank,
-                        members: max(standings.count, league.maxMembers)
+                        members: standings.count > 0 ? standings.count : league.maxMembers
                     )
                     if payout > 0 {
                         try? await SupabaseService.shared.insertFantasyLedgerRow(
