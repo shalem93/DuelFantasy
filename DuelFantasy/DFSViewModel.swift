@@ -2728,10 +2728,20 @@ final class DFSViewModel {
                     minSal = 3500
                 }
                 guard p.salary < minSal else { return p }
-                return DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position,
-                                 salary: minSal, projectedPoints: p.projectedPoints,
-                                 gameID: p.gameID, injuryStatus: p.injuryStatus,
-                                 battingOrder: p.battingOrder)
+                // Keep every flag the provider set. Rebuilding the player
+                // here reset `isConfirmedActive` to its default (true), so
+                // the unpriced $3,500 soccer defenders wore a confirmed-XI
+                // badge at 4 AM while the provider had 0 confirmed.
+                var floored = p
+                floored = DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position,
+                                    salary: minSal, projectedPoints: p.projectedPoints,
+                                    gameID: p.gameID, injuryStatus: p.injuryStatus,
+                                    battingOrder: p.battingOrder,
+                                    isConfirmedActive: p.isConfirmedActive,
+                                    gamesPlayed: p.gamesPlayed)
+                floored.playedRecently = p.playedRecently
+                floored.isStartingGoalie = p.isStartingGoalie
+                return floored
             }
             // MLB two-way players (Ohtani): normalize the batter half of the
             // pair to a real batter slot in the base pool too, so bots and
