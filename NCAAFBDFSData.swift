@@ -1131,6 +1131,23 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
                 for p in bySalary.prefix(12) { contributorIDs.insert(p.id) }
             }
         }
+        // One quarterback per team, full stop. The "top-12 priced" widening
+        // for opener teams (and a 4+ avg on a played team) let a backup QB
+        // in as a contributor — Leinart (SMU, $6,000) landed in 28% of
+        // showdown bot lineups as cheap "value". Keep only the best QB per
+        // team: per-game average where the team has played, DK price
+        // otherwise.
+        for (team, group) in byTeam {
+            let qbs = group.filter { $0.position == "QB" && contributorIDs.contains($0.id) }
+            guard qbs.count > 1 else { continue }
+            let keep: DFSPlayer? = teamsPlayed.contains(team)
+                ? qbs.max { a, b in
+                    let pa = curByID[a.id]?.avgFPTS ?? 0, pb = curByID[b.id]?.avgFPTS ?? 0
+                    return pa != pb ? pa < pb : a.salary < b.salary
+                }
+                : qbs.max { a, b in a.salary != b.salary ? a.salary < b.salary : (lastByID[a.id]?.avgFPTS ?? 0) < (lastByID[b.id]?.avgFPTS ?? 0) }
+            for qb in qbs where qb.id != keep?.id { contributorIDs.remove(qb.id) }
+        }
         starterIDs = contributorIDs
 
         let updated = players.map { player -> DFSPlayer in

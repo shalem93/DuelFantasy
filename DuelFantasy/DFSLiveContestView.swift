@@ -9,6 +9,8 @@ struct DFSLiveContestView: View {
     var expectedTournamentID: String? = nil
     var expectedLineupNumber: Int? = nil
     @State private var showLateSwap = false
+    /// Player whose game-log sheet is open (tap a name in any lineup row).
+    @State private var inspectedPlayer: DFSPlayer? = nil
     @State private var isRegeneratingBots = false
     @State private var showRegenConfirm = false
 
@@ -122,6 +124,9 @@ struct DFSLiveContestView: View {
         .task {
             await viewModel.loadSlateIfNeeded()
             await viewModel.refreshLive()
+        }
+        .sheet(item: $inspectedPlayer) { player in
+            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false) {}
         }
         .sheet(isPresented: $showLateSwap) {
             NavigationStack {
@@ -521,10 +526,15 @@ struct DFSLiveContestView: View {
                                     }
                                     return player.name
                                 }()
-                                Text(resolvedName)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(resolvedName == "Loading…" ? .secondary : .primary)
-                                    .lineLimit(1)
+                                Button {
+                                    if resolvedName != "Loading…" { inspectedPlayer = player }
+                                } label: {
+                                    Text(resolvedName)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(resolvedName == "Loading…" ? .secondary : .primary)
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
                                 if player.salary > 0 {
                                     let displaySalary = isMVP ? Int(Double(player.salary) * 1.5) : player.salary
                                     Text("$\(viewModel.formatSalary(displaySalary))")
@@ -1301,11 +1311,25 @@ struct DFSLiveContestView: View {
                                 .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
                                 .clipShape(isWideLiveSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
 
-                            Text(hideOpponentPick ? "Reserved" : lastName(resolvePlayerName(playerID)))
-                                .font(.caption.weight(.medium))
-                                .italic(hideOpponentPick)
-                                .foregroundStyle(hideOpponentPick ? Color.secondary : Color.primary)
-                                .lineLimit(1)
+                            Button {
+                                guard !hideOpponentPick else { return }
+                                if let p = player {
+                                    inspectedPlayer = p
+                                } else {
+                                    inspectedPlayer = DFSPlayer(
+                                        id: playerID, name: resolvePlayerName(playerID),
+                                        team: liveStats?.team ?? "", position: arranged.slot,
+                                        salary: 0, projectedPoints: 0, gameID: liveStats?.gameID
+                                    )
+                                }
+                            } label: {
+                                Text(hideOpponentPick ? "Reserved" : lastName(resolvePlayerName(playerID)))
+                                    .font(.caption.weight(.medium))
+                                    .italic(hideOpponentPick)
+                                    .foregroundStyle(hideOpponentPick ? Color.secondary : Color.primary)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
 
                             // Confirmed starting XI icon — only meaningful for
                             // soccer where `isConfirmedActive` is set from
