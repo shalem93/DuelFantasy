@@ -258,14 +258,23 @@ final class BestBallViewModel {
                 let result = try? await scoringProvider.fetchWeeklyAllPlayerStats(
                     sport: league.sport, weekStartDate: start, weekEndDate: end, restrictToPlayerIDs: nil
                 )
+                if Task.isCancelled { return }
                 let pts: [String: Double] = league.isDingersOnly
                     ? (result?.playerStats.mapValues { $0["HR"] ?? 0 } ?? [:])
                     : (result?.playerPoints ?? [:])
-                weekPoints = pts
-                if weekIsOver, !pts.isEmpty { leadersWeekPointsCache[cacheKey] = pts }
+                if !pts.isEmpty {
+                    weekPoints = pts
+                    leadersWeekPointsCache[cacheKey] = pts
+                } else {
+                    // ESPN hiccup (or a pull-to-refresh that got cancelled
+                    // mid-fetch): keep the last good week rather than
+                    // wiping the board to "No games scored yet".
+                    weekPoints = leadersWeekPointsCache[cacheKey]
+                }
             }
             for (pid, p) in weekPoints ?? [:] { totals[pid, default: 0] += p }
         }
+        if Task.isCancelled { return }
 
         let memberName = Dictionary(currentMembers.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         var pickByPlayer: [String: BestBallPick] = [:]
@@ -289,6 +298,9 @@ final class BestBallViewModel {
             ))
         }
         rows.sort { $0.points != $1.points ? $0.points > $1.points : $0.name < $1.name }
+        // Never replace a populated board with an empty one — a failed
+        // refresh should leave the previous leaders on screen.
+        if rows.isEmpty, !leagueLeaders.isEmpty { return }
         leagueLeaders = Array(rows.prefix(200))
         leadersThroughWeek = realWeek
         leadersLoadedAt = Date()

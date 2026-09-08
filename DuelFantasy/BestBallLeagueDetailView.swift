@@ -1411,6 +1411,10 @@ struct BestBallLeadersView: View {
         .refreshable {
             await viewModel.loadLeagueLeaders(leagueID: leagueID, force: true)
         }
+        .onChange(of: viewModel.leagueLeaders) { _, _ in
+            // A position that no longer exists in the list falls back to All.
+            if !positions.contains(positionFilter) { positionFilter = "All" }
+        }
     }
 
     private func pill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
