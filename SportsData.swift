@@ -1402,6 +1402,13 @@ nonisolated struct ESPNPropBoardProvider {
         appendPairs(key: "sv", cap: 2)
         appendPairs(key: "sh", cap: 6)
         appendPairs(key: "st", cap: 6)
+        // NFL over/unders (ESPN "Total X (incl. overtime)"). Football pairs
+        // were parsed but never emitted — this list is the only place a
+        // stat key becomes a row.
+        appendPairs(key: "payds", cap: 4)
+        appendPairs(key: "ruyds", cap: 6)
+        appendPairs(key: "reyds", cap: 8)
+        appendPairs(key: "rec", cap: 6)
         return out
     }
 }
