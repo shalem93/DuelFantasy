@@ -1506,16 +1506,20 @@ final class TennisBracketViewModel {
             )
             rrScore += delta
         }
-        if let row = existing.first(where: { $0.userID == uid }) {
+        let ownRow = existing.first(where: { $0.userID == uid })
+        if let row = ownRow, !(row.rrDelta == 0 && row.rank != mine.rank) {
             mirror(rank: row.rank, points: row.totalPoints, delta: row.rrDelta)
             return
         }
+        // No row, or a zero-RR mid-event snapshot (the hub's backstop used
+        // to persist "rank 140, 0 RR" while the event was still running):
+        // write the settled rank and its payout.
         let rrDelta = TennisBracketEngine.rrDelta(forRank: mine.rank, totalEntries: total)
         let record = DFSTournamentResultRecord(
             id: UUID().uuidString,
             tournamentID: tid,
             userID: uid,
-            entryName: profileName.isEmpty ? mine.entryName : profileName,
+            entryName: ownRow?.entryName ?? (profileName.isEmpty ? mine.entryName : profileName),
             lineupPlayerIDs: Array(mine.picks.keys),
             lineupPlayerNames: Array(mine.picks.values),
             totalPoints: mine.totalPoints,

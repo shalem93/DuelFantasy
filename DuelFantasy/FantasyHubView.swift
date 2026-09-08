@@ -96,6 +96,12 @@ struct FantasyHubView: View {
     /// Used to show a loading indicator instead of the "No past results"
     /// empty state during the cold-load window.
     @State private var pastResultsLoading = false
+    /// Settled contests whose field data no longer supports a standings
+    /// screen (bots wiped, everyone on one score). Their row stays — rank,
+    /// points, RR — but doesn't open the empty-state leaderboard.
+    @State private var archivedTIDs: Set<String> = Set(
+        (UserDefaults.standard.array(forKey: "fantasyArchivedTids") as? [String]) ?? []
+    )
     @State private var hasCompletedAtLeastOneFetch = false
     /// Bumped to force the past-results list to re-filter after an admin removes
     /// a corrupt result (the exclusion set lives in UserDefaults, not @State).
@@ -1437,7 +1443,9 @@ struct FantasyHubView: View {
                 id: UUID().uuidString, tournamentID: tid, userID: userID, entryName: entryName,
                 lineupPlayerIDs: [], lineupPlayerNames: [],
                 totalPoints: result.lineupPoints, playerPoints: nil, playerSalaries: nil,
-                rank: result.rank, rrDelta: 0, isCurrentUser: true, isBot: false, createdAt: result.loggedAt
+                rank: result.rank,
+                rrDelta: result.rank > 0 ? FantasyRRPayouts.rrDelta(forRank: result.rank, entries: max(result.totalEntries, result.rank)) : 0,
+                isCurrentUser: true, isBot: false, createdAt: result.loggedAt
             )
             try? await SupabaseService.shared.upsertTournamentResults(
                 tournamentID: tid, results: [record], accessToken: token
@@ -1449,6 +1457,7 @@ struct FantasyHubView: View {
             .filter { !isExcludedFantasy($0.tournamentId ?? "") }
             .sorted { $0.loggedAt > $1.loggedAt }
         print("[FantasyHub] loadServerFantasyResults: \(results.count) result(s) — tids: \(results.compactMap { $0.tournamentId }.joined(separator: ", "))")
+        await refreshArchivedFlags(for: results, token: token)
         // MERGE into the persisted cache instead of replacing it. This load
         // runs inside a SwiftUI .task and gets CANCELLED whenever the view
         // remounts — a cancelled/failed run used to encode an EMPTY array
@@ -1557,15 +1566,59 @@ struct FantasyHubView: View {
     }
 
     @ViewBuilder
+    /// Probe each settled contest's field once per load and remember which
+    /// ones can't back a standings screen. Threshold: fewer than 20 ranked
+    /// entries, or the top 25 all sharing at most two scores (a wiped
+    /// bracket field reads "16, 16, 16…").
+    private func refreshArchivedFlags(for results: [DFSResult], token: String) async {
+        let bases = Set(results.compactMap { r -> String? in
+            guard let tid = r.tournamentId else { return nil }
+            return tid.split(separator: "#").first.map(String.init)
+        })
+        func probe(_ tid: String) -> (table: String, column: String)? {
+            let l = tid.lowercased()
+            if l.contains("-atp-") || l.contains("-wta-") { return ("tennis_bracket_entries", "total_points") }
+            if l.contains("-playoffs-") { return ("playoff_tiers_entries", "total_points") }
+            if l.hasPrefix("world-cup-") { return ("soccer_tiers_entries", "total_points") }
+            if l.hasPrefix("masters-") || l.hasPrefix("pga-championship-") || l.hasPrefix("us-open-") || l.hasPrefix("the-open-") {
+                return ("golf_tiers_entries", "total_points")
+            }
+            return nil
+        }
+        var archived = archivedTIDs
+        await withTaskGroup(of: (String, Bool)?.self) { group in
+            for tid in bases {
+                guard let p = probe(tid) else { continue }
+                group.addTask {
+                    guard let health = try? await SupabaseService.shared.fetchFantasyFieldHealth(
+                        table: p.table, pointsColumn: p.column, tournamentID: tid, accessToken: token
+                    ) else { return nil }
+                    return (tid, health.scored < 20 || health.distinctScores <= 2)
+                }
+            }
+            for await r in group {
+                guard let (tid, isArchived) = r else { continue }
+                if isArchived { archived.insert(tid) } else { archived.remove(tid) }
+            }
+        }
+        if archived != archivedTIDs {
+            archivedTIDs = archived
+            UserDefaults.standard.set(Array(archived).sorted(), forKey: "fantasyArchivedTids")
+            print("[FantasyHub] Archived (no standings) fantasy tids: \(archived.sorted())")
+        }
+    }
+
     private func pastResultRow(_ result: DFSResult) -> some View {
         let tid = result.tournamentId ?? ""
         let dest = destination(for: tid)
-        Group {
-            if let dest {
+        let base = tid.split(separator: "#").first.map(String.init) ?? tid
+        let archived = archivedTIDs.contains(base)
+        return Group {
+            if let dest, !archived {
                 NavigationLink(value: dest) { pastResultRowContent(result, tid: tid) }
                     .buttonStyle(.plain)
             } else {
-                pastResultRowContent(result, tid: tid)
+                pastResultRowContent(result, tid: tid, archived: archived)
             }
         }
         .contextMenu {
@@ -1584,7 +1637,7 @@ struct FantasyHubView: View {
         }
     }
 
-    private func pastResultRowContent(_ result: DFSResult, tid: String) -> some View {
+    private func pastResultRowContent(_ result: DFSResult, tid: String, archived: Bool = false) -> some View {
         let kind = fantasyKind(for: tid)
         let drawPill = drawTypePill(for: tid)
         let isPrivate = tid.contains("#group-")
@@ -1635,9 +1688,19 @@ struct FantasyHubView: View {
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+            if archived {
+                Text("Final")
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color(.systemGray5))
+                    .foregroundStyle(.secondary)
+                    .clipShape(Capsule())
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(12)
         .background(.white)

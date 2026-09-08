@@ -2442,6 +2442,33 @@ nonisolated final class SupabaseService {
     /// IDs of Best Ball leagues whose season is over. The leaderboard only
     /// counts a league's entry fee once it's in this set — an active league
     /// is an unrealized position, not a loss.
+    /// Cheap probe of a settled Tiers/Bracket field: the top 25 ranked rows'
+    /// (rank, points). A field whose bots were wiped comes back with only
+    /// the handful of humans ranked, or with every row on the same score —
+    /// the hub hides the standings link for those instead of opening an
+    /// empty-state leaderboard.
+    func fetchFantasyFieldHealth(table: String, pointsColumn: String, tournamentID: String, accessToken: String) async throws -> (scored: Int, distinctScores: Int) {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/\(table)"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "select", value: "rank,\(pointsColumn)"),
+            URLQueryItem(name: "tournament_id", value: "eq.\(tournamentID)"),
+            URLQueryItem(name: "rank", value: "gt.0"),
+            URLQueryItem(name: "order", value: "rank.asc"),
+            URLQueryItem(name: "limit", value: "25")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw URLError(.badServerResponse)
+        }
+        let scores = rows.compactMap { ($0[pointsColumn] as? NSNumber)?.doubleValue }
+        return (rows.count, Set(scores.map { ($0 * 10).rounded() }).count)
+    }
+
     func fetchCompletedBestBallLeagueIDs(accessToken: String) async throws -> Set<String> {
         struct IDRow: Codable { let id: String }
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_leagues"), resolvingAgainstBaseURL: false)
