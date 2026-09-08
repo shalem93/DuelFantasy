@@ -3262,7 +3262,21 @@ enum BestBallSeasonHelper {
         }
     }
 
+    /// Fantasy days roll over at 4 AM local, not midnight: a Labor Day
+    /// Monday CFB game (or Sunday night NFL) still in progress at 12:15 AM
+    /// belongs to the week that just played. `end` is the last day's
+    /// 4 AM cutoff — every consumer that adds a day to it for inclusivity
+    /// now lands on the NEXT morning's 4 AM, and the day-key loops that
+    /// walk `start...end` see the same calendar days as before.
+    static let dayRolloverHours: Double = 4
+
     static func weekDateRange(sport: String, week: Int) -> (start: Date, end: Date) {
+        let raw = weekDateRangeRaw(sport: sport, week: week)
+        if sport == "EPL" { return raw }   // already padded to whole days
+        return (raw.start, raw.end.addingTimeInterval(dayRolloverHours * 3600))
+    }
+
+    private static func weekDateRangeRaw(sport: String, week: Int) -> (start: Date, end: Date) {
         let calendar = Calendar(identifier: .gregorian)
 
         let seasonStart = seasonStartDate(for: sport)
@@ -3405,7 +3419,10 @@ enum BestBallSeasonHelper {
     /// Returns the current week number for a sport based on today's date
     static func currentWeekNumber(for sport: String) -> Int {
         let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
+        // 4 AM rollover — see weekDateRange. At 12:15 AM after the Labor
+        // Day Monday game the hub flipped to "Wk 2" and stopped live-
+        // refreshing week 1 while FSU–SMU was still on.
+        let today = calendar.startOfDay(for: Date().addingTimeInterval(-dayRolloverHours * 3600))
 
         // EPL: the current MATCHWEEK — the last gameweek whose window has
         // started (a Tue-Thu gap between rounds stays on the finished week
