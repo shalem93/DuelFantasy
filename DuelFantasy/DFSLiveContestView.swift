@@ -356,27 +356,45 @@ struct DFSLiveContestView: View {
                     return userFieldEntry.map { viewModel.timeRemainingLabel(for: $0) } ?? ""
                 }()
 
+                let fieldReady = DFSViewModel.rankIsMeaningful(
+                    viewModel.leaderboardEntries, userTotal: displayTotal,
+                    entryCount: viewModel.tournament?.entryCount ?? result.totalEntries)
                 HStack(spacing: 20) {
                     VStack(spacing: 2) {
                         Text("RANK")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.6))
-                        Text("#\(displayRank)")
-                            .font(.title.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                        // Prefer the CURRENT tournament's entryCount over
-                        // `result.totalEntries`. The latter is captured into
-                        // `latestResult` from `max(tournament.entryCount,
-                        // fieldEntries.count)` — so if the user navigates
-                        // from a 5-Man into an H2H before fieldEntries get
-                        // reset to 2, the "of 5" sticks around inside the
-                        // H2H header even after the leaderboard correctly
-                        // shows 2 entries.
-                        Text("of \(viewModel.tournament?.entryCount ?? result.totalEntries)")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.6))
+                        if fieldReady {
+                            Text("#\(displayRank)")
+                                .font(.title.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .fixedSize()
+                            // Prefer the CURRENT tournament's entryCount over
+                            // `result.totalEntries`. The latter is captured into
+                            // `latestResult` from `max(tournament.entryCount,
+                            // fieldEntries.count)` — so if the user navigates
+                            // from a 5-Man into an H2H before fieldEntries get
+                            // reset to 2, the "of 5" sticks around inside the
+                            // H2H header even after the leaderboard correctly
+                            // shows 2 entries.
+                            Text("of \(viewModel.tournament?.entryCount ?? result.totalEntries)")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.6))
+                        } else {
+                            // No rank until the FIELD is here: a 2,000-entry
+                            // contest whose bots hadn't loaded read "#1 of
+                            // 2,000" for the first half minute after a tap.
+                            Text("—")
+                                .font(.title.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.7))
+                            HStack(spacing: 4) {
+                                ProgressView().controlSize(.mini).tint(.white.opacity(0.7))
+                                Text("loading field")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                        }
                     }
 
                     VStack(spacing: 2) {
@@ -864,9 +882,19 @@ struct DFSLiveContestView: View {
                 Text("Leaderboard")
                     .font(.headline)
                 Spacer()
-                Text("\(viewModel.leaderboardEntries.count) entries")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                let lbEntryCount = viewModel.tournament?.entryCount ?? 0
+                if lbEntryCount > 10, viewModel.leaderboardEntries.count < min(lbEntryCount, 25) {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.mini)
+                        Text("Loading field…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("\(viewModel.leaderboardEntries.count) entries")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showPlayerSearch.toggle()
