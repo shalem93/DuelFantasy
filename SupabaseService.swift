@@ -2030,6 +2030,27 @@ nonisolated final class SupabaseService {
     }
 
     /// Fetch all users' DFS results since a given date (for time-filtered leaderboard).
+    /// Tiers/Bracket result rows for every user, fetched on their own so
+    /// the 5,000-row cap on the general DFS scan (which is mostly bot rows
+    /// and recent slates) can't silently drop June's World Cup Tiers or
+    /// May's Playoff Tiers from an all-time Fantasy leaderboard.
+    func fetchAllFantasyModeResultsSince(sinceISO: String, accessToken: String) async throws -> [AllUserDFSResult] {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_results"), resolvingAgainstBaseURL: false)
+        let patterns = ["nba-playoffs-*", "world-cup-*", "masters-*", "pga-championship-*", "us-open-*", "the-open-*",
+                        "us_open-*", "wimbledon-*", "french_open-*", "australian_open-*"]
+        let orFilter = "(" + patterns.map { "tournament_id.like.\($0)" }.joined(separator: ",") + ")"
+        components?.queryItems = [
+            URLQueryItem(name: "is_current_user", value: "eq.true"),
+            URLQueryItem(name: "created_at", value: "gte.\(sinceISO)"),
+            URLQueryItem(name: "or", value: orFilter),
+            URLQueryItem(name: "select", value: "user_id,rr_delta,tournament_id,entry_name,created_at"),
+            URLQueryItem(name: "order", value: "created_at.desc"),
+            URLQueryItem(name: "limit", value: "5000")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
     func fetchAllDFSResultsSince(sinceISO: String, accessToken: String) async throws -> [AllUserDFSResult] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_results"), resolvingAgainstBaseURL: false)
         components?.queryItems = [

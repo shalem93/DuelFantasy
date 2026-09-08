@@ -2588,6 +2588,7 @@ struct ContentView: View {
             var allPicks: [AllUserSettledPick] = []
             var allDFS: [AllUserDFSResult] = []
             var allLedger: [SupabaseService.AllUserFantasyLedgerRow] = []
+            var allFantasyResults: [AllUserDFSResult] = []
 
             switch requestedGameFilter {
             case .pickem:
@@ -2598,18 +2599,20 @@ struct ContentView: View {
                 // Tiers/Bracket rows live in dfs_tournament_results under
                 // fantasy tids; Best Ball / Survivor entries+payouts in the
                 // fantasy RR ledger.
-                async let dfsFetch = SupabaseService.shared.fetchAllDFSResultsSince(sinceISO: sinceISO, accessToken: token)
+                async let fantasyFetch = SupabaseService.shared.fetchAllFantasyModeResultsSince(sinceISO: sinceISO, accessToken: token)
                 async let ledgerFetch = SupabaseService.shared.fetchAllFantasyLedgerSince(sinceISO: sinceISO, accessToken: token)
-                let (dfs, ledger) = try await (dfsFetch, ledgerFetch)
-                allDFS = dfs
+                let (fantasy, ledger) = try await (fantasyFetch, ledgerFetch)
+                allFantasyResults = fantasy
                 allLedger = ledger
             case .all:
                 async let picksFetch = SupabaseService.shared.fetchAllSettledPicksSince(sinceISO: sinceISO, accessToken: token)
                 async let dfsFetch = SupabaseService.shared.fetchAllDFSResultsSince(sinceISO: sinceISO, accessToken: token)
+                async let fantasyFetch = SupabaseService.shared.fetchAllFantasyModeResultsSince(sinceISO: sinceISO, accessToken: token)
                 async let ledgerFetch = SupabaseService.shared.fetchAllFantasyLedgerSince(sinceISO: sinceISO, accessToken: token)
-                let (picks, dfs, ledger) = try await (picksFetch, dfsFetch, ledgerFetch)
+                let (picks, dfs, fantasy, ledger) = try await (picksFetch, dfsFetch, fantasyFetch, ledgerFetch)
                 allPicks = picks
                 allDFS = dfs
+                allFantasyResults = fantasy
                 allLedger = ledger
             }
 
@@ -2661,7 +2664,7 @@ struct ContentView: View {
             // (Best Ball / Survivor entries and payouts).
             if requestedGameFilter == .fantasy || requestedGameFilter == .all {
                 var latestFantasyByKey: [String: AllUserDFSResult] = [:]
-                for dfs in allDFS {
+                for dfs in allFantasyResults {
                     guard let tid = dfs.tournamentID,
                           DFSViewModel.isFantasyModeTid(tid), !tid.contains("#group-"),
                           !excludedTids.contains(tid) else { continue }
