@@ -33,6 +33,8 @@ struct BestBallLeagueDetailView: View {
     private var league: BestBallLeague? { viewModel.currentLeague }
 
     @State private var hasTriggeredCatchUp = false
+    /// Payout breakdown popover from the entry-fee pill in the toolbar.
+    @State private var showPayouts = false
 
     var body: some View {
         Group {
@@ -59,13 +61,27 @@ struct BestBallLeagueDetailView: View {
         .toolbar {
             if let league {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Text(league.entryFee > 0 ? "\(league.entryFee) RR" : "FREE")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.green.opacity(0.12))
-                        .foregroundStyle(Color(red: 0.1, green: 0.55, blue: 0.25))
-                        .clipShape(Capsule())
+                    Button {
+                        Haptics.light()
+                        showPayouts = true
+                    } label: {
+                        Text(league.entryFee > 0 ? "\(league.entryFee) RR" : "FREE")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.green.opacity(0.12))
+                            .foregroundStyle(Color(red: 0.1, green: 0.55, blue: 0.25))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showPayouts, arrowEdge: .top) {
+                        BestBallPayoutsCard(
+                            fee: league.entryFee,
+                            members: league.status == "open" ? league.maxMembers : max(viewModel.currentMembers.count, 2),
+                            isProjected: league.status == "open"
+                        )
+                        .presentationCompactAdaptation(.popover)
+                    }
                 }
             }
             if let league, league.status == "open", viewModel.isCommish {
@@ -1469,5 +1485,71 @@ struct BestBallLeadersView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(isMine ? brandPurple.opacity(0.06) : Color.clear)
+    }
+}
+
+
+// MARK: - Payouts card
+
+/// Prize breakdown for a paid league: pot = entry × members, split
+/// 50/30/20% (six or more teams) or 75/25% (smaller). Shown from the
+/// entry-fee pill on the league screen and under the fee picker when
+/// creating a league.
+struct BestBallPayoutsCard: View {
+    let fee: Int
+    let members: Int
+    var isProjected: Bool = false
+
+    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
+
+    private func fmt(_ n: Int) -> String {
+        let f = NumberFormatter(); f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: n)) ?? String(n)
+    }
+
+    var body: some View {
+        let prizes = BestBallViewModel.bestBallPrizes(fee: fee, members: members)
+        let pot = fee * members
+        let labels = ["1st", "2nd", "3rd"]
+        let shares = members >= 6 ? ["50%", "30%", "20%"] : ["75%", "25%"]
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "trophy.fill")
+                    .foregroundStyle(.yellow)
+                Text("Season Payouts")
+                    .font(.headline)
+            }
+            if fee <= 0 {
+                Text("Free league — no RR at stake.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(fmt(fee)) RR × \(members) teams = \(fmt(pot)) RR pot\(isProjected ? " at full size" : "")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                VStack(spacing: 6) {
+                    ForEach(Array(prizes.enumerated()), id: \.offset) { i, prize in
+                        HStack {
+                            Text(labels[i])
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 34, alignment: .leading)
+                            Text(shares[i])
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("+\(fmt(prize)) RR")
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(brandPurple)
+                        }
+                    }
+                }
+                Text("Entry is charged when the draft starts and settles on the leaderboard when the season ends, together with any prize.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
     }
 }

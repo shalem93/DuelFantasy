@@ -460,22 +460,6 @@ struct FantasyHubView: View {
                     .foregroundStyle(.tertiary)
             }
 
-            if league.entryFee > 0,
-               let summary = BestBallViewModel.prizeSummary(
-                    fee: league.entryFee,
-                    members: league.status == "open" ? league.maxMembers : (bestBallViewModel.leagueMemberCounts[league.id] ?? league.maxMembers)) {
-                HStack(spacing: 5) {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.yellow)
-                    Text(summary)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-
             if let preview, league.status == "active" {
                 Divider()
                 HStack(spacing: 0) {
