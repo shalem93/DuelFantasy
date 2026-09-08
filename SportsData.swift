@@ -780,6 +780,18 @@ nonisolated struct ESPNPropBoardProvider {
                 PropStatType(espnName: "Total Shots on Target", key: "st", shortLabel: "SOT")
             ]
         }
+        if sportKey == "americanfootball_nfl" {
+            // ESPN's DK mirror names NFL over/unders "Total X (incl.
+            // overtime)" — none of the "X Milestones" types below exist for
+            // the NFL board, which is why the props section only ever showed
+            // 1H/team totals. Keys match the box-score settlement switch.
+            return [
+                PropStatType(espnName: "Total Passing Yards (incl. overtime)", key: "payds", shortLabel: "Pass Yds"),
+                PropStatType(espnName: "Total Rushing Yards (incl. overtime)", key: "ruyds", shortLabel: "Rush Yds"),
+                PropStatType(espnName: "Total Receiving Yards (incl. overtime)", key: "reyds", shortLabel: "Rec Yds"),
+                PropStatType(espnName: "Total Receptions (incl. overtime)", key: "rec", shortLabel: "Receptions")
+            ]
+        }
         return []
     }
 
@@ -1046,6 +1058,17 @@ nonisolated struct ESPNPropBoardProvider {
             let line = ((odds?["total"] as? [String: Any])?["value"] as? String).flatMap(Double.init)
                 ?? ((item["current"] as? [String: Any])?["target"] as? [String: Any])?["value"] as? Double
             let key = "\(athleteID)|\(type.key)"
+            // NFL items carry the line but NO prices (current = {target}
+            // only, one item per athlete). A line without a price is still
+            // a pick — quote it as a standard -110 both ways, the same
+            // default the spread/total markets use.
+            if american == nil, odds == nil, let line {
+                if pairs[key] == nil {
+                    pairs[key] = PropPair(athleteID: athleteID, type: type, line: line, overOdds: -110, underOdds: -110)
+                    order.append(key)
+                }
+                continue
+            }
             if pairs[key] == nil {
                 pairs[key] = PropPair(athleteID: athleteID, type: type, line: line, overOdds: american, underOdds: nil)
                 order.append(key)
