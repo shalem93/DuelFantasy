@@ -268,6 +268,7 @@ struct BBTEntryDetailView: View {
     @Bindable var viewModel: BestBallTournamentViewModel
     let standing: BBTStanding
     @State private var showEditor = false
+    @State private var detailPlayer: BBPlayerRef? = nil
     private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
 
     /// Season points per rostered player (sum over weeks with data).
@@ -309,15 +310,24 @@ struct BBTEntryDetailView: View {
                         return a.price > b.price
                     }, id: \.playerID) { pick in
                         HStack(spacing: 10) {
-                            Text(pick.position)
-                                .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 30, height: 18).background(positionColor(pick.position))
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(pick.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Text(pick.team).font(.caption2).foregroundStyle(.secondary)
+                            Button {
+                                detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.name, team: pick.team, position: pick.position)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Text(pick.position)
+                                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                        .frame(width: 30, height: 18).background(positionColor(pick.position))
+                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(pick.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                        Text([pick.team, viewModel.byeLabel(pick.team)].compactMap { $0 }.joined(separator: " · "))
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            Spacer()
+                            .buttonStyle(.plain)
                             Text("$\(pick.price)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             Text(String(format: "%.1f", seasonByPlayer[pick.playerID] ?? 0))
                                 .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -364,6 +374,10 @@ struct BBTEntryDetailView: View {
             BBTBuilderView(viewModel: viewModel, editing: standing.entry)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $detailPlayer) { ref in
+            BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: "NFL")
+        }
+        .task { await viewModel.loadByeWeeksIfNeeded() }
     }
 
     private func positionColor(_ pos: String) -> Color {
@@ -440,6 +454,7 @@ struct BBTBuilderView: View {
                 onDraft: canAdd ? { if let player { picks.append(player) } } : nil
             )
         }
+        .task { await viewModel.loadByeWeeksIfNeeded() }
         .alert("Entry submitted", isPresented: $showSubmitted) {
             Button("Done") { dismiss() }
         } message: {
@@ -568,7 +583,9 @@ struct BBTBuilderView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 4))
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(p.name).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
-                                    Text(p.adp.map { "\(p.team) · ADP \(String(format: "%.0f", $0))" } ?? p.team)
+                                    Text([p.team,
+                                          p.adp.map { "ADP \(String(format: "%.0f", $0))" },
+                                          viewModel.byeLabel(p.team)].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)

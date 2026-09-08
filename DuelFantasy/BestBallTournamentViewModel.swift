@@ -29,6 +29,18 @@ final class BestBallTournamentViewModel {
     var hasAttemptedLoad = false
     var error: String?
     var lastScoredAt: Date?
+    /// NFL bye week by team abbreviation (ESPN fantasy pro-team schedule,
+    /// cached per season). Shown beside every roster/builder row.
+    var byeWeeks: [String: Int] = [:]
+    private var byeWeeksAttempted = false
+    func loadByeWeeksIfNeeded() async {
+        guard byeWeeks.isEmpty, !byeWeeksAttempted else { return }
+        byeWeeksAttempted = true
+        byeWeeks = await NFLByeWeekProvider.fetchByeWeeks()
+    }
+    func byeLabel(_ team: String) -> String? {
+        byeWeeks[team.uppercased()].map { "Bye \($0)" }
+    }
 
     private let playerProvider = ESPNBestBallPlayerProvider()
     private let scoringProvider = ESPNBestBallWeeklyScoringProvider()
