@@ -1671,7 +1671,10 @@ struct FantasyHubView: View {
                     Text("•")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                    Text(String(format: "%.1f pts", result.lineupPoints))
+                    // Golf Tiers scores are to par (lower wins): "+10", "-30", "E".
+                    Text(kind?.label == "Golf Tiers"
+                         ? GolfTiersEngine.scoreToParDisplay(Int(result.lineupPoints))
+                         : String(format: "%.1f pts", result.lineupPoints))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text("•")

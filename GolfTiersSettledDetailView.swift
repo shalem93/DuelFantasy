@@ -12,6 +12,16 @@ struct GolfTiersSettledDetailView: View {
     @State private var golferScores: [String: Int] = [:]
     /// Final status per golfer (cut/withdrawn/active) for display badges.
     @State private var golferStatuses: [String: GolfTiersGolfer.GolferStatus] = [:]
+
+    /// The score a pick actually contributes: raw score-to-par for active
+    /// golfers, raw +20 for a missed cut (the engine's flat penalty). The
+    /// rows used to show the raw number next to a CUT badge, so a +10
+    /// total sat over picks that visibly added to -10.
+    private func effectiveScore(_ playerID: String) -> Int? {
+        guard let raw = golferScores[playerID] else { return nil }
+        let status = golferStatuses[playerID] ?? .active
+        return GolfTiersEngine.effectiveScoreToPar(golferScoreToPar: raw, roundScores: [], status: status)
+    }
     /// Currently expanded leaderboard row — taps open this in a sheet.
     @State private var selectedEntry: GolfTiersEntryRecord?
 
@@ -83,7 +93,7 @@ struct GolfTiersSettledDetailView: View {
         let sortedPicks = entry.picks.sorted { $0.tier < $1.tier }
         // Same Best 4 of 6 highlighting as the user's own picks card.
         let scoredOnly = sortedPicks.compactMap { p -> (pickID: String, score: Int)? in
-            guard let s = golferScores[p.playerID] else { return nil }
+            guard let s = effectiveScore(p.playerID) else { return nil }
             return (p.playerID, s)
         }.sorted { $0.score < $1.score }
         let countingIDs = Set(scoredOnly.prefix(4).map { $0.pickID })
@@ -117,7 +127,7 @@ struct GolfTiersSettledDetailView: View {
                         pickRow(
                             pick: pick,
                             tier: pick.tier,
-                            score: golferScores[pick.playerID],
+                            score: effectiveScore(pick.playerID),
                             status: golferStatuses[pick.playerID],
                             isCounting: countingIDs.contains(pick.playerID)
                         )
@@ -451,7 +461,7 @@ struct GolfTiersSettledDetailView: View {
                 // Best 4 of 6: the 4 lowest scores count. Highlight them so the user
                 // can see which picks carried the lineup.
                 let scoredPicks = sortedPicks.map { p -> (pick: GolfTiersPickData, score: Int?) in
-                    (p, golferScores[p.playerID])
+                    (p, effectiveScore(p.playerID))
                 }
                 let scoredOnly = scoredPicks.compactMap { item -> (pickID: String, score: Int)? in
                     guard let s = item.score else { return nil }
@@ -462,7 +472,7 @@ struct GolfTiersSettledDetailView: View {
                     pickRow(
                         pick: pick,
                         tier: pick.tier,
-                        score: golferScores[pick.playerID],
+                        score: effectiveScore(pick.playerID),
                         status: golferStatuses[pick.playerID],
                         isCounting: countingIDs.contains(pick.playerID)
                     )
@@ -543,7 +553,7 @@ struct GolfTiersSettledDetailView: View {
 
             // Cut / withdrawn badges
             if status == .cut {
-                Text("CUT")
+                Text("CUT +20")
                     .font(.system(size: 9, weight: .heavy))
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(Color.red.opacity(0.15))
