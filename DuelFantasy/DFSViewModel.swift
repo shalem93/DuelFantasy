@@ -2673,15 +2673,31 @@ final class DFSViewModel {
         }
     }
 
+    /// Wait for an in-flight slate load to finish (bounded). Callers that
+    /// need the slate NOW — the live contest screen's first appearance —
+    /// used to bail instantly when the launch sweep's load was still
+    /// running, then `refreshLive` skipped for lack of a slate, and the
+    /// screen sat on "#1 of 2,000 · 1 entries" until the next 60s poll.
+    func waitForSlateLoadIfInFlight() async {
+        let deadline = Date().addingTimeInterval(60)
+        while isLoading, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+
     func loadSlate(force: Bool) async {
         PerfBreadcrumb.set("dfs.loadSlate \(sport)")
         if isLoading {
             // Takeover for wedged loads: if a previous attempt has been
             // "loading" for over a minute, it's stuck (hung request, killed
             // task) — without this, every retry (watchdog, manual refresh)
-            // bails here forever and the shimmer never resolves.
+            // bails here forever and the shimmer never resolves. Otherwise
+            // join the in-flight load rather than returning with nothing.
             guard let started = slateLoadStartedAt,
-                  Date().timeIntervalSince(started) > 60 else { return }
+                  Date().timeIntervalSince(started) > 60 else {
+                await waitForSlateLoadIfInFlight()
+                return
+            }
             print("[DFS-\(sport)] loadSlate: previous attempt stuck for \(Int(Date().timeIntervalSince(started)))s — taking over")
         }
         // Skip a non-forced reload only when the slate is genuinely loaded —
