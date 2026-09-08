@@ -138,9 +138,23 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         // capping only the unpriced tail (see trimToSlateDepth) — the caps
         // used to run on last-season projections and cut real DK names.
         print("[MEM] CFB after rosters: \(MemoryFootprint.megabytes) MB (\(players.count) players)")
-        let realSalaries = await rgSalaries
+        let fetchedClassic = await rgSalaries
         let dkClassicSlates = await dkClassicSlatesTask
         let dkShowdownSalaries = await dkShowdownSalariesTask
+        // Classic prices only count when they belong to TODAY's games. Once
+        // DK posts the next classic slate (Friday's, while Monday's FSU–SMU
+        // is still on), the classic feed stops being empty but prices
+        // almost none of today's pool — treating that as "classic day"
+        // threw "Waiting for salary data" and the live showdown sat on a
+        // shimmer. A classic feed that doesn't fit is the same as no
+        // classic feed: fall through to the showdown-only path.
+        let dayPool = rawPool.filter { !carryOverIDs.contains($0.gameID ?? "") }
+        let classicMatches = dayPool.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: fetchedClassic) != nil }.count
+        let classicFits = !fetchedClassic.isEmpty && Double(classicMatches) / Double(max(1, dayPool.count)) > 0.30
+        if !fetchedClassic.isEmpty, !classicFits {
+            print("[CFB-DFS] Classic feed (\(fetchedClassic.count) prices) matches only \(classicMatches)/\(dayPool.count) of today's pool — treating today as showdown-only")
+        }
+        let realSalaries: [String: Int] = classicFits ? fetchedClassic : [:]
         let dedupedTrimmed = realSalaries.isEmpty
             ? rawPool
             : trimToSlateDepth(rawPool) { player in
@@ -523,10 +537,18 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         // day already has upcoming games — the user wants Saturday's slate
         // the moment it's Saturday. Yesterday's contests keep settling
         // through the past-settlement sweep, which rebuilds from the event.
-        let todayStart = calendar.startOfDay(for: Date())
+        // "Stale" is judged on the 4 AM ET slate day, not local midnight:
+        // the Labor Day Monday FSU–SMU game was still in the 4th quarter
+        // at 12:22 AM, local midnight called it yesterday's game, the tab
+        // pivoted to Friday's slate, the salary gate (Friday's prices vs a
+        // Monday pool) threw, and the live contest sat on a shimmer.
+        var staleCal = Calendar(identifier: .gregorian)
+        staleCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        func slateDayForStale(_ d: Date) -> Date { staleCal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+        let todayStart = slateDayForStale(Date())
         let liveIsStale = !liveEvents.isEmpty
-            && liveEvents.allSatisfy { calendar.startOfDay(for: $0.date) < todayStart }
-            && preEvents.contains { calendar.startOfDay(for: $0.date) >= todayStart }
+            && liveEvents.allSatisfy { slateDayForStale($0.date) < todayStart }
+            && preEvents.contains { slateDayForStale($0.date) >= todayStart }
         // Carry-over: when the tab rolls to the upcoming day while a game
         // from the previous day is still being played, that game rides along
         // (appended AFTER the upcoming day's games) so the previous day's

@@ -1482,6 +1482,13 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
 actor RotoGrindersSalaryProvider {
     static let shared = RotoGrindersSalaryProvider()
 
+    /// "Today" for every salary/slate lookup = the 4 AM ET slate day, not
+    /// the calendar date. After local midnight during a still-live Monday
+    /// game, `Date()` rolled the DK master to the NEXT day's slates
+    /// (Friday's classic + showdowns), so tonight's FSU–SMU showdown feed
+    /// vanished and the live contest sat on a shimmer.
+    nonisolated static func slateDayDate() -> Date { Date().addingTimeInterval(-4 * 3600) }
+
     /// Cached salary data: [sport: [normalizedName: salary]]
     private var cache: [String: [String: Int]] = [:]
     private var cacheTimestamps: [String: Date] = [:]
@@ -1491,7 +1498,7 @@ actor RotoGrindersSalaryProvider {
     /// Returns a dictionary mapping normalized player names to salary in dollars.
     /// **Primary:** DailyFantasyFuel DraftKings — reliable full-slate DK prices.
     /// **Fallback:** RotoGrinders DraftKings — may return showdown pricing (detected & rejected).
-    func fetchSalaries(sport: String, maxClassicSalary: Int? = nil, date: Date = Date()) async -> [String: Int] {
+    func fetchSalaries(sport: String, maxClassicSalary: Int? = nil, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         // Cache key is per-sport per-date so the UFC-on-June-14 fetch
         // doesn't clobber the MLB-on-June-9 fetch in the same cache slot.
         let cacheKey = "\(sport)@\(Self.dateKeyStatic(for: date))"
@@ -1974,7 +1981,7 @@ actor RotoGrindersSalaryProvider {
     /// string). Useful when callers need to remap pool players whose
     /// upstream position doesn't fit any DK lineup slot (e.g. Ohtani as
     /// "UTIL" or "DH" in ESPN → "1B/OF" on DK, draftable at 1B or OF).
-    private func fetchLineupHQRecords(sport: String, date: Date = Date()) async -> [String: LineupHQAggregateRecord] {
+    private func fetchLineupHQRecords(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: LineupHQAggregateRecord] {
         let path = Self.lineupHQSportPath(for: sport)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
@@ -2015,7 +2022,7 @@ actor RotoGrindersSalaryProvider {
 
     /// Thin wrapper returning just salaries — used everywhere we don't
     /// care about positions.
-    private func fetchLineupHQ(sport: String, date: Date = Date()) async -> [String: Int] {
+    private func fetchLineupHQ(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         let records = await fetchLineupHQRecords(sport: sport, date: date)
         return records.mapValues { $0.salary }
     }
@@ -2291,7 +2298,7 @@ actor RotoGrindersSalaryProvider {
     /// `nameContains` lets soccer callers filter to the slate of their
     /// league (e.g. `(WC)`, `(EPL)`, `(UCL)`). For sports where there's
     /// only one classic slate (MMA), pass `nil`.
-    func fetchClassicSalariesFromMaster(sport: String, nameContains: String? = nil, date: Date = Date()) async -> [String: Int] {
+    func fetchClassicSalariesFromMaster(sport: String, nameContains: String? = nil, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         let master = await fetchSlateMaster(sport: sport, date: date)
         guard !master.isEmpty else { return [:] }
 
@@ -2358,7 +2365,7 @@ actor RotoGrindersSalaryProvider {
 
     /// Every DK classic slate for a sport+date, each with its game list and
     /// own salaries. Sorted most-games-first (the primary/Main slate leads).
-    func fetchClassicSlates(sport: String, date: Date = Date()) async -> [DKClassicSlate] {
+    func fetchClassicSlates(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [DKClassicSlate] {
         let master = await fetchSlateMaster(sport: sport, date: date)
         guard !master.isEmpty else { return [] }
 
@@ -2424,7 +2431,7 @@ actor RotoGrindersSalaryProvider {
     /// pool and made prices drift day to day. RG names the primary slate
     /// "(PGA TOUR)" or "(PGA)" depending on the week, so select classic
     /// slates by EXCLUDING the specialty variants instead.
-    func fetchGolfPrimaryClassicSalaries(date: Date = Date()) async -> [String: Int] {
+    func fetchGolfPrimaryClassicSalaries(date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         let master = await fetchSlateMaster(sport: "golf", date: date)
         guard !master.isEmpty else { return [:] }
 
@@ -2694,7 +2701,7 @@ actor RotoGrindersSalaryProvider {
     /// 12 per-fight SG slates, soccer matchday → N per-match SG slates).
     /// Each player is unique to a single game on a date, so name-key
     /// dedup never collides.
-    func fetchAllShowdownSalaries(sport: String, nameContains: String? = nil, teamFilter: Set<String>? = nil, date: Date = Date()) async -> [String: Int] {
+    func fetchAllShowdownSalaries(sport: String, nameContains: String? = nil, teamFilter: Set<String>? = nil, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         var master = await fetchSlateMaster(sport: sport, date: date)
         // RG sometimes hasn't published the current day's master yet while the
         // PREVIOUS day's master already lists the upcoming matchup's showdown

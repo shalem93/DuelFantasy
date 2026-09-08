@@ -176,8 +176,18 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }()
 
         // 5. Apply real DraftKings salaries from RotoGrinders where available
-        let realSalaries = await rgSalaries
+        let fetchedClassic = await rgSalaries
         let dkShowdownSalaries = await dkShowdownSalariesTask
+        // Classic prices only count when they fit TODAY's games (see the
+        // CFB provider): on a Monday/Thursday night DK already lists next
+        // Sunday's classic slate, which prices none of tonight's pool.
+        let dayPool = allPlayers.filter { !carryOverIDs.contains($0.gameID ?? "") }
+        let classicMatches = dayPool.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: fetchedClassic) != nil }.count
+        let classicFits = !fetchedClassic.isEmpty && Double(classicMatches) / Double(max(1, dayPool.count)) > 0.30
+        if !fetchedClassic.isEmpty, !classicFits {
+            print("[NFL-DFS] Classic feed (\(fetchedClassic.count) prices) matches only \(classicMatches)/\(dayPool.count) of today's pool — treating today as showdown-only")
+        }
+        let realSalaries: [String: Int] = classicFits ? fetchedClassic : [:]
         let finalPlayers: [DFSPlayer]
         var showdownOnlyDay = false
         if !realSalaries.isEmpty {
@@ -451,10 +461,18 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         // A live game still running past midnight (TNF at 12:05am Friday)
         // must not pin the tab to yesterday when a later day already has
         // upcoming games; yesterday's contests settle via the past sweep.
-        let todayStart = calendar.startOfDay(for: Date())
+        // "Stale" is judged on the 4 AM ET slate day, not local midnight:
+        // the Labor Day Monday FSU–SMU game was still in the 4th quarter
+        // at 12:22 AM, local midnight called it yesterday's game, the tab
+        // pivoted to Friday's slate, the salary gate (Friday's prices vs a
+        // Monday pool) threw, and the live contest sat on a shimmer.
+        var staleCal = Calendar(identifier: .gregorian)
+        staleCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        func slateDayForStale(_ d: Date) -> Date { staleCal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
+        let todayStart = slateDayForStale(Date())
         let liveIsStale = !liveEvents.isEmpty
-            && liveEvents.allSatisfy { calendar.startOfDay(for: $0.date) < todayStart }
-            && preEvents.contains { calendar.startOfDay(for: $0.date) >= todayStart }
+            && liveEvents.allSatisfy { slateDayForStale($0.date) < todayStart }
+            && preEvents.contains { slateDayForStale($0.date) >= todayStart }
         // Carry-over (see NCAAFBDFSData): a still-live game from the previous
         // day rides along after the upcoming day's games.
         // Carry-over: until the 4am ET slate rollover, the previous slate
