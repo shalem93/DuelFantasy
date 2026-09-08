@@ -279,6 +279,7 @@ final class PlayoffTiersViewModel {
 
         isLoading = false
         hasAttemptedLoad = true
+        await backfillOwnSettledResult()
     }
 
     /// Re-fetch the user's submitted entry from Supabase if `userPicks` is
@@ -936,6 +937,66 @@ final class PlayoffTiersViewModel {
     }
 
     // MARK: - Settlement
+
+
+    /// Settlement only ever ran on ONE member's device — `settle()` bails
+    /// the moment the tournament is flagged settled — so everyone else's
+    /// result row and RR were never written (Jul 2026: five Tiers/Bracket
+    /// result rows existed server-wide, a World Cup top-20 finish was
+    /// recorded as 0). Once a tournament is settled, each entrant's own
+    /// device backfills their row from the stored entry rank and mirrors
+    /// it locally; a row that already exists on the server is only
+    /// mirrored, never rewritten.
+    private func backfillOwnSettledResult() async {
+        guard let tournament, tournament.isSettled, let token = accessToken, let uid = userID else { return }
+        guard let mine = fieldEntries.first(where: { $0.isCurrentUser }), mine.rank > 0 else { return }
+        let tid = tournament.id
+        let localHas: Bool = {
+            guard !dfsHistoryData.isEmpty,
+                  let rows = try? JSONSerialization.jsonObject(with: dfsHistoryData) as? [[String: Any]] else { return false }
+            return rows.contains { ($0["tournamentId"] as? String) == tid }
+        }()
+        let existing = (try? await SupabaseService.shared.fetchTournamentResults(tournamentID: tid, accessToken: token)) ?? []
+        let total = max(tournament.entryCount, fieldEntries.count, mine.rank)
+        func mirror(rank: Int, points: Double, delta: Int) {
+            guard !localHas else { return }
+            appendToHistory(DFSResult(
+                id: UUID(), tournamentTitle: tournament.title, rank: rank, totalEntries: total,
+                lineupPoints: points, rrDelta: delta, loggedAt: Date(), tournamentId: tid
+            ))
+            markTournamentSettled(tid)
+            rrScore += delta
+        }
+        if let row = existing.first(where: { $0.userID == uid }) {
+            mirror(rank: row.rank, points: row.totalPoints, delta: row.rrDelta)
+            return
+        }
+        let rrDelta = PlayoffTiersEngine.rrDelta(forRank: mine.rank, totalEntries: total)
+        let record = DFSTournamentResultRecord(
+            id: UUID().uuidString,
+            tournamentID: tid,
+            userID: uid,
+            entryName: profileName.isEmpty ? mine.entryName : profileName,
+            lineupPlayerIDs: mine.picks.map { $0.playerID },
+            lineupPlayerNames: mine.picks.map { $0.playerName },
+            totalPoints: mine.totalPoints,
+            playerPoints: nil,
+            playerSalaries: nil,
+            rank: mine.rank,
+            rrDelta: rrDelta,
+            isCurrentUser: true,
+            isBot: false,
+            createdAt: Date()
+        )
+        do {
+            try await SupabaseService.shared.upsertTournamentResults(tournamentID: tid, results: [record], accessToken: token)
+        } catch {
+            print("[PlayoffTiers] Backfill of settled result for \(tid) failed: \(error.localizedDescription)")
+            return
+        }
+        print("[PlayoffTiers] Backfilled settled result for \(tid): rank \(mine.rank)/\(total) → \(rrDelta) RR")
+        mirror(rank: mine.rank, points: mine.totalPoints, delta: rrDelta)
+    }
 
     private func settle() async {
         guard let tournament, !tournament.isSettled else { return }
