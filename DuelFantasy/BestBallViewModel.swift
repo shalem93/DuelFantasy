@@ -2198,25 +2198,46 @@ final class BestBallViewModel {
         // Weekly sports: one game per team per week — fixtures for the whole
         // week (EPL matchweeks included; one match a week, no day split).
         let isWeekly = league.sport == "NFL" || league.sport == "CFB" || league.sport == "EPL"
-        let dateParam: String
+        // One scoreboard call per DAY of the window, merged. The single
+        // range call ("dates=20260901-20260907") left the Labor Day Monday
+        // FSU–SMU game out for CFB — SMU/FSU players sat with no kickoff and
+        // no score line on week 1 — while the per-day loop the scorer uses
+        // sees it fine. Seven small calls a minute at most.
+        var dateKeys: [String] = []
         if isWeekly {
             let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: selectedWeek)
-            dateParam = "\(df.string(from: start))-\(df.string(from: end))"
+            var day = start
+            while day <= end {
+                dateKeys.append(df.string(from: day))
+                day = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
+            }
         } else {
-            dateParam = df.string(from: selectedDate)
+            dateKeys = [df.string(from: selectedDate)]
         }
-        let key = "\(league.sport)|\(dateParam)"
+        let key = "\(league.sport)|\(dateKeys.joined(separator: ","))"
         // Same window: re-fetch at most once a minute so live state/clock
         // stay current; a different window always fetches.
         if dayFixturesKey == key, let at = dayFixturesFetchedAt, Date().timeIntervalSince(at) < 60 { return }
         // CFB scoreboard defaults to Top 25 — groups=80 covers all of FBS.
         let extra = league.sport == "CFB" ? "&groups=80&limit=400" : "&limit=100"
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/scoreboard?dates=\(dateParam)\(extra)") else { return }
-        var req = URLRequest(url: url)
-        req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let events = json["events"] as? [[String: Any]] else { return }
+        let path = sportPath
+        let events: [[String: Any]] = await withTaskGroup(of: [[String: Any]].self) { group in
+            for dateKey in dateKeys {
+                group.addTask {
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(path)/scoreboard?dates=\(dateKey)\(extra)") else { return [] }
+                    var req = URLRequest(url: url)
+                    req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+                    guard let (data, _) = try? await URLSession.shared.data(for: req),
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let dayEvents = json["events"] as? [[String: Any]] else { return [] }
+                    return dayEvents
+                }
+            }
+            var all: [[String: Any]] = []
+            for await batch in group { all.append(contentsOf: batch) }
+            return all
+        }
+        guard !events.isEmpty else { return }
         var map: [String: BBDayFixture] = [:]
         for event in events {
             guard let comp = (event["competitions"] as? [[String: Any]])?.first,
