@@ -50,6 +50,37 @@ enum SoccerLeague: String, Sendable {
     }
 }
 
+/// A lobby may already show the next matchday while an entered contest is
+/// still awaiting settlement. Its date and game IDs remain authoritative.
+enum SoccerContestScope {
+    static func slateGames(for tournament: DFSTournament, in games: [DFSSlateGame]) -> [DFSSlateGame] {
+        let parts = tournament.id.split(separator: "-")
+        guard parts.count >= 2, parts[1].count == 8 else { return [] }
+        let dateKey = String(parts[1])
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/New_York")
+        formatter.dateFormat = "yyyyMMdd"
+        return games.filter { formatter.string(from: $0.startTime.addingTimeInterval(-4 * 3600)) == dateKey }
+    }
+
+    static func games(for tournament: DFSTournament, in games: [DFSSlateGame]) -> [DFSSlateGame] {
+        let dated = slateGames(for: tournament, in: games)
+        if let gameID = tournament.gameID { return dated.filter { $0.id == gameID } }
+        if let ids = tournament.windowGameIDs { return dated.filter { ids.contains($0.id) } }
+        return dated
+    }
+
+    static func isLoaded(_ tournament: DFSTournament, in games: [DFSSlateGame]) -> Bool {
+        let scoped = self.games(for: tournament, in: games)
+        guard !scoped.isEmpty else { return false }
+        if let ids = tournament.windowGameIDs {
+            return Set(ids).isSubset(of: Set(scoped.map(\.id)))
+        }
+        return true
+    }
+}
+
 // MARK: - ESPN Soccer Scoreboard Codable Models
 
 private struct SoccerScoreboardResponse: Codable, Sendable {
@@ -1021,7 +1052,7 @@ nonisolated struct ESPNSoccerDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                         gameID: game.id,
                         gameInfo: gameInfo,
                         playerResults: playerResults,
-                        isFinal: gameFinal,
+                        isFinal: gameFinal && !playerResults.isEmpty,
                         homeScore: gameInfo.homeScore,
                         awayScore: gameInfo.awayScore,
                         teamRosters: teamRosters
@@ -1056,19 +1087,11 @@ nonisolated struct ESPNSoccerDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             }
         }
 
-        // A game counts as "done" only if we fetched it AND it's final. A game
-        // we couldn't fetch is NOT assumed done unless its kickoff is long past
-        // (a broken/stale event that will never resolve). ESPN's summary
-        // endpoint routinely 404s for games that haven't started, so a staggered
-        // slate's late game (e.g. a midnight kickoff) lands in `failedGames` —
-        // it must keep the slate LIVE until it actually finishes instead of
-        // being tolerated as a failed fetch and triggering premature settlement.
-        let now = Date()
-        let staleFetchCutoff: TimeInterval = 6 * 3600   // soccer finishes in ~3h; 6h = safely stale
-        let unfetchedStillPending = failedGames.contains { now.timeIntervalSince($0.startTime) < staleFetchCutoff }
-        let allGamesFinal = allFetchedAreFinal && !results.isEmpty && !unfetchedStillPending
+        // Every requested game needs final stats. Age cannot turn a failed
+        // fetch into a completed game and silently grade its players as DNP.
+        let allGamesFinal = allFetchedAreFinal && !results.isEmpty && failedGames.isEmpty
 
-        print("[Soccer-Score] Total: \(results.count)/\(games.count) games fetched, \(pointsByPlayerID.count) player scores, failed=\(failedGames.count), pendingLate=\(unfetchedStillPending)")
+        print("[Soccer-Score] Total: \(results.count)/\(games.count) games fetched, \(pointsByPlayerID.count) player scores, failed=\(failedGames.count)")
 
         let snapshot = DFSScoreSnapshot(
             playerFantasyPoints: pointsByPlayerID,

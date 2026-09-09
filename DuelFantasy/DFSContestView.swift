@@ -15,6 +15,29 @@ import SwiftUI
         case ncaam = "NCAAM"
         case nascar = "NASCAR"
 
+        var isSoccer: Bool { self == .epl || self == .ucl || self == .wc }
+
+        var competitionName: String {
+            switch self {
+            case .epl: return "Premier League"
+            case .ucl: return "Champions League"
+            case .wc: return "World Cup"
+            default: return displaySportLabel(rawValue)
+            }
+        }
+
+        /// Soccer has one top-level pill; league selection and saved IDs
+        /// remain separate so entries and grading keep their competition.
+        static func groupedPills(_ sports: [DFSSport], selected: DFSSport) -> [DFSSport] {
+            var includedSoccer = false
+            return sports.compactMap { sport in
+                guard sport.isSoccer else { return sport }
+                guard !includedSoccer else { return nil }
+                includedSoccer = true
+                return selected.isSoccer ? selected : sport
+            }
+        }
+
         /// In-season check by today's date. Sports out-of-season are pushed
         /// to the end of the pill row so the user always sees active leagues
         /// first without us having to ship a release every solstice.
@@ -244,8 +267,8 @@ struct DFSContestView: View {
                 if selectedTab == .today {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            let shown = visibleSports
-                            let hiddenCount = DFSSport.allCases.count - shown.count
+                            let shown = DFSSport.groupedPills(visibleSports, selected: selectedSport)
+                            let hiddenCount = DFSSport.groupedPills(DFSSport.allCases, selected: selectedSport).count - shown.count
                             ForEach(shown, id: \.self) { sport in
                                 Button {
                                     Haptics.light()
@@ -253,7 +276,7 @@ struct DFSContestView: View {
                                         selectedSport = sport
                                     }
                                 } label: {
-                                    Text(displaySportLabel(sport.rawValue))
+                                    Text(sport.isSoccer ? "Soccer" : displaySportLabel(sport.rawValue))
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 8)
@@ -284,6 +307,32 @@ struct DFSContestView: View {
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 4)
+
+                    if selectedSport.isSoccer {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 16) {
+                                ForEach([DFSSport.epl, .ucl, .wc], id: \.self) { league in
+                                    Button {
+                                        Haptics.light()
+                                        selectedSport = league
+                                    } label: {
+                                        Text(league.competitionName)
+                                            .font(.subheadline.weight(selectedSport == league ? .bold : .medium))
+                                            .foregroundStyle(selectedSport == league ? brandPurple : .secondary)
+                                            .padding(.vertical, 10)
+                                            .overlay(alignment: .bottom) {
+                                                if selectedSport == league {
+                                                    Capsule().fill(brandPurple).frame(height: 2)
+                                                }
+                                            }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                        .padding(.bottom, 4)
+                    }
                 }
 
                 // Content

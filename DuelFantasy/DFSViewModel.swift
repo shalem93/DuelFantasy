@@ -459,6 +459,7 @@ final class DFSViewModel {
 
     // MARK: - Providers
     let sport: String  // "NBA", "MLB", etc.
+    private var isSoccer: Bool { ["EPL", "UCL", "WC"].contains(sport) }
     private let slateProvider: DFSSlateProvider
     private let scoringProvider: DFSLiveScoringProvider
 
@@ -681,6 +682,7 @@ final class DFSViewModel {
     /// noon players (Sep 5 2026 — 15,992 picks, none from a night game)
     /// passed the whole-slate check and ranked the user #2,000 of 2,000.
     private func computePool(for t: DFSTournament) -> [DFSPlayer] {
+        if isSoccer, !SoccerContestScope.isLoaded(t, in: slateGames) { return [] }
         if t.isSingleGame, let gameID = t.gameID {
             if let sgPool = singleGamePlayers[gameID] {
                 return sgPool
@@ -1794,10 +1796,14 @@ final class DFSViewModel {
     /// tournament-based `isFullyLocked` further down, which is about all
     /// TOURNAMENTS being locked.)
     var allGamesStarted: Bool {
-        guard tournament != nil else { return false }
+        guard let tournament else { return false }
         guard supportsLateSwap else { return isTournamentLocked }
+        let games = isSoccer ? SoccerContestScope.games(for: tournament, in: slateGames) : slateGames
+        // Missing the entered matchday is not permission to edit a locked
+        // lineup against tomorrow's player pool.
+        if isSoccer, games.isEmpty { return true }
         let now = Date()
-        return slateGames.allSatisfy { g in
+        return games.allSatisfy { g in
             if let info = liveGameInfo[g.id], info.state != "pre" { return true }
             return now >= g.startTime
         }
@@ -3764,6 +3770,21 @@ final class DFSViewModel {
         // self-heal above is the only work to do this cycle — bail here.
         guard var tournament else { return }
 
+        // Soccer advances to the next matchday as soon as today's games end.
+        // Recover the entered contest by its own date BEFORE inspecting or
+        // rebuilding bots with the lobby's new pool. This path needs no DK
+        // salaries or currently available slate, only the saved entry + scores.
+        if isSoccer, !SoccerContestScope.isLoaded(tournament, in: slateGames) {
+            if let token = accessToken, let userID,
+               let entry = userEntryRecords[tournament.id]?.first,
+               !isTournamentFinished(tournament.id) {
+                await settleUnsettledPastTournament(
+                    tournamentID: tournament.id, userEntry: entry, token: token, userID: userID
+                )
+            }
+            return
+        }
+
         // PGA: never score a contest against a slate from a DIFFERENT event.
         // During the weekly rotation window (last week's finished event still
         // in its settle-grace period / ESPN not yet serving the new one), the
@@ -4792,7 +4813,9 @@ final class DFSViewModel {
         
         let snapshot: DFSScoreSnapshot
         do {
-            let fetched = try await scoringProvider.fetchScoreSnapshot(for: slateGames)
+            let scoringGames = isSoccer
+                ? SoccerContestScope.slateGames(for: tournament, in: slateGames) : slateGames
+            let fetched = try await scoringProvider.fetchScoreSnapshot(for: scoringGames)
             snapshot = correctMLBTwoWaySnapshot(fetched)
         } catch {
             print("[DFS-\(sport)] fetchScoreSnapshot FAILED: \(error)")
@@ -8228,8 +8251,10 @@ final class DFSViewModel {
                 let startToday = Calendar.current.startOfDay(for: now)
                 let isPast: Bool = {
                     if let serverLock, serverLock < now { return true }
-                    // Event day already passed → finished regardless of a bad lock.
-                    if let d = tidEventDate, d < startToday { return true }
+                    // Today's lock can also have been overwritten with
+                    // tomorrow's kickoff during a slate rollover. Probe the
+                    // actual games; settlement still requires them to be final.
+                    if let d = tidEventDate, d < startToday || (isSoccer && d == startToday) { return true }
                     return false
                 }()
                 print("[DFS-\(sport)] self-heal eval tid=\(tid) serverLock=\(serverLock.map { ISO8601DateFormatter().string(from: $0) } ?? "nil") tidDate=\(tidEventDate.map { ISO8601DateFormatter().string(from: $0) } ?? "nil") isPast=\(isPast) serverFound=\(serverTournament != nil)")
@@ -8542,7 +8567,7 @@ final class DFSViewModel {
         } else {
             // Multi-game main slate. A staggered SOCCER slate can include a late
             // "midnight" kickoff that ESPN files on the NEXT calendar day (e.g.
-            // JOR @ AUT at 00:00). Pull early next-day games (kickoff before ~6am
+            // JOR @ AUT at 00:00). Pull early next-day games (kickoff before 4am
             // ET) into the set so the slate WAITS for them instead of finalizing
             // once the same-day games end. Gated to soccer + early kickoff so a
             // normal next-day slate (afternoon/evening games) is never dragged in.
@@ -8554,7 +8579,7 @@ final class DFSViewModel {
                 cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
                 let existing = Set(games.map { $0.id })
                 let earlyNext = nextGames.filter {
-                    cal.component(.hour, from: $0.startTime) < 6 && !existing.contains($0.id)
+                    cal.component(.hour, from: $0.startTime) < 4 && !existing.contains($0.id)
                 }
                 if !earlyNext.isEmpty {
                     print("[DFS-settle] \(tournamentID): including \(earlyNext.count) cross-midnight game(s) from \(nextDay) (states=\(earlyNext.map { $0.state }))")
@@ -8608,8 +8633,12 @@ final class DFSViewModel {
         default: settlementScoringProvider = scoringProvider
         }
 
-        // Fetch final scores (use all games to get comprehensive player stats)
-        guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: pastSlateGames) else { return nil }
+        // Soccer must have a complete final snapshot for this contest. A
+        // failed summary is missing data, never a zero-point/DNP result.
+        let isSoccerTournament = ["epl", "ucl", "wc"].contains(sportPrefix)
+        let scoringGames = isSoccerTournament ? gatedGames : pastSlateGames
+        guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: scoringGames) else { return nil }
+        if isSoccerTournament, !snapshot.allGamesFinal { return nil }
 
         // Build a map of all players with their names, scores, and positions
         struct PlayerInfo {
@@ -10961,8 +10990,11 @@ final class DFSViewModel {
     private func syncTournamentBackend() async {
         guard let tournament else { return }
         guard let token = accessToken else { return }
+        // Never overwrite a saved contest's kickoff with the next slate's
+        // kickoff. That future lock also prevented the recovery sweep running.
+        if isSoccer, !SoccerContestScope.isLoaded(tournament, in: slateGames) { return }
         do {
-            let lockTime = computeLockTime()
+            let lockTime = lockTimeForTournament(tournament)
             let isLocked = Date() >= lockTime
 
             // Check if the tournament already has stored salaries on the server
