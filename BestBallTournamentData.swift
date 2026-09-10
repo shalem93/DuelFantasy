@@ -548,7 +548,8 @@ extension SupabaseService {
 
     func fetchBBTEntries(tournamentID: String, accessToken: String) async throws -> [BBTEntryRecord] {
         var all: [BBTEntryRecord] = []
-        for page in 0..<5 {
+        var offset = 0
+        while true {
             let data = try await bbtRequest(
                 path: "bbt_entries",
                 query: [
@@ -556,13 +557,14 @@ extension SupabaseService {
                     URLQueryItem(name: "select", value: "*"),
                     URLQueryItem(name: "order", value: "id.asc"),
                     URLQueryItem(name: "limit", value: "1000"),
-                    URLQueryItem(name: "offset", value: "\(page * 1000)")
+                    URLQueryItem(name: "offset", value: "\(offset)")
                 ],
                 method: "GET", body: nil, token: accessToken
             )
             let batch = try Self.bbtDecoder.decode([BBTEntryRecord].self, from: data)
             all.append(contentsOf: batch)
             if batch.count < 1000 { break }
+            offset += batch.count
         }
         return all
     }

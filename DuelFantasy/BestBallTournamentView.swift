@@ -303,6 +303,12 @@ struct BBTEntryDetailView: View {
                         Text("SEASON PTS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
+                    Text(viewModel.ownershipAvailable
+                         ? "Ownership across \(viewModel.ownership.entryCount.formatted()) entries, including bots"
+                         : (viewModel.isLocked ? "Loading ownership…" : "Ownership appears when entries lock"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16).padding(.bottom, 6)
                     let order = ["QB", "RB", "WR", "TE"]
                     ForEach(standing.entry.picks.sorted { a, b in
                         let ia = order.firstIndex(of: a.position) ?? 9, ib = order.firstIndex(of: b.position) ?? 9
@@ -320,8 +326,20 @@ struct BBTEntryDetailView: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 4))
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(pick.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                        Text([pick.team, viewModel.byeLabel(pick.team)].compactMap { $0 }.joined(separator: " · "))
-                                            .font(.caption2).foregroundStyle(.secondary)
+                                        HStack(spacing: 4) {
+                                            Text([pick.team, viewModel.byeLabel(pick.team)].compactMap { $0 }.joined(separator: " · "))
+                                                .foregroundStyle(.secondary)
+                                            if let ownership = viewModel.ownershipLabel(for: pick.playerID) {
+                                                Text("·").foregroundStyle(.secondary)
+                                                Text("\(ownership) owned")
+                                                    .fontWeight(.semibold)
+                                                    .foregroundStyle(brandPurple)
+                                                    .accessibilityLabel("\(ownership) tournament ownership")
+                                            }
+                                        }
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
                                     }
                                     Spacer(minLength: 0)
                                 }

@@ -18,8 +18,14 @@ final class BestBallTournamentViewModel {
     var tournament: BBTTournamentRecord?
     var pool: [BBTPlayer] = []
     /// Every real user's entries (including mine).
-    var userEntries: [BBTEntry] = []
-    var bots: [BBTEntry] = []
+    var userEntries: [BBTEntry] = [] {
+        didSet { hasLoadedLockedEntries = isLocked || isSettled; rebuildOwnership() }
+    }
+    var bots: [BBTEntry] = [] {
+        didSet { rebuildOwnership() }
+    }
+    private(set) var hasLoadedLockedEntries = false
+    private(set) var ownership = BBTFieldOwnership(entries: [])
     /// week → playerID → points (weeks with any data).
     var weekPoints: [Int: [String: Double]] = [:]
     var standings: [BBTStanding] = []
@@ -65,12 +71,29 @@ final class BestBallTournamentViewModel {
         return "OPEN"
     }
 
+    /// Wait for both parts of the field and lock, so a partial load never
+    /// displays inflated ownership from just the user's entries.
+    var ownershipAvailable: Bool { (isLocked || isSettled) && hasLoadedLockedEntries && !bots.isEmpty }
+
+    func ownershipLabel(for playerID: String) -> String? {
+        ownershipAvailable ? ownership.label(for: playerID) : nil
+    }
+
+    private func rebuildOwnership() {
+        // Rebuild once when rosters change, rather than scanning 75,000+
+        // picks for every player row or every live score update.
+        ownership = BBTFieldOwnership(entries: userEntries + bots)
+    }
+
     // MARK: - Load
 
     func loadAll(force: Bool = false) async {
         guard let token = accessToken else { return }
         if isLoading { return }
         if hasAttemptedLoad, !force, !pool.isEmpty {
+            // Include entries submitted since the last visit, especially
+            // when this client crossed lock with a pre-lock roster cache.
+            await loadEntries()
             // Bots arrive at lock (loadOrGenerateBots is a no-op before it).
             await loadOrGenerateBots()
             await refreshScores()
@@ -254,6 +277,10 @@ final class BestBallTournamentViewModel {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard let self, self.isLive else { continue }
+                if !self.ownershipAvailable {
+                    await self.loadEntries()
+                    await self.loadOrGenerateBots()
+                }
                 await self.refreshScores()
             }
         }

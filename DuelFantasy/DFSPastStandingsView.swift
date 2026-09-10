@@ -2106,6 +2106,7 @@ struct DFSPastStandingsView: View {
         if let gid = stats?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
             DFSGameScoreLine(info: info, game: nil, team: stats?.team, fontSize: 8)
                 .padding(.leading, leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
