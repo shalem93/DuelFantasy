@@ -2978,6 +2978,14 @@ final class DFSViewModel {
     /// Whether we've already built the simulated field for this tournament
     private var fieldGenerated = false
 
+    func hasCompleteBotField(_ field: [DFSFieldEntry], for tournament: DFSTournament) -> Bool {
+        let bots = field.filter { !$0.isCurrentUser && !$0.isRealUser }
+        let realCount = field.count - bots.count
+        return field.count == tournament.entryCount && MLBDFSBotPolicy.isCompleteField(
+            bots.map(\.playerIDs), expectedCount: max(0, tournament.entryCount - realCount), lineupSize: tournament.lineupSize
+        )
+    }
+
 
     /// DISPLAY-ONLY arrangement: orders a lineup's player IDs into the
     /// tournament's roster slots and labels each by the SLOT it occupies, so the
@@ -3435,12 +3443,15 @@ final class DFSViewModel {
                     )
                     var rerolls = 0
                     while rerolls < 3, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
-                        ids = gen.generateBotLineup(
+                        let candidate = gen.generateBotLineup(
                             from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
                             isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
                         )
+                        // A failed diversity retry must not erase a valid draft.
+                        if candidate.count == lineupSize, Set(candidate).count == lineupSize { ids = candidate }
                         rerolls += 1
                     }
+                    guard ids.count == lineupSize, Set(ids).count == lineupSize else { break }
                     local.insert(ids.sorted().joined(separator: "|"))
                     out.append(ids)
                 }
@@ -3448,8 +3459,9 @@ final class DFSViewModel {
             }.value
             for ids in batch { seenKeys.insert(ids.sorted().joined(separator: "|")) }
             all += batch
-            produced += n
+            produced += batch.count
             onBatch(batch)
+            if batch.count < n { break } // retry when the pool is ready, never publish empty bots
         }
         return all
     }
@@ -3508,9 +3520,11 @@ final class DFSViewModel {
                 // variance — try a few fresh rolls before accepting a repeat.
                 var rerolls = 0
                 while rerolls < 3, seen.contains(ids.sorted().joined(separator: "|")) {
-                    ids = gen.generateBotLineup(from: pool, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settleToken)
+                    let candidate = gen.generateBotLineup(from: pool, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settleToken)
+                    if candidate.count == lineupSize, Set(candidate).count == lineupSize { ids = candidate }
                     rerolls += 1
                 }
+                guard ids.count == lineupSize, Set(ids).count == lineupSize else { break }
                 seen.insert(ids.sorted().joined(separator: "|"))
                 let salaries = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
                 out.append((ids: ids, salaries: salaries))
@@ -3871,6 +3885,17 @@ final class DFSViewModel {
         await reprobeNHLStartingGoaliesIfNeeded()
         // Soccer: same for confirmed XIs (~75 min before each kickoff).
         await reprobeSoccerConfirmedXIIfNeeded()
+
+        // Old MLB builds could cache 50 entries with empty bot lineups, or
+        // treat a half-filled field as done. Retain real entries and every
+        // complete bot, then re-enter the saved-field padding path.
+        if sport == "MLB", tournament.isSingleGame, !hasCompleteBotField(fieldEntries, for: tournament) {
+            fieldEntries.removeAll {
+                !$0.isCurrentUser && !$0.isRealUser
+                    && ($0.playerIDs.count != tournament.lineupSize || Set($0.playerIDs).count != tournament.lineupSize)
+            }
+            fieldGenerated = false
+        }
 
 
         // Defensive: detect when fieldEntries don't actually belong to the
@@ -4384,7 +4409,11 @@ final class DFSViewModel {
                 let realEntries = fieldEntries.filter { $0.isCurrentUser || $0.isRealUser }
                 // Only use enough saved bots to fill remaining slots (don't exceed entryCount)
                 let botsToUse = max(0, tournament.entryCount - realEntries.count)
-                let trimmedBots = Array(savedBots.prefix(botsToUse))
+                let botsInRange = Array(savedBots.prefix(botsToUse))
+                let trimmedBots = sport == "MLB" && tournament.isSingleGame
+                    ? botsInRange.filter { $0.playerIDs.count == tournament.lineupSize && Set($0.playerIDs).count == tournament.lineupSize }
+                    : botsInRange
+                if trimmedBots.count < botsInRange.count { needsResave = true }
                 // Build salary lookup for over-cap detection
                 let salaryLookup = Dictionary(activePlayers.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
                 let isSG = tournament.isSingleGame
@@ -4625,12 +4654,17 @@ final class DFSViewModel {
                     print("[DFS-\(sport)] Padding bot field with \(botsNeeded) bots (had \(totalNonUser), need \(targetBots), locked=\(tournamentIsLocked))")
                     let startIndex = totalNonUser
                     var padded = 0
+                    var usedNames = Set(fieldEntries.map(\.name))
+                    var nextBotNumber = startIndex + 1
                     _ = await generateBotLineupsOffMain(count: botsNeeded, from: activePlayers, salaryCap: tournament.salaryCap, lineupSize: tournament.lineupSize, rosterSlots: tournament.rosterSlots, isSingleGame: tournament.isSingleGame) { batch in
                         var appended = fieldEntries
                         for botPlayerIDs in batch {
-                            let i = padded
-                            let baseName = sampleNames[(startIndex + i) % sampleNames.count]
-                            let uniqueName = "\(baseName) #\(startIndex + i + 1)"
+                            var uniqueName: String
+                            repeat {
+                                uniqueName = "\(sampleNames[(nextBotNumber - 1) % sampleNames.count]) #\(nextBotNumber)"
+                                nextBotNumber += 1
+                            } while usedNames.contains(uniqueName)
+                            usedNames.insert(uniqueName)
                             appended.append(DFSFieldEntry(id: UUID(), name: uniqueName, playerIDs: botPlayerIDs, isCurrentUser: false))
                             padded += 1
                         }
@@ -4679,25 +4713,32 @@ final class DFSViewModel {
                 // right at lock would show a 1-entry leaderboard forever.
                 let existingRealEntries = fieldEntries.filter { $0.isCurrentUser || $0.isRealUser }
                 let hasAnyBots = fieldEntries.contains { !$0.isCurrentUser && !$0.isRealUser }
-                let allowPostLockPad = tournamentIsLocked && !hasAnyBots && (savedBots?.isEmpty ?? true)
+                let repairMLBShowdown = sport == "MLB" && tournament.isSingleGame
+                let allowPostLockPad = tournamentIsLocked && ((!hasAnyBots && (savedBots?.isEmpty ?? true)) || repairMLBShowdown)
                 if tournamentIsLocked && !allowPostLockPad {
                     print("[DFS-\(sport)] Tournament locked — not padding bot field from scratch (have \(fieldEntries.count), target \(tournament.entryCount))")
                 } else {
-                    let botsNeeded = max(0, tournament.entryCount - existingRealEntries.count)
+                    let preservedBots = repairMLBShowdown ? fieldEntries.filter { !$0.isCurrentUser && !$0.isRealUser } : []
+                    let botsNeeded = max(0, tournament.entryCount - existingRealEntries.count - preservedBots.count)
                     // Generate in chunks so the view's `isTournamentReady`
                     // (which only needs ~25 bots) flips out of shimmer as
                     // soon as the first chunk lands, instead of waiting for
                     // all 2000 bots on a UFC main slate. Each chunk publishes
                     // fieldEntries then yields the main actor so SwiftUI gets
                     // a chance to render.
-                    var botEntries: [DFSFieldEntry] = []
+                    var botEntries = preservedBots
+                    var usedNames = Set(preservedBots.map(\.name))
+                    var nextBotNumber = 1
                     var emptyCount = 0
                     _ = await generateBotLineupsOffMain(count: botsNeeded, from: activePlayers, salaryCap: tournament.salaryCap, lineupSize: tournament.lineupSize, rosterSlots: tournament.rosterSlots, isSingleGame: tournament.isSingleGame) { batch in
                         for botPlayerIDs in batch {
                             if botPlayerIDs.isEmpty { emptyCount += 1 }
-                            let index = botEntries.count
-                            let baseName = sampleNames[index % sampleNames.count]
-                            let uniqueName = "\(baseName) #\(index + 1)"
+                            var uniqueName: String
+                            repeat {
+                                uniqueName = "\(sampleNames[(nextBotNumber - 1) % sampleNames.count]) #\(nextBotNumber)"
+                                nextBotNumber += 1
+                            } while usedNames.contains(uniqueName)
+                            usedNames.insert(uniqueName)
                             botEntries.append(
                                 DFSFieldEntry(
                                     id: UUID(),
@@ -4747,7 +4788,8 @@ final class DFSViewModel {
                 print("[DFS-\(sport)] Injected user entry from cached records (field was missing user)")
             }
 
-            fieldGenerated = true
+            fieldGenerated = sport == "MLB" && tournament.isSingleGame
+                ? hasCompleteBotField(fieldEntries, for: tournament) : true
 
             // Persist bot lineups to server so post-match settlement can reuse them.
             // Pre-lock: save whenever we generated/regenerated to keep server canonical.
@@ -4826,7 +4868,8 @@ final class DFSViewModel {
                 }
                 let emptyGenerated = botEntriesToSave.filter { $0.playerIDs.isEmpty }.count
                 let uniqueGenerated = Set(botEntriesToSave.filter { !$0.playerIDs.isEmpty }.map { $0.playerIDs.sorted().joined(separator: ",") })
-                if emptyGenerated > botEntriesToSave.count / 2
+                if (sport == "MLB" && tournament.isSingleGame && !hasCompleteBotField(fieldEntries, for: tournament))
+                    || emptyGenerated > 0
                     || (botEntriesToSave.count > 2 && uniqueGenerated.count <= botEntriesToSave.count / 8) {
                     print("[DFS-\(sport)] NOT saving bot field for \(tid) — generated field is degenerate (\(uniqueGenerated.count)/\(botEntriesToSave.count) unique; pool=\(activePlayers.count) players)")
                 } else if !botEntriesToSave.isEmpty {
@@ -5018,7 +5061,8 @@ final class DFSViewModel {
             liveContestCache[tid] = LiveContestCache(
                 fieldEntries: cache.fieldEntries, leaderboard: lb,
                 remoteEntries: cache.remoteEntries, profileNames: cache.profileNames,
-                fieldGenerated: true
+                fieldGenerated: sport == "MLB" && tObj.isSingleGame
+                    ? hasCompleteBotField(cache.fieldEntries, for: tObj) : cache.fieldGenerated
             )
             for rec in userRecords {
                 let ln = rec.lineupNumber ?? 1
@@ -5043,7 +5087,7 @@ final class DFSViewModel {
                 leaderboard: leaderboard,
                 remoteEntries: remoteEntries,
                 profileNames: remoteProfileNames,
-                fieldGenerated: true
+                fieldGenerated: fieldGenerated
             )
         } else {
             print("[DFS-\(sport)] Refusing to cache \(tournament.id) — fieldEntries don't match tournament shape")
@@ -5554,7 +5598,9 @@ final class DFSViewModel {
         if let cached = liveContestCache[tid] {
             let expected = tObj.entryCount
             let threshold = expected <= 10 ? expected : max(2, expected / 2)
-            if cached.fieldEntries.count >= threshold { return }
+            if sport == "MLB", tObj.isSingleGame {
+                if hasCompleteBotField(cached.fieldEntries, for: tObj) { return }
+            } else if cached.fieldEntries.count >= threshold { return }
             print("[DFS-\(sport)] Pre-cache: cache for \(tid) has only \(cached.fieldEntries.count)/\(expected) entries — regenerating")
         }
 
@@ -5818,9 +5864,9 @@ final class DFSViewModel {
             // think generation is done, and skip its own bot generation — leaving
             // the contest stuck at 1 entry until the user navigates away/back.
             let expectedEntries = tObj.entryCount
-            let fieldComplete = expectedEntries <= 10
-                ? field.count >= expectedEntries
-                : field.count >= max(2, expectedEntries / 2)
+            let fieldComplete = sport == "MLB" && tObj.isSingleGame
+                ? hasCompleteBotField(field, for: tObj)
+                : (expectedEntries <= 10 ? field.count >= expectedEntries : field.count >= max(2, expectedEntries / 2))
             liveContestCache[tid] = LiveContestCache(
                 fieldEntries: field, leaderboard: lb,
                 remoteEntries: entries, profileNames: profileMap,
@@ -5865,7 +5911,8 @@ final class DFSViewModel {
                 // the frozen field — settlement then regenerates from scratch.
                 let nonEmptyToSave = botEntriesToSave.filter { !$0.playerIDs.isEmpty }
                 let uniqueToSave = Set(nonEmptyToSave.map { $0.playerIDs.sorted().joined(separator: ",") })
-                if nonEmptyToSave.count < botEntriesToSave.count / 2
+                if (sport == "MLB" && tObj.isSingleGame && !fieldComplete)
+                    || nonEmptyToSave.count < botEntriesToSave.count / 2
                     || (nonEmptyToSave.count > 2 && uniqueToSave.count <= nonEmptyToSave.count / 8) {
                     print("[DFS-\(self.sport)] Pre-cache: NOT saving bot field for \(tid) — \(botEntriesToSave.count - nonEmptyToSave.count) empty, \(uniqueToSave.count) unique of \(nonEmptyToSave.count)")
                 } else if !nonEmptyToSave.isEmpty, let saveToken = accessToken {
@@ -9610,7 +9657,8 @@ final class DFSViewModel {
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
         if sportPrefix == "mlb", isSingleGame,
-           !MLBDFSBotPolicy.isDiverseField(botField.map(\.playerIDs), lineupSize: botLineupSize) {
+           (!MLBDFSBotPolicy.isCompleteField(botField.map(\.playerIDs), expectedCount: max(0, entryCount - totalRealEntries), lineupSize: botLineupSize)
+            || !MLBDFSBotPolicy.isDiverseField(botField.map(\.playerIDs), lineupSize: botLineupSize)) {
             print("[DFS] Settlement deferred: incomplete or duplicated MLB showdown field for \(tournamentID)")
             return nil
         }

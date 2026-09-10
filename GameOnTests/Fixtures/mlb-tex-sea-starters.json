@@ -1,0 +1,162 @@
+[
+  {
+    "id": "mlb-31392",
+    "name": "Joc Pederson",
+    "team": "TEX",
+    "salary": 6000,
+    "position": "1B",
+    "battingOrder": 1
+  },
+  {
+    "id": "mlb-32691",
+    "name": "Corey Seager",
+    "team": "TEX",
+    "salary": 8200,
+    "position": "SS",
+    "battingOrder": 2
+  },
+  {
+    "id": "mlb-42457",
+    "name": "Ezequiel Duran",
+    "team": "TEX",
+    "salary": 7800,
+    "position": "SS",
+    "battingOrder": 3
+  },
+  {
+    "id": "mlb-32159",
+    "name": "Brandon Nimmo",
+    "team": "TEX",
+    "salary": 7400,
+    "position": "OF",
+    "battingOrder": 4
+  },
+  {
+    "id": "mlb-4719324",
+    "name": "Wyatt Langford",
+    "team": "TEX",
+    "salary": 8400,
+    "position": "OF",
+    "battingOrder": 5
+  },
+  {
+    "id": "mlb-4917921",
+    "name": "Evan Carter",
+    "team": "TEX",
+    "salary": 5800,
+    "position": "OF",
+    "battingOrder": 6
+  },
+  {
+    "id": "mlb-39882",
+    "name": "Jake Burger",
+    "team": "TEX",
+    "salary": 6600,
+    "position": "1B",
+    "battingOrder": 7
+  },
+  {
+    "id": "mlb-38106",
+    "name": "Nicky Lopez",
+    "team": "TEX",
+    "salary": 4400,
+    "position": "2B",
+    "battingOrder": 8
+  },
+  {
+    "id": "mlb-35004",
+    "name": "Danny Jansen",
+    "team": "TEX",
+    "salary": 5200,
+    "position": "C",
+    "battingOrder": 9
+  },
+  {
+    "id": "mlb-32796",
+    "name": "Jacob deGrom",
+    "team": "TEX",
+    "salary": 11800,
+    "position": "SP",
+    "battingOrder": null
+  },
+  {
+    "id": "mlb-33210",
+    "name": "J.P. Crawford",
+    "team": "SEA",
+    "salary": 5600,
+    "position": "SS",
+    "battingOrder": 1
+  },
+  {
+    "id": "mlb-36488",
+    "name": "Randy Arozarena",
+    "team": "SEA",
+    "salary": 9200,
+    "position": "OF",
+    "battingOrder": 2
+  },
+  {
+    "id": "mlb-4345621",
+    "name": "Dominic Canzone",
+    "team": "SEA",
+    "salary": 7600,
+    "position": "OF",
+    "battingOrder": 3
+  },
+  {
+    "id": "mlb-41292",
+    "name": "Cal Raleigh",
+    "team": "SEA",
+    "salary": 8800,
+    "position": "C",
+    "battingOrder": 4
+  },
+  {
+    "id": "mlb-41044",
+    "name": "Julio Rodriguez",
+    "team": "SEA",
+    "salary": 8000,
+    "position": "OF",
+    "battingOrder": 5
+  },
+  {
+    "id": "mlb-35066",
+    "name": "Josh Naylor",
+    "team": "SEA",
+    "salary": 6800,
+    "position": "1B",
+    "battingOrder": 6
+  },
+  {
+    "id": "mlb-5080641",
+    "name": "Cole Young",
+    "team": "SEA",
+    "salary": 5400,
+    "position": "2B",
+    "battingOrder": 7
+  },
+  {
+    "id": "mlb-5124103",
+    "name": "Lazaro Montes",
+    "team": "SEA",
+    "salary": 7000,
+    "position": "OF",
+    "battingOrder": 8
+  },
+  {
+    "id": "mlb-5197107",
+    "name": "Brock Rodden",
+    "team": "SEA",
+    "salary": 3600,
+    "position": "SS",
+    "battingOrder": 9
+  },
+  {
+    "id": "mlb-41221",
+    "name": "Logan Gilbert",
+    "team": "SEA",
+    "salary": 12000,
+    "position": "SP",
+    "battingOrder": null
+  }
+]

@@ -86,6 +86,71 @@ struct MLBBotDiversityTests {
         #expect(!MLBDFSBotPolicy.isDiverseField([["a"]], lineupSize: 6))
     }
 
+    private func expensivePitcherPool() throws -> [DFSPlayer] {
+        let url = try #require(Bundle(for: MLBFixtureBundle.self).url(forResource: "mlb-tex-sea-starters", withExtension: "json"))
+        let rows = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+        return try rows.map { row in
+            let salary = try #require(row["salary"] as? Int)
+            return DFSPlayer(id: try #require(row["id"] as? String), name: try #require(row["name"] as? String),
+                             team: try #require(row["team"] as? String), position: try #require(row["position"] as? String),
+                             salary: salary, projectedPoints: Double(salary) / 1000,
+                             gameID: "401816887", battingOrder: row["battingOrder"] as? Int)
+        }
+    }
+
+    @Test func expensivePitchersStillFillEveryBotAcrossAllBatches() async throws {
+        let players = try expensivePitcherPool()
+        let vm = DFSViewModel(sport: "MLB")
+        var published: [[String]] = []
+        let field = await vm.generateBotLineupsOffMain(count: 2000, from: players, salaryCap: 50000,
+                                                     lineupSize: 6, isSingleGame: true) { batch in
+            #expect(batch.allSatisfy { $0.count == 6 })
+            published += batch
+        }
+        #expect(MLBDFSBotPolicy.isCompleteField(field, expectedCount: 2000, lineupSize: 6))
+        #expect(published == field)
+        #expect(MLBDFSBotPolicy.isDiverseField(field, lineupSize: 6))
+        let byID = Dictionary(uniqueKeysWithValues: players.map { ($0.id, $0) })
+        var twoPitcherBuilds = 0
+        for ids in field {
+            let picks = ids.compactMap { byID[$0] }
+            #expect(picks.count == 6)
+            #expect(Set(picks.map(\.team)).count == 2)
+            let spent = picks.enumerated().reduce(0) { $0 + $1.element.salary + ($1.offset == 0 ? $1.element.salary / 2 : 0) }
+            #expect(spent <= 50000)
+            if picks.filter(MLBDFSBotPolicy.isPitcher).count == 2 { twoPitcherBuilds += 1 }
+        }
+        #expect(twoPitcherBuilds > 200)
+        print("[MLB TEX/SEA] \(field.count)/2000 complete; \(twoPitcherBuilds) two-pitcher lineups")
+    }
+
+    @Test func incompleteFieldsStayIncompleteAndImpossiblePoolsPublishNoEmptyBots() async throws {
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        #expect(!MLBDFSBotPolicy.isCompleteField(Array(repeating: ids, count: 25), expectedCount: 2000, lineupSize: 6))
+        #expect(!MLBDFSBotPolicy.isCompleteField([ids, []], expectedCount: 2, lineupSize: 6))
+        #expect(!MLBDFSBotPolicy.isCompleteField([Array(repeating: "a", count: 6)], expectedCount: 1, lineupSize: 6))
+        let vm = DFSViewModel(sport: "MLB")
+        let field = await vm.generateBotLineupsOffMain(count: 50, from: try expensivePitcherPool(), salaryCap: 100,
+                                                     lineupSize: 6, isSingleGame: true) { batch in
+            #expect(batch.isEmpty)
+        }
+        #expect(field.isEmpty)
+    }
+
+    @Test func cachedCompletionCountsRealEntriesAndRequiresEveryBotSlot() {
+        let vm = DFSViewModel(sport: "MLB")
+        let tournament = DFSTournament(id: "mlb-test-sg-3", title: "TEX @ SEA", league: "MLB",
+                                       entryCount: 3, lineupSize: 6, salaryCap: 50000, isSingleGame: true)
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        let human = DFSFieldEntry(id: UUID(), name: "Human", playerIDs: ids, isCurrentUser: true, isRealUser: true)
+        let bot = DFSFieldEntry(id: UUID(), name: "Bot", playerIDs: ids, isCurrentUser: false)
+        let empty = DFSFieldEntry(id: UUID(), name: "Empty", playerIDs: [], isCurrentUser: false)
+        #expect(!vm.hasCompleteBotField([human, bot], for: tournament))
+        #expect(!vm.hasCompleteBotField([human, bot, empty], for: tournament))
+        let other = DFSFieldEntry(id: UUID(), name: "Other human", playerIDs: ids, isCurrentUser: false, isRealUser: true)
+        #expect(vm.hasCompleteBotField([human, bot, other], for: tournament))
+    }
+
     @Test func actualGamePricesProduceDiverseTwoThousandEntryField() async throws {
         let players = try pool()
         let gen = DFSBotGenerator(sport: "MLB", activeTournamentID: "mlb-20260909-sg-401816881-2000", poolRevision: 1,
