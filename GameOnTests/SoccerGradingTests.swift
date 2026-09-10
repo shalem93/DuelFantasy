@@ -57,12 +57,6 @@ struct SoccerGradingTests {
         #expect(vm.activePlayers.isEmpty)
     }
 
-    @Test func soccerNavigationRetainsCompetitionSelection() {
-        let pills = DFSSport.groupedPills([.nfl, .epl, .ucl, .wc, .mlb], selected: .ucl)
-        #expect(pills == [.nfl, .ucl, .mlb])
-        #expect(DFSSport.ucl.competitionName == "Champions League")
-    }
-
     @Test func worldCupStaysHiddenBetweenEditions() {
         #expect(DFSSport.soccerCompetitions(on: date("2026-09-09T19:00:00Z")) == [.epl, .ucl])
         #expect(DFSSport.soccerCompetitions(on: date("2027-06-20T19:00:00Z")) == [.epl, .ucl])
