@@ -8,6 +8,17 @@ struct SurvivorLobbyView: View {
     private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            content
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("NFL Survivor")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.loadLobby() }
+        .refreshable { await viewModel.loadLobby() }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(spacing: 16) {
                 rulesCard
@@ -23,11 +34,6 @@ struct SurvivorLobbyView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("NFL Survivor")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.loadLobby() }
-        .refreshable { await viewModel.loadLobby() }
     }
 
     private var rulesCard: some View {
@@ -39,7 +45,7 @@ struct SurvivorLobbyView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                 Spacer()
-                Text("\(SurvivorSeason.year)")
+                Text(String(SurvivorSeason.year))
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -47,7 +53,7 @@ struct SurvivorLobbyView: View {
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
             }
-            Text("Pick one team to win each week. Lose (or forget to pick) and you're out. You can only use each team once all season. Last fan standing takes the pot.")
+            Text("Pick one team to win each week. Lose (or forget to pick) and you're out. You can only use each team once all season. Last fan standing takes the pot. Join until the final Week 1 kickoff. Each pick locks when that team's game starts.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.85))
         }
@@ -120,7 +126,7 @@ struct SurvivorLobbyView: View {
                     .background((elim == nil ? Color.green : Color.red).opacity(0.15))
                     .foregroundStyle(elim == nil ? .green : .red)
                     .clipShape(Capsule())
-            } else if !viewModel.seasonStarted {
+            } else if viewModel.registrationOpen {
                 Text("JOIN")
                     .font(.caption2.weight(.heavy))
                     .padding(.horizontal, 10)
@@ -153,6 +159,34 @@ struct SurvivorPoolView: View {
     private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            content
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("\(fee) RR Survivor")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.loadPool(poolID) }
+        .refreshable { await viewModel.loadPool(poolID) }
+        .alert("Join for \(fee) RR?", isPresented: $showJoinConfirm) {
+            Button("Join", role: .none) {
+                Haptics.light()
+                Task { _ = await viewModel.join(fee: fee) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The \(fee) RR entry fee comes off your RR balance now. Winner takes the whole pot.")
+        }
+        .alert("Survivor", isPresented: Binding(
+            get: { viewModel.error != nil },
+            set: { if !$0 { viewModel.error = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.error = nil }
+        } message: {
+            Text(viewModel.error ?? "")
+        }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(spacing: 16) {
                 headerCard
@@ -178,28 +212,6 @@ struct SurvivorPoolView: View {
                 }
             }
             .padding(16)
-        }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("\(fee) RR Survivor")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.loadPool(poolID) }
-        .refreshable { await viewModel.loadPool(poolID) }
-        .alert("Join for \(fee) RR?", isPresented: $showJoinConfirm) {
-            Button("Join", role: .none) {
-                Haptics.light()
-                Task { _ = await viewModel.join(fee: fee) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The \(fee) RR entry fee comes off your RR balance now. Winner takes the whole pot.")
-        }
-        .alert("Survivor", isPresented: Binding(
-            get: { viewModel.error != nil },
-            set: { if !$0 { viewModel.error = nil } }
-        )) {
-            Button("OK", role: .cancel) { viewModel.error = nil }
-        } message: {
-            Text(viewModel.error ?? "")
         }
     }
 
@@ -302,6 +314,10 @@ struct SurvivorPoolView: View {
                 Text(denial)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if let deadline = viewModel.weekLockDate(1) {
+                Text("Join by \(deadline.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())) — final Week 1 kickoff")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -315,7 +331,7 @@ struct SurvivorPoolView: View {
         let locked = viewModel.isWeekLocked(week)
         let mine = viewModel.myEntry(poolID: poolID)
         let myPick = viewModel.myPick(poolID: poolID, week: week)
-        let used = viewModel.usedTeams(poolID: poolID)
+        let used = viewModel.usedTeams(poolID: poolID, excludingWeek: week)
         let eliminated = mine.flatMap { viewModel.displayedElimination(poolID: poolID, entry: $0) } != nil
 
         VStack(alignment: .leading, spacing: 10) {
@@ -323,13 +339,13 @@ struct SurvivorPoolView: View {
                 infoRow(icon: "lock", text: "Join the pool to make picks")
             } else if eliminated {
                 infoRow(icon: "xmark.circle", text: "You've been eliminated — follow the standings to see who takes the pot")
-            } else if let lockDate = viewModel.weekLockDate(week), !locked {
-                infoRow(icon: "clock",
-                        text: "Picks lock \(lockDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))")
-            } else if locked, let myPick {
+            } else if let myPick, viewModel.isPickLocked(myPick) {
                 infoRow(icon: "checkmark.seal", text: "Locked in: \(myPick.teamName)")
-            } else if locked {
+            } else if locked, !games.isEmpty {
                 infoRow(icon: "exclamationmark.triangle", text: "Week locked — no pick made")
+            } else if let lockDate = viewModel.weekLockDate(week) {
+                infoRow(icon: "clock",
+                        text: "Each game locks at kickoff. Pick by \(lockDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))")
             }
 
             if games.isEmpty {
@@ -344,7 +360,8 @@ struct SurvivorPoolView: View {
 
             ForEach(games) { game in
                 gameRow(game: game, myPick: myPick, used: used,
-                        canPick: mine != nil && !eliminated && !locked)
+                        canPick: !viewModel.isSavingPick && (myPick.map { !viewModel.isPickLocked($0) } ?? true)
+                            && mine != nil && !eliminated && !viewModel.isGameLocked(game))
             }
         }
     }
@@ -399,8 +416,9 @@ struct SurvivorPoolView: View {
         let isPicked = myPick?.teamAbbr == abbr
         let isUsed = used.contains(abbr) && !isPicked
         let won = game.state == "post" && game.winnerAbbr == abbr
+        let available = canPick && viewModel.canPickTeam(poolID: poolID, week: game.week, teamAbbr: abbr)
         return Button {
-            guard canPick, !isUsed else { return }
+            guard available, !isUsed else { return }
             Haptics.light()
             Task { await viewModel.makePick(poolID: poolID, week: game.week, teamAbbr: abbr, teamName: name) }
         } label: {
@@ -411,6 +429,11 @@ struct SurvivorPoolView: View {
                     if isPicked {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.caption)
+                    }
+                    if viewModel.isGameLocked(game), !isPicked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
                     }
                     if won {
                         Image(systemName: "crown.fill")
@@ -429,7 +452,7 @@ struct SurvivorPoolView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .disabled(!canPick || isUsed)
+        .disabled(!available || isUsed)
     }
 
     // MARK: Standings
@@ -494,9 +517,12 @@ struct SurvivorPoolView: View {
     @ViewBuilder
     private func pickChip(row: SurvivorStanding, week: Int, isMe: Bool) -> some View {
         let pick = viewModel.pick(poolID: poolID, userID: row.entry.userID, week: week)
-        let locked = viewModel.isWeekLocked(week)
-        // Everyone's current-week pick stays hidden until kickoff — only
-        // you can see your own.
+        let pickedGame = pick.flatMap { chosen in
+            viewModel.gamesByWeek[week]?.first { $0.involves(chosen.teamAbbr) }
+        }
+        let locked = pickedGame.map { viewModel.isGameLocked($0) } ?? false
+        // Other entrants' choices stay hidden until THEIR selected game starts.
+        // Missing schedule data cannot establish that a pick may be revealed.
         let hidden = !locked && !isMe
         let (text, color): (String, Color) = {
             guard let pick else {

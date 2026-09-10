@@ -25,25 +25,62 @@ final class SurvivorViewModel {
     var hasLoadedLobby = false
     var isLoading = false
     var isJoining = false
+    var isSavingPick = false
     var error: String?
 
     private let provider = NFLSurvivorScheduleProvider()
+    private let now: () -> Date
+
+    init(now: @escaping () -> Date = { Date() }) {
+        self.now = now
+    }
 
     // MARK: - Derived
 
     var seasonStarted: Bool {
-        guard let lock = weekLockDate(1) else { return false }
-        return Date() >= lock
+        gamesByWeek[1]?.contains(where: isGameLocked) ?? false
     }
 
-    /// All picks lock at the week's first kickoff (Thursday night).
+    /// Entry stays open while Week 1 has a game that can still be picked.
+    /// Missing schedule data never opens registration or triggers refunds.
+    var registrationOpen: Bool {
+        gamesByWeek[1]?.contains { !isGameLocked($0) } ?? false
+    }
+
+    var registrationClosed: Bool {
+        guard let games = gamesByWeek[1], !games.isEmpty else { return false }
+        return games.allSatisfy(isGameLocked)
+    }
+
+    /// Last opportunity to make a pick; individual games lock earlier.
     func weekLockDate(_ week: Int) -> Date? {
-        gamesByWeek[week]?.map(\.date).min()
+        gamesByWeek[week]?.map(\.date).max()
+    }
+
+    func isGameLocked(_ game: SurvivorGame) -> Bool {
+        game.state != "pre" || now() >= game.date
     }
 
     func isWeekLocked(_ week: Int) -> Bool {
-        guard let lock = weekLockDate(week) else { return false }
-        return Date() >= lock
+        guard let games = gamesByWeek[week], !games.isEmpty else { return true }
+        return games.allSatisfy(isGameLocked)
+    }
+
+    func isPickLocked(_ pick: SurvivorPickRecord) -> Bool {
+        guard let game = gamesByWeek[pick.week]?.first(where: { $0.involves(pick.teamAbbr) }) else { return true }
+        return isGameLocked(game)
+    }
+
+    func canPickTeam(poolID: String, week: Int, teamAbbr: String) -> Bool {
+        guard week == currentWeek, let mine = myEntry(poolID: poolID), mine.status == "alive",
+              displayedElimination(poolID: poolID, entry: mine) == nil,
+              let game = gamesByWeek[week]?.first(where: { $0.involves(teamAbbr) }),
+              !isGameLocked(game),
+              !usedTeams(poolID: poolID, excludingWeek: week).contains(teamAbbr) else { return false }
+        // Once the selected team's game starts, that week's choice is final,
+        // even while other games remain available to users without a pick.
+        if let existing = myPick(poolID: poolID, week: week), isPickLocked(existing) { return false }
+        return true
     }
 
     func isWeekComplete(_ week: Int) -> Bool {
@@ -65,18 +102,19 @@ final class SurvivorViewModel {
         return pick(poolID: poolID, userID: uid, week: week)
     }
 
-    /// Teams this user has burned in locked weeks (current-week picks
-    /// stay switchable until the week's first kickoff).
-    func usedTeams(poolID: String) -> Set<String> {
+    /// A switch releases the current week's unstarted team, but never a team
+    /// selected in another week. The selected game's lock is checked separately.
+    func usedTeams(poolID: String, excludingWeek week: Int? = nil) -> Set<String> {
         guard let uid = userID else { return [] }
-        let picks = (picksByPool[poolID] ?? []).filter { $0.userID == uid }
-        return Set(picks.filter { isWeekLocked($0.week) }.map(\.teamAbbr))
+        let picks = (picksByPool[poolID] ?? []).filter { $0.userID == uid && $0.week != week }
+        return Set(picks.map(\.teamAbbr))
     }
 
     func joinDenialReason(fee: Int) -> String? {
         let poolID = SurvivorSeason.poolID(fee: fee)
         if myEntry(poolID: poolID) != nil { return nil }   // joined = no denial, just no re-join
-        if seasonStarted { return "Entries closed — the season has started" }
+        if registrationClosed { return "Entries closed — the final Week 1 game has started" }
+        if !registrationOpen { return "Loading the Week 1 schedule…" }
         let balance = UserDefaults.standard.integer(forKey: "rr_score")
         if balance < fee { return "Not enough RR (balance: \(balance))" }
         return nil
@@ -170,7 +208,8 @@ final class SurvivorViewModel {
         if entriesByPool.isEmpty { isLoading = true }
         defer { isLoading = false }
         currentWeek = await provider.fetchCurrentWeek()
-        await ensureGames(forWeek: 1)
+        await ensureGames(forWeek: 1, forceRefresh: currentWeek == 1)
+        if registrationOpen { currentWeek = 1 }
         if currentWeek != 1 { await ensureGames(forWeek: currentWeek) }
         await reloadEntries()
         hasLoadedLobby = true
@@ -187,8 +226,12 @@ final class SurvivorViewModel {
     func loadPool(_ poolID: String) async {
         guard let token = accessToken else { return }
         currentWeek = await provider.fetchCurrentWeek()
-        for week in 1..<max(currentWeek, 1) { await ensureGames(forWeek: week) }
-        await ensureGames(forWeek: currentWeek, forceRefresh: true)
+        await ensureGames(forWeek: 1, forceRefresh: currentWeek == 1)
+        if registrationOpen { currentWeek = 1 }
+        if currentWeek > 1 {
+            for week in 2..<currentWeek { await ensureGames(forWeek: week) }
+            await ensureGames(forWeek: currentWeek, forceRefresh: true)
+        }
         await reloadEntries()
         if let picks = try? await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token) {
             picksByPool[poolID] = picks
@@ -199,10 +242,11 @@ final class SurvivorViewModel {
 
     /// Fetch a week's games, memoized in memory and — once every game is
     /// final — persisted to UserDefaults so past weeks never refetch.
-    private func ensureGames(forWeek week: Int, forceRefresh: Bool = false) async {
-        guard week >= 1, week <= SurvivorSeason.totalWeeks else { return }
+    @discardableResult
+    private func ensureGames(forWeek week: Int, forceRefresh: Bool = false) async -> Bool {
+        guard week >= 1, week <= SurvivorSeason.totalWeeks else { return false }
         if !forceRefresh, let games = gamesByWeek[week], !games.isEmpty {
-            if games.allSatisfy({ $0.state == "post" }) || !isWeekLocked(week) { return }
+            if games.allSatisfy({ $0.state == "post" }) { return true }
         }
         let cacheKey = "survivor_games_\(SurvivorSeason.year)_w\(week)"
         if !forceRefresh, gamesByWeek[week] == nil,
@@ -210,24 +254,35 @@ final class SurvivorViewModel {
            let cached = try? JSONDecoder().decode([SurvivorGame].self, from: data),
            !cached.isEmpty, cached.allSatisfy({ $0.state == "post" }) {
             gamesByWeek[week] = cached
-            return
+            return true
         }
         let fetched = await provider.fetchGames(week: week)
-        guard !fetched.isEmpty else { return }
+        guard !fetched.isEmpty else { return false }
         gamesByWeek[week] = fetched
         if fetched.allSatisfy({ $0.state == "post" }) {
             UserDefaults.standard.set(try? JSONEncoder().encode(fetched), forKey: cacheKey)
         }
+        return true
     }
 
     // MARK: - Actions
 
     func join(fee: Int) async -> Bool {
         let poolID = SurvivorSeason.poolID(fee: fee)
-        guard myEntry(poolID: poolID) == nil, joinDenialReason(fee: fee) == nil,
+        guard !isJoining, myEntry(poolID: poolID) == nil,
               let uid = userID, let token = accessToken else { return false }
         isJoining = true
         defer { isJoining = false }
+        // Recheck after confirmation, in case the final kickoff passed while
+        // the join dialog was open or the schedule changed on another device.
+        guard await ensureGames(forWeek: 1, forceRefresh: true) else {
+            error = "Couldn't refresh the Week 1 schedule. Please try again."
+            return false
+        }
+        if let denial = joinDenialReason(fee: fee) {
+            error = denial
+            return false
+        }
         do {
             let name = profileName.isEmpty ? "Player" : profileName
             try await SupabaseService.shared.insertSurvivorEntry(
@@ -248,9 +303,22 @@ final class SurvivorViewModel {
     }
 
     func makePick(poolID: String, week: Int, teamAbbr: String, teamName: String) async {
-        guard let uid = userID, let token = accessToken else { return }
-        guard !isWeekLocked(week), !usedTeams(poolID: poolID).contains(teamAbbr) else { return }
+        guard !isSavingPick, let uid = userID, let token = accessToken else { return }
+        guard canPickTeam(poolID: poolID, week: week, teamAbbr: teamAbbr) else { return }
+        isSavingPick = true
+        defer { isSavingPick = false }
+        guard await ensureGames(forWeek: week, forceRefresh: true) else {
+            error = "Couldn't refresh this week's games. Please try again."
+            return
+        }
         do {
+            // A pick made on another device may already be locked. Read it
+            // before allowing a switch, then validate again at submission time.
+            picksByPool[poolID] = try await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token)
+            guard canPickTeam(poolID: poolID, week: week, teamAbbr: teamAbbr) else {
+                error = "That pick is no longer available. Games lock at kickoff."
+                return
+            }
             try await SupabaseService.shared.upsertSurvivorPick(
                 poolID: poolID, userID: uid, week: week,
                 teamAbbr: teamAbbr, teamName: teamName, accessToken: token
@@ -303,12 +371,15 @@ final class SurvivorViewModel {
 
     /// Lazy self-payout, mirroring Best Ball: when the pool is decided and
     /// I'm a winner, insert my payout row (idempotent). A single-entrant
-    /// pool refunds the fee once the season locks.
+    /// pool refunds the fee only after Week 1 registration closes.
+    func singleEntryRefundDue(poolID: String) -> Bool {
+        registrationClosed && entriesByPool[poolID]?.count == 1
+    }
+
     private func reconcilePoolLedger(poolID: String) async {
         guard let uid = userID, let token = accessToken, myEntry(poolID: poolID) != nil else { return }
         let fee = SurvivorSeason.fee(fromPoolID: poolID)
-        let entries = entriesByPool[poolID] ?? []
-        if seasonStarted, entries.count == 1 {
+        if singleEntryRefundDue(poolID: poolID) {
             try? await SupabaseService.shared.insertFantasyLedgerRow(
                 userID: uid, refID: poolID, kind: "survivor_payout", rrDelta: fee, accessToken: token
             )
