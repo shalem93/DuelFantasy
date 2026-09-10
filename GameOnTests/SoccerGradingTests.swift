@@ -63,6 +63,33 @@ struct SoccerGradingTests {
         #expect(DFSSport.ucl.competitionName == "Champions League")
     }
 
+    @Test func worldCupStaysHiddenBetweenEditions() {
+        #expect(DFSSport.soccerCompetitions(on: date("2026-09-09T19:00:00Z")) == [.epl, .ucl])
+        #expect(DFSSport.soccerCompetitions(on: date("2027-06-20T19:00:00Z")) == [.epl, .ucl])
+        #expect(DFSSport.soccerCompetitions(on: date("2026-06-20T19:00:00Z")).contains(.wc))
+        #expect(DFSSport.soccerCompetitions(on: date("2030-06-20T19:00:00Z"), hasWorldCupFixtures: true).contains(.wc))
+    }
+
+    @Test func recoveryFindsAllEnteredContestsWhenTomorrowIsSelected() {
+        let vm = DFSViewModel(sport: "UCL")
+        vm.userID = "user"
+        vm.activeTournamentID = "ucl-20260910-2000"
+        vm.slateGames = [tomorrow]
+        func entry(_ id: String, lineup: Int = 1, user: String = "user") -> DFSEntryRecord {
+            DFSEntryRecord(id: "\(id)-\(lineup)", tournamentID: id, userID: user, lineupPlayerIDs: [],
+                           submittedAt: nil, lineupTotalPoints: nil, displayName: nil,
+                           lineupPlayerSalaries: nil, lineupPlayerNames: nil, lineupNumber: lineup)
+        }
+        let reported = ["ucl-20260909-2000", "ucl-20260909-sg-401915423-2000", "ucl-20260909-sg-401915446-2000"]
+        let entries = reported.map { entry($0) } + [
+            entry(reported[1], lineup: 2), entry("ucl-20260910-2000"),
+            entry("epl-20260909-2000"), entry("ucl-20260901-2000"), entry("ucl-20260909-3", user: "someone-else")
+        ]
+        #expect(vm.soccerRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).map(\.tournamentID) == reported)
+        vm.settledTournamentData = try! JSONEncoder().encode(Set([reported[0]]))
+        #expect(vm.soccerRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).count == 2)
+    }
+
     private func scoringProvider(includeStats: Bool = true) throws -> ESPNSoccerDFSLiveScoringProvider {
         // Captured from ESPN on Sep 9, 2026; only scoring fields are retained.
         let url = try #require(Bundle(for: SoccerFixtureProtocol.self).url(forResource: "ucl-liverpool-atletico-final", withExtension: "json"))

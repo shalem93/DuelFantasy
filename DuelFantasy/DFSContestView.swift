@@ -26,6 +26,10 @@ import SwiftUI
             }
         }
 
+        static func soccerCompetitions(on date: Date = Date(), hasWorldCupFixtures: Bool = false) -> [DFSSport] {
+            [.epl, .ucl] + ((hasWorldCupFixtures || DFSSport.wc.isInSeason(on: date)) ? [.wc] : [])
+        }
+
         /// Soccer has one top-level pill; league selection and saved IDs
         /// remain separate so entries and grading keep their competition.
         static func groupedPills(_ sports: [DFSSport], selected: DFSSport) -> [DFSSport] {
@@ -46,7 +50,7 @@ import SwiftUI
         func isInSeason(on date: Date = Date()) -> Bool {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-            let comps = cal.dateComponents([.month, .day], from: date)
+            let comps = cal.dateComponents([.year, .month, .day], from: date)
             let mmdd = (comps.month ?? 1) * 100 + (comps.day ?? 1)
             switch self {
             case .ufc:
@@ -64,7 +68,9 @@ import SwiftUI
             case .cfb:
                 return mmdd >= 820 || mmdd <= 120        // Week 0 → bowl season
             case .wc:
-                return mmdd >= 611 && mmdd <= 719        // World Cup 2026
+                // This is an event, not an annual June/July season. Future
+                // editions appear when the provider actually has fixtures.
+                return comps.year == 2026 && mmdd >= 611 && mmdd <= 719
             case .epl:
                 return mmdd >= 815 || mmdd <= 525
             case .ucl:
@@ -159,6 +165,15 @@ struct DFSContestView: View {
 
     /// View model for the currently selected sport pill.
     private var selectedSportViewModel: DFSViewModel { viewModel(for: selectedSport) }
+
+    private var soccerCompetitions: [DFSSport] {
+        let now = Date()
+        let hasWorldCupFixtures = wcViewModel.slateGames.contains {
+            $0.startTime >= now.addingTimeInterval(-24 * 3600)
+                && $0.startTime <= now.addingTimeInterval(10 * 24 * 3600)
+        }
+        return DFSSport.soccerCompetitions(on: now, hasWorldCupFixtures: hasWorldCupFixtures)
+    }
 
     /// Reveal pills for sports with nothing to play right now (off-season,
     /// no slate today). Off by default to keep the row uncluttered.
@@ -267,7 +282,10 @@ struct DFSContestView: View {
                 if selectedTab == .today {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            let shown = DFSSport.groupedPills(visibleSports, selected: selectedSport)
+                            let shown = DFSSport.groupedPills(
+                                visibleSports.filter { $0 != .wc || soccerCompetitions.contains(.wc) },
+                                selected: selectedSport
+                            )
                             let hiddenCount = DFSSport.groupedPills(DFSSport.allCases, selected: selectedSport).count - shown.count
                             ForEach(shown, id: \.self) { sport in
                                 Button {
@@ -311,7 +329,7 @@ struct DFSContestView: View {
                     if selectedSport.isSoccer {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 16) {
-                                ForEach([DFSSport.epl, .ucl, .wc], id: \.self) { league in
+                                ForEach(soccerCompetitions, id: \.self) { league in
                                     Button {
                                         Haptics.light()
                                         selectedSport = league
@@ -440,6 +458,9 @@ struct DFSContestView: View {
                     }
                 }
             }
+        }
+        .onChange(of: soccerCompetitions, initial: true) { _, choices in
+            if selectedSport == .wc, !choices.contains(.wc) { selectedSport = .ucl }
         }
         .onChange(of: visibleSportsKey, initial: true) { _, key in
             guard !key.isEmpty else { return }
@@ -679,6 +700,9 @@ struct DFSContestView: View {
         // loads the slate itself if the chain never got there.
         .task(id: selectedSport) {
             let vm = selectedSportViewModel
+            // Finished soccer entries need no current salary/slate load. Start
+            // their recovery here instead of waiting behind every other sport.
+            await vm.recoverSoccerContestsIfNeeded()
             // ~2 minutes of coverage. With the 45s fetch timeout and the
             // 60s stuck-load takeover in loadSlate, a wedged first attempt
             // resolves and this picks it back up; loadSlateIfNeeded is a
@@ -2197,9 +2221,18 @@ struct DFSContestView: View {
 
                 // MARK: Available tournaments section
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Available Contests")
-                        .font(.headline)
-                        .padding(.horizontal, 16)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Available Contests")
+                            .font(.headline)
+                        if let league = DFSSport(rawValue: vm.sport), league.isSoccer,
+                           let nextLock = vm.availableTournaments.map({ vm.lockTimeForTournament($0) })
+                            .filter({ $0 != .distantFuture }).min() {
+                            Text("\(league.competitionName) · \(nextLock.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
 
                     // Re-use the lobby but it will only show available (unlocked) tournaments
                     DFSLobbyView(viewModel: vm)

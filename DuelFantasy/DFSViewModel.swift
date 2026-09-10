@@ -3588,6 +3588,64 @@ final class DFSViewModel {
         )
     }
 
+    private var isRecoveringSoccerContests = false
+    private var lastSoccerRecovery = Date.distantPast
+
+    /// Recover recent entered contests independently of the lobby selection.
+    /// After rollover the selected tournament is often tomorrow's unentered
+    /// main slate, so refreshing only `tournament` never reaches today's entries.
+    func recoverSoccerContestsIfNeeded() async {
+        guard isSoccer, let token = accessToken, let userID,
+              !isRecoveringSoccerContests,
+              Date().timeIntervalSince(lastSoccerRecovery) >= 30 else { return }
+        isRecoveringSoccerContests = true
+        lastSoccerRecovery = Date()
+        defer { isRecoveringSoccerContests = false }
+        do {
+            let entries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
+            for entry in soccerRecoveryCandidates(from: entries) {
+                if Task.isCancelled { return }
+                do {
+                    try await recoverSoccerContest(entry)
+                } catch {
+                    print("[DFS-\(sport)] Soccer recovery deferred for \(entry.tournamentID): \(error.localizedDescription)")
+                }
+            }
+        } catch {
+            print("[DFS-\(sport)] Soccer recovery deferred: \(error.localizedDescription)")
+        }
+    }
+
+    /// Recover exactly one entered contest, preserving an existing final result.
+    func recoverSoccerContest(_ entry: DFSEntryRecord) async throws {
+        guard isSoccer, let token = accessToken, let userID,
+              entry.userID == userID, entry.tournamentID.hasPrefix(sport.lowercased() + "-"),
+              !isTournamentFinished(entry.tournamentID) else { return }
+        let id = entry.tournamentID
+        let record = try await SupabaseService.shared.fetchTournament(tournamentID: id, accessToken: token)
+        if record?.isSettled == true {
+            await addServerResultToHistoryIfMissing(tournamentID: id, token: token, userID: userID)
+            return
+        }
+        await settleUnsettledPastTournament(tournamentID: id, userEntry: entry, token: token, userID: userID)
+    }
+
+    /// One representative per recent contest; settlement loads all its lineups.
+    /// Selection and the currently available slate are deliberately irrelevant.
+    func soccerRecoveryCandidates(from entries: [DFSEntryRecord], now: Date = Date()) -> [DFSEntryRecord] {
+        guard isSoccer else { return [] }
+        let today = Self.etCalendar.startOfDay(for: now.addingTimeInterval(-4 * 3600))
+        let yesterday = Self.etCalendar.date(byAdding: .day, value: -1, to: today) ?? today
+        var seen = Set<String>()
+        return entries.filter { entry in
+            guard entry.userID == userID, entry.tournamentID.hasPrefix(sport.lowercased() + "-"),
+                  !isTournamentFinished(entry.tournamentID),
+                  let day = Self.embeddedSlateDay(from: entry.tournamentID),
+                  day >= yesterday, day <= today else { return false }
+            return seen.insert(entry.tournamentID).inserted
+        }
+    }
+
     func refreshLive() async {
         PerfBreadcrumb.set("dfs.refreshLive \(sport)")
         // A late-swap edit sheet is open: this refresh re-parses every box
@@ -3596,6 +3654,7 @@ final class DFSViewModel {
         // it froze the player list hard enough to force-quit. Scores can
         // wait the few minutes until the sheet closes.
         if editingLineupNumber != nil { return }
+        await recoverSoccerContestsIfNeeded()
         // PGA self-heal for orphaned past tournaments runs BEFORE the
         // `guard let tournament` below, because the bug we're fixing is
         // exactly when this VM has no active tournament (mid-week, or
@@ -3775,12 +3834,9 @@ final class DFSViewModel {
         // rebuilding bots with the lobby's new pool. This path needs no DK
         // salaries or currently available slate, only the saved entry + scores.
         if isSoccer, !SoccerContestScope.isLoaded(tournament, in: slateGames) {
-            if let token = accessToken, let userID,
-               let entry = userEntryRecords[tournament.id]?.first,
+            if let entry = userEntryRecords[tournament.id]?.first,
                !isTournamentFinished(tournament.id) {
-                await settleUnsettledPastTournament(
-                    tournamentID: tournament.id, userEntry: entry, token: token, userID: userID
-                )
+                try? await recoverSoccerContest(entry)
             }
             return
         }
@@ -8462,12 +8518,23 @@ final class DFSViewModel {
         }
     }
 
+    /// Build a reviewable soccer result without changing scores, history or
+    /// settlement state. Uses the same calculation as normal recovery.
+    func previewSoccerSettlement(tournamentID: String, entry: DFSEntryRecord) async -> [DFSTournamentResultRecord]? {
+        guard isSoccer, tournamentID.hasPrefix(sport.lowercased() + "-"),
+              entry.tournamentID == tournamentID, entry.userID == userID,
+              let token = accessToken, let userID else { return nil }
+        return await settleUnsettledPastTournament(tournamentID: tournamentID, userEntry: entry,
+                                                  token: token, userID: userID, persistResults: false)
+    }
+
     private func settleUnsettledPastTournament(
         tournamentID: String,
         userEntry: DFSEntryRecord,
         token: String,
         userID: String,
-        forceRegenerateBots: Bool = false
+        forceRegenerateBots: Bool = false,
+        persistResults: Bool = true
     ) async -> [DFSTournamentResultRecord]? {
         PerfBreadcrumb.set("dfs.settlePast \(tournamentID)")
         // Prevent concurrent settlements of the same tournament
@@ -9597,7 +9664,7 @@ final class DFSViewModel {
             && existingHistoryForTournament.count >= allUserEntries.count
 
         let userFieldEntries = field.enumerated().filter { $0.element.isCurrentUser }
-        if !fullyRecorded {
+        if !fullyRecorded && persistResults {
             var totalRRDelta = 0
             var newResults: [DFSResult] = []
             for (offset, userFieldEntry) in userFieldEntries {
@@ -9656,6 +9723,8 @@ final class DFSViewModel {
                 isBot: entry.isBot
             )
         }
+
+        guard persistResults else { return resultRecords }
 
         do {
             // Delete old bad results first

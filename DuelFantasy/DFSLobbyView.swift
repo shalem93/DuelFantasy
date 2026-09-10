@@ -262,6 +262,13 @@ struct DFSLobbyView: View {
         }
     }
 
+    private func startTimeLabel(_ date: Date) -> String {
+        if ["EPL", "UCL", "WC"].contains(viewModel.sport), !Calendar.current.isDateInToday(date) {
+            return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
     private struct ClassicSlateGroup {
         let key: String
         let isMain: Bool
@@ -303,7 +310,7 @@ struct DFSLobbyView: View {
                     // slate — a showdown-only CFB game kicking at noon made a
                     // 3pm-locking Main slate read "Locks 12:00 PM".
                     let subtitle: String? = (group.lock > Date() && group.lock != .distantFuture)
-                        ? "Locks \(group.lock.formatted(date: .omitted, time: .shortened))"
+                        ? "Locks \(startTimeLabel(group.lock))"
                         : nil
                     slateCard(
                         title: "Main Slate",
@@ -320,7 +327,7 @@ struct DFSLobbyView: View {
                         title: label == "Evening" ? "Evening Slate" : "\(label) Slate",
                         subtitle: group.lock == .distantFuture
                             ? "Locks at first game"
-                            : "\(startVerb) \(group.lock.formatted(date: .omitted, time: .shortened))",
+                            : "\(startVerb) \(startTimeLabel(group.lock))",
                         icon: night ? "moon.stars.fill" : (label == "Early Only" ? "sunrise.fill" : "sun.max.fill"),
                         iconColor: night ? .indigo : .orange,
                         tournaments: group.tournaments,
@@ -499,7 +506,7 @@ struct DFSLobbyView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let game = viewModel.slateGames.first(where: { $0.id == gameID }) {
-                    Text(game.startTime.formatted(date: .omitted, time: .shortened))
+                    Text(startTimeLabel(game.startTime))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
