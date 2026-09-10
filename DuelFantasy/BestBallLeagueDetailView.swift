@@ -6,7 +6,8 @@ struct BestBallLeagueDetailView: View {
     @EnvironmentObject private var auth: AuthViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: LeagueTab = .standings
-    @State private var selectedMatchup: BestBallMatchup? = nil
+    @State private var selectedMatchupMemberID: String?
+    @State private var showAllMatchups = false
     @State private var settingsLeague: BestBallLeague? = nil  // non-nil triggers sheet
     @State private var showJoinCodePrompt: Bool = false
     @State private var showRankingsSheet: Bool = false
@@ -103,6 +104,9 @@ struct BestBallLeagueDetailView: View {
                 onDismiss: { settingsLeague = nil }
             )
         }
+        .sheet(isPresented: $showAllMatchups) {
+            BestBallAllMatchupsView(viewModel: viewModel, onSelectMatchup: selectMatchup)
+        }
         .task {
             await viewModel.loadLeagueDetail(leagueID: leagueID)
             // Auto-catch-up on initial load for ANY member opening the
@@ -159,16 +163,15 @@ struct BestBallLeagueDetailView: View {
             .padding(.vertical, 8)
             .onChange(of: selectedTab) { _, newTab in
                 if newTab != .myMatchup {
-                    selectedMatchup = nil
+                    selectedMatchupMemberID = nil
                 }
             }
 
             switch selectedTab {
             case .standings:
-                BestBallStandingsView(viewModel: viewModel, leagueID: leagueID) { matchup in
-                    selectedMatchup = matchup
-                    selectedTab = .myMatchup
-                }
+                BestBallStandingsView(viewModel: viewModel, leagueID: leagueID,
+                                      onSelectMatchup: selectMatchup,
+                                      onShowAllMatchups: { showAllMatchups = true })
             case .myTeam:
                 if let myID = viewModel.myMemberID {
                     BestBallRosterView(viewModel: viewModel, memberID: myID)
@@ -187,8 +190,9 @@ struct BestBallLeagueDetailView: View {
             case .leaders:
                 BestBallLeadersView(viewModel: viewModel, leagueID: leagueID)
             case .myMatchup:
-                if let matchup = selectedMatchup ?? viewModel.myMatchup {
-                    BestBallMatchupView(viewModel: viewModel, initialMatchup: matchup)
+                if let memberID = selectedMatchupMemberID ?? viewModel.myMemberID {
+                    BestBallMatchupView(viewModel: viewModel, memberID: memberID,
+                                        onShowAllMatchups: { showAllMatchups = true })
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "sportscourt")
@@ -197,9 +201,9 @@ struct BestBallLeagueDetailView: View {
                         Text("No matchup found")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        Text("Waiting for scores to compute...")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                        Button("All Matchups") { showAllMatchups = true }
+                            .font(.subheadline.weight(.semibold))
+                            .tint(brandPurple)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, 60)
@@ -220,6 +224,22 @@ struct BestBallLeagueDetailView: View {
     }
 
     // MARK: - Open League Content
+
+    private func selectMatchup(_ matchup: BestBallMatchup) {
+        viewModel.selectedWeek = matchup.week
+        if let league {
+            viewModel.loadMatchupsForWeek(week: matchup.week, league: league)
+        }
+        // My matchup keeps following me even when I am listed second.
+        if let myID = viewModel.myMemberID,
+           matchup.member1ID == myID || matchup.member2ID == myID {
+            selectedMatchupMemberID = myID
+        } else {
+            selectedMatchupMemberID = matchup.member1ID
+        }
+        selectedTab = .myMatchup
+        showAllMatchups = false
+    }
 
     private func openLeagueContent(_ league: BestBallLeague) -> some View {
         ScrollView {

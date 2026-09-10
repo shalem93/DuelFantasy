@@ -1277,14 +1277,14 @@ final class BestBallViewModel {
         return rows.filter { !hiddenIDs.contains($0.id) }
     }
 
-    func loadMatchupsForWeek(week: Int, league: BestBallLeague) {
-        guard week > 0, week <= league.schedule.count else {
-            currentWeekMatchups = []
-            myMatchup = nil
-            return
-        }
+    /// Read a week's pairings without changing the week open behind All Matchups.
+    /// Resolve scores from the latest rows, so open cards update after scoring.
+    func matchupsForWeek(_ week: Int, league: BestBallLeague) -> [BestBallMatchup] {
+        guard !league.isDingersOnly, week > 0,
+              week <= league.totalWeeks, week <= league.schedule.count else { return [] }
 
         let weekPairs = league.schedule[week - 1]  // 0-indexed
+        let scores = weeklyScores.filter { $0.leagueID == league.id && $0.week == week }
         var matchups: [BestBallMatchup] = []
 
         for pair in weekPairs {
@@ -1293,11 +1293,11 @@ final class BestBallViewModel {
             let m2 = pair[1]
 
             // Find scores for this week
-            let m1Score = weeklyScores.first(where: { $0.memberID == m1 && $0.week == week })?.totalPoints ?? 0
-            let m2Score = weeklyScores.first(where: { $0.memberID == m2 && $0.week == week })?.totalPoints ?? 0
+            let m1Score = scores.first(where: { $0.memberID == m1 })?.totalPoints ?? 0
+            let m2Score = scores.first(where: { $0.memberID == m2 })?.totalPoints ?? 0
 
             var winnerID: String?
-            if weeklyScores.contains(where: { $0.week == week }) {
+            if !scores.isEmpty {
                 if m1Score > m2Score {
                     winnerID = m1
                 } else if m2Score > m1Score {
@@ -1314,6 +1314,20 @@ final class BestBallViewModel {
             ))
         }
 
+        return matchups
+    }
+
+    /// Follow one team across weeks; never substitute its previous opponent's
+    /// new matchup or an old week's scores when this team has a bye.
+    func matchupForMember(_ memberID: String, week: Int) -> BestBallMatchup? {
+        guard let league = currentLeague else { return nil }
+        return matchupsForWeek(week, league: league).first {
+            $0.member1ID == memberID || $0.member2ID == memberID
+        }
+    }
+
+    func loadMatchupsForWeek(week: Int, league: BestBallLeague) {
+        let matchups = matchupsForWeek(week, league: league)
         currentWeekMatchups = matchups
 
         // Find my matchup
@@ -1322,6 +1336,19 @@ final class BestBallViewModel {
         } else {
             myMatchup = nil
         }
+    }
+
+    /// Pull the latest saved scores without moving the user's selected week.
+    func refreshMatchupScores(leagueID: String) async throws {
+        guard currentLeague?.id == leagueID, let token = accessToken else { return }
+        let records = try await SupabaseService.shared.fetchWeeklyScores(leagueID: leagueID, accessToken: token)
+        try Task.checkCancellation()
+        guard let league = currentLeague, league.id == leagueID else { return }
+        weeklyScores = trustedForDisplay(records.map { $0.toModel() })
+        standings = BestBallScoringEngine.computeStandings(
+            weeklyScores: weeklyScores, members: currentMembers, scoringMode: league.scoringMode
+        )
+        loadMatchupsForWeek(week: selectedWeek, league: league)
     }
 
     // MARK: - Draft

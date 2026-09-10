@@ -9,6 +9,7 @@ struct BestBallStandingsView: View {
     @Bindable var viewModel: BestBallViewModel
     let leagueID: String
     var onSelectMatchup: ((BestBallMatchup) -> Void)? = nil
+    var onShowAllMatchups: (() -> Void)? = nil
     @EnvironmentObject private var auth: AuthViewModel
 
     private var brandPurple: Color {
@@ -372,8 +373,16 @@ struct BestBallStandingsView: View {
 
     private var matchupsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Week \(viewModel.selectedWeek) Matchups")
-                .font(.headline)
+            HStack {
+                Text("Week \(viewModel.selectedWeek) Matchups")
+                    .font(.headline)
+                Spacer()
+                if let onShowAllMatchups {
+                    Button("All Matchups", action: onShowAllMatchups)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(brandPurple)
+                }
+            }
 
             ForEach(viewModel.currentWeekMatchups) { matchup in
                 Button {

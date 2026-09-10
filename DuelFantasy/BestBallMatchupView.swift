@@ -2,23 +2,64 @@ import SwiftUI
 
 struct BestBallMatchupView: View {
     @Bindable var viewModel: BestBallViewModel
-    let initialMatchup: BestBallMatchup
-    @State private var detailPlayer: BBPlayerRef? = nil
+    let memberID: String
+    let onShowAllMatchups: () -> Void
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    /// The matchup for the currently selected week between the same two members,
-    /// falling back to the initial matchup if not found.
-    private var matchup: BestBallMatchup {
-        viewModel.currentWeekMatchups.first(where: {
-            ($0.member1ID == initialMatchup.member1ID && $0.member2ID == initialMatchup.member2ID) ||
-            ($0.member1ID == initialMatchup.member2ID && $0.member2ID == initialMatchup.member1ID)
-        }) ?? viewModel.currentWeekMatchups.first(where: {
-            $0.member1ID == initialMatchup.member1ID || $0.member2ID == initialMatchup.member1ID ||
-            $0.member1ID == initialMatchup.member2ID || $0.member2ID == initialMatchup.member2ID
-        }) ?? initialMatchup
+    private var weekSelection: Binding<Int> {
+        Binding(get: { viewModel.selectedWeek }, set: { week in
+            viewModel.selectedWeek = week
+            if let league = viewModel.currentLeague {
+                viewModel.loadMatchupsForWeek(week: week, league: league)
+            }
+        })
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    BestBallMatchupWeekPicker(week: weekSelection, totalWeeks: viewModel.currentLeague?.totalWeeks ?? 1)
+                    Spacer(minLength: 0)
+                    Button(action: onShowAllMatchups) {
+                        Text("All Matchups")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background(brandPurple.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("bestBallAllMatchups")
+                }
+                .foregroundStyle(brandPurple)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color(.systemBackground))
+
+                if let matchup = viewModel.matchupForMember(memberID, week: viewModel.selectedWeek) {
+                    BestBallMatchupContent(viewModel: viewModel, matchup: matchup)
+                } else {
+                    ContentUnavailableView("No matchup this week", systemImage: "sportscourt",
+                                           description: Text("Choose another week or open All Matchups to see the league schedule."))
+                }
+            }
+        }
+        .navigationTitle("Week \(viewModel.selectedWeek) Matchup")
+        .navigationBarTitleDisplayMode(.inline)
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+private struct BestBallMatchupContent: View {
+    @Bindable var viewModel: BestBallViewModel
+    let matchup: BestBallMatchup
+    @State private var detailPlayer: BBPlayerRef?
+
+    private var brandPurple: Color {
+        Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
     private var roster1: [BestBallPick] {
@@ -46,76 +87,15 @@ struct BestBallMatchupView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                // Week navigator
-                weekNavigator
-
-                // Score banner at top
-                scoreBanner
-
-                // Week info
-                weekInfoBar
-
-                // Position-by-position comparison
-                positionComparison
-
-                // Bench sections
-                benchComparison
-            }
+        VStack(spacing: 0) {
+            scoreBanner
+            weekInfoBar
+            positionComparison
+            benchComparison
         }
-        .navigationTitle("Week \(viewModel.selectedWeek) Matchup")
-        .navigationBarTitleDisplayMode(.inline)
-        .background(Color(.systemGroupedBackground))
         .sheet(item: $detailPlayer) { ref in
             BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
         }
-    }
-
-    // MARK: - Week Navigator
-
-    private var weekNavigator: some View {
-        let totalWeeks = viewModel.currentLeague?.totalWeeks ?? 1
-
-        return HStack {
-            Button {
-                if viewModel.selectedWeek > 1 {
-                    viewModel.selectedWeek -= 1
-                    if let league = viewModel.currentLeague {
-                        viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
-                    }
-                }
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.headline)
-                    .foregroundStyle(viewModel.selectedWeek > 1 ? brandPurple : .secondary)
-            }
-            .disabled(viewModel.selectedWeek <= 1)
-
-            Spacer()
-
-            Text("Week \(viewModel.selectedWeek)")
-                .font(.headline)
-
-            Spacer()
-
-            Button {
-                if viewModel.selectedWeek < totalWeeks {
-                    viewModel.selectedWeek += 1
-                    if let league = viewModel.currentLeague {
-                        viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
-                    }
-                }
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.headline)
-                    .foregroundStyle(viewModel.selectedWeek < totalWeeks ? brandPurple : .secondary)
-            }
-            .disabled(viewModel.selectedWeek >= totalWeeks)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.white)
     }
 
     // MARK: - Score Banner
