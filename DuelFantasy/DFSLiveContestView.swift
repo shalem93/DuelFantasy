@@ -2088,6 +2088,8 @@ struct DFSGameScoreLine: View {
                 .font(.system(size: fontSize, weight: .medium))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

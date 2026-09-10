@@ -3236,9 +3236,7 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
                     for teamRoster in rosters {
                         let rosterPlayers = teamRoster["roster"] as? [[String: Any]] ?? []
                         for player in rosterPlayers {
-                            let starter = (player["starter"] as? Bool) ?? ((player["starter"] as? Int) == 1)
-                            let batOrder = player["batOrder"] as? Int ?? 0
-                            guard starter, batOrder > 0 else { continue }
+                            guard let batOrder = MLBDFSLineupStatus.battingOrder(player) else { continue }
                             if let athlete = player["athlete"] as? [String: Any],
                                let athleteID = athlete["id"] as? String {
                                 orders[athleteID] = batOrder
@@ -4410,6 +4408,7 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         fantasy = ip * 3.0 + Double(k) * 3.0 + Double(w) * 6.0 - Double(er) * 3.0
 
                         let stats = DFSPlayerLiveStats(
+                            extraStats: MLBDFSLineupStatus.isStarter(athlete) ? ["XI": 1] : nil,
                             name: athleteName,
                             points: intStat("K"), rebounds: intStat("ER"), assists: w,
                             steals: 0, blocks: 0, turnovers: 0,
@@ -4417,7 +4416,8 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             fgm: 0, fga: 0, threePM: 0, threePA: 0, ftm: 0, fta: 0,
                             fantasyPoints: fantasy,
                             gameStatus: gameStatus,
-                            gameFinal: gameFinal
+                            gameFinal: gameFinal,
+                            team: (teamBlock["team"] as? [String: Any])?["abbreviation"] as? String
                         )
                         results.append((playerID, fantasy, stats))
                     } else {
@@ -4455,12 +4455,9 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         // a starting batter from a bench bat, so a min-priced
                         // starter (Colton Cowser, $3,100, 2-for-3 with a homer)
                         // could sit at 0% owned across 2000 bots.
-                        let batOrder = (athlete["batOrder"] as? Int)
-                            ?? (athlete["batOrder"] as? String).flatMap { Int($0) } ?? 0
-                        let isStarter = (athlete["starter"] as? Bool) ?? false
                         var mlbExtras: [String: Int] = [:]
-                        if batOrder > 0 { mlbExtras["BO"] = batOrder }
-                        if isStarter { mlbExtras["XI"] = 1 }
+                        if let batOrder = MLBDFSLineupStatus.battingOrder(athlete) { mlbExtras["BO"] = batOrder }
+                        if MLBDFSLineupStatus.isStarter(athlete) { mlbExtras["XI"] = 1 }
 
                         // Reuse DFSPlayerLiveStats — map MLB stats into available fields
                         let stats = DFSPlayerLiveStats(
@@ -4473,7 +4470,8 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             ftm: rbi, fta: r,
                             fantasyPoints: fantasy,
                             gameStatus: gameStatus,
-                            gameFinal: gameFinal
+                            gameFinal: gameFinal,
+                            team: (teamBlock["team"] as? [String: Any])?["abbreviation"] as? String
                         )
                         results.append((playerID, fantasy, stats))
                     }

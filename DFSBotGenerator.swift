@@ -564,6 +564,9 @@ nonisolated struct DFSBotGenerator: Sendable {
     func generateBotLineup(from sourcePlayers: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, sportOverride: String? = nil, settlementCacheToken: String? = nil) -> [String] {
         // Use sportOverride when provided (e.g., during settlement of a different sport's tournament)
         let effectiveSport = sportOverride ?? sport
+        if effectiveSport == "MLB", isSingleGame {
+            return MLBDFSBotPolicy.generateShowdown(from: sourcePlayers, salaryCap: salaryCap, lineupSize: lineupSize)
+        }
         let enforceNFLDepth = effectiveSport == "NFL"
             && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency

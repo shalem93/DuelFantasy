@@ -3292,6 +3292,11 @@ final class DFSViewModel {
             if teams.isEmpty || !teams.isSubset(of: chartTeams)
                 || pool.filter(NFLDFSBotPolicy.isEligible).count < t.lineupSize { return true }
         }
+        if sport == "MLB", t.isSingleGame {
+            // Keep waiting after lock if either team's announcement is missing.
+            // A partial pool must never become a frozen 2,000-entry field.
+            if !MLBDFSBotPolicy.hasCompleteLineups(computePool(for: t)) { return true }
+        }
         guard Date() < lockTimeForTournament(t) else { return false }
 
         // Never compete with the user building a lineup: generating a
@@ -3323,27 +3328,6 @@ final class DFSViewModel {
             let needed = min(2, goalieTeams.count)
             if starterTeams.count < needed {
                 print("[DFS-NHL] Bot generation deferred for \(t.id): confirmed starting goalies \(starterTeams.sorted())/\(goalieTeams.sorted())")
-                return true
-            }
-            return false
-        }
-
-        // MLB SHOWDOWN: wait for the announced batting order the same way
-        // soccer waits for the XI. Generating before lineups post means the
-        // field is drafted blind and freezes with bench bats in it (a DNP
-        // catcher is a sixth of a 6-slot lineup). MLB posts lineups ~2-3h
-        // out, so this rarely defers for long, and the guard below releases
-        // it at lock regardless so a field always exists.
-        if sport == "MLB", t.isSingleGame {
-            let pool: [DFSPlayer] = {
-                if let gid = t.gameID, let sg = singleGamePlayers[gid], !sg.isEmpty { return sg }
-                if let gid = t.gameID { return players.filter { $0.gameID == gid } }
-                return players
-            }()
-            guard !pool.isEmpty else { return true }   // pool not ready yet
-            let withOrder = pool.filter { $0.battingOrder != nil }.count
-            if withOrder < 8 {
-                print("[DFS-MLB] Bot generation deferred for \(t.id): only \(withOrder) batting orders posted")
                 return true
             }
             return false
@@ -3505,8 +3489,11 @@ final class DFSViewModel {
                     // ±0.3×avg additive let a $4,900 backup QB out-roll a
                     // $9,000 starter often enough to reach 10% ownership.
                     let salaryRatio = Double(p.salary) / Double(salaryCap) * Double(lineupSize)
-                    let baseProj = salaryRatio * avgPoints * Double.random(in: 0.8...1.2)
-                    let noise = Double.random(in: -0.1...0.1) * avgPoints
+                    // MLB showdown must not use even the game's average
+                    // final score as a projection input when rebuilding a field.
+                    let projectionScale = sportOverride == "MLB" ? 8.0 : avgPoints
+                    let baseProj = salaryRatio * projectionScale * Double.random(in: 0.8...1.2)
+                    let noise = Double.random(in: -0.1...0.1) * projectionScale
                     var player = DFSPlayer(
                         id: p.id, name: p.name, team: p.team, position: p.position,
                         salary: p.salary, projectedPoints: max(baseProj + noise, 1.0),
@@ -8890,9 +8877,11 @@ final class DFSViewModel {
         // exact RB/WR/TE typing that box-score stat-shape inference can't
         // provide. Players missing from the snapshot keep their inferred
         // position (QB/DST/SKILL/UTIL).
-        if sportPrefix == "nfl" || sportPrefix == "cfb",
+        if ["nfl", "cfb", "mlb"].contains(sportPrefix),
            let storedPositions = serverTournament?.playerPositions, !storedPositions.isEmpty {
-            let valid: Set<String> = ["QB", "RB", "WR", "TE", "DST"]
+            let valid: Set<String> = sportPrefix == "mlb"
+                ? ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "OF", "DH", "UTIL"]
+                : ["QB", "RB", "WR", "TE", "DST"]
             allPlayers = allPlayers.map { p in
                 guard let sp = storedPositions[p.id], valid.contains(sp) else { return p }
                 return PlayerInfo(id: p.id, name: p.name, points: p.points, position: sp)
@@ -9267,7 +9256,8 @@ final class DFSViewModel {
             let sal = salaryByID[p.id] ?? salaryFloor
             let knownPlayer = knownNFLPlayers[p.id]
             return (id: p.id, name: p.name, salary: sal, actualPoints: p.points, position: p.position,
-                    hasRealSalary: hasReal, nflDepthRank: knownPlayer?.nflDepthRank, team: knownPlayer?.team ?? "")
+                    hasRealSalary: hasReal, nflDepthRank: knownPlayer?.nflDepthRank,
+                    team: knownPlayer?.team ?? snapshot.playerLiveStats[p.id]?.team ?? "")
         }
         // Soccer settlement regen: bots may ONLY roster the announced XI.
         // The reconstructed pool has no team/confirmed-XI flags, so the
@@ -9288,11 +9278,12 @@ final class DFSViewModel {
         // starting bat from a bench bat, and cheap starters landed at 0%.
         if sportPrefix == "mlb" {
             let lineupOnly = baseBotPlayers.filter { p in
-                if p.position.uppercased() == "SP" || p.position.uppercased() == "P" { return true }
                 guard let ex = snapshot.playerLiveStats[p.id]?.extraStats else { return false }
-                return ex["XI"] == 1 || (ex["BO"] ?? 0) > 0
+                // Substitutes inherit a batting-order number; only the
+                // original starter flag is proof of the announced lineup.
+                return p.hasRealSalary && ex["XI"] == 1
             }
-            if lineupOnly.count >= botLineupSize * 2 {
+            if isSingleGame || lineupOnly.count >= botLineupSize * 2 {
                 print("[DFS] MLB settlement bot pool restricted to \(lineupOnly.count)/\(baseBotPlayers.count) announced-lineup players")
                 baseBotPlayers = lineupOnly
             }
@@ -9536,7 +9527,7 @@ final class DFSViewModel {
                     isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
                     avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
                 )
-                guard sportPrefix != "nfl" || (generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+                guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
                     print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
                     return nil
                 }
@@ -9583,7 +9574,7 @@ final class DFSViewModel {
                 isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
                 avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
             )
-            guard sportPrefix != "nfl" || (generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+            guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
                 print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
                 return nil
             }
@@ -9618,6 +9609,11 @@ final class DFSViewModel {
 
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
+        if sportPrefix == "mlb", isSingleGame,
+           !MLBDFSBotPolicy.isDiverseField(botField.map(\.playerIDs), lineupSize: botLineupSize) {
+            print("[DFS] Settlement deferred: incomplete or duplicated MLB showdown field for \(tournamentID)")
+            return nil
+        }
         let emptyBotCount = botField.filter { $0.playerIDs.isEmpty }.count
         let zeroBotCount = botField.filter { $0.totalPoints == 0 && !$0.playerIDs.isEmpty }.count
         if !botField.isEmpty {
