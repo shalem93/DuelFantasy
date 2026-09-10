@@ -6,7 +6,7 @@ import Foundation
 // roster under a $200 budget where each player is priced at his average
 // auction value, then each week the optimal lineup (QB/RB/RB/WR/WR/WR/TE/
 // FLEX) scores automatically and season totals rank the field. One
-// global tournament per season, 2,000 bots, up to 10 entries per user.
+// global tournament per season, 5,000 bots, up to 10 entries per user.
 //
 // Tournament id: "bbt-nfl-<season>". The "bbt-" prefix deliberately
 // avoids every DFS sport prefix so the DFS history sync never mistakes a
@@ -183,18 +183,39 @@ nonisolated enum BBTBotDrafter {
         "FloorFinder", "BoomBust", "ContrarianCal", "StackAttack", "PPRPirate", "TargetHog"
     ]
 
-    /// Deterministic 2,000-bot field. Personality = how hard a bot chases
-    /// price (stars) vs spreads its budget: alpha 1.9 stars-and-scrubs,
-    /// 1.2 balanced, 0.6 value-hunter. Every roster satisfies BBTRosterRules.
+    static let minimumPrice = 2
+    static let fieldVersion = 2
+
+    // Cover QB/TE bye weeks while keeping most roster spots at RB/WR.
+    private static let rosterPlans = [
+        ["QB": 2, "RB": 4, "WR": 7, "TE": 2],
+        ["QB": 2, "RB": 5, "WR": 6, "TE": 2],
+        ["QB": 3, "RB": 4, "WR": 6, "TE": 2],
+        ["QB": 2, "RB": 4, "WR": 6, "TE": 3]
+    ]
+
+    /// Deterministic field using market-priced players only. No fallback to
+    /// $1 depth-chart players, even when the pool cannot support a full field.
     static func generate(pool: [BBTPlayer], count: Int = BBTConfig.botCount, seedSalt: String) -> [BBTEntry] {
-        let byPos = Dictionary(grouping: pool, by: \.position)
+        guard count > 0 else { return [] }
+        let eligible = pool.filter { $0.price >= minimumPrice && BBTConfig.positions.contains($0.position) }
+            .sorted { a, b in a.price == b.price ? a.id < b.id : a.price < b.price }
+        let byPos = Dictionary(grouping: eligible, by: \.position)
         var out: [BBTEntry] = []
         out.reserveCapacity(count)
         let saltHash = seedSalt.utf8.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1)) &* 1099511628211 }
         for i in 0..<count {
             var rng = SeededRNG(seed: saltHash &+ UInt64(i) &* 7919)
             let alpha: Double = [1.9, 1.2, 0.6, 1.5, 0.9][i % 5]
-            guard let picks = build(byPos: byPos, alpha: alpha, rng: &rng) else { continue }
+            var picks: [BBTPlayer]?
+            for attempt in 0..<rosterPlans.count {
+                let plan = rosterPlans[(i + attempt) % rosterPlans.count]
+                if let built = build(byPos: byPos, plan: plan, alpha: alpha, rng: &rng) {
+                    picks = built
+                    break
+                }
+            }
+            guard let picks else { continue }
             let name = "\(names[i % names.count])\(i + 1)"
             out.append(BBTEntry(
                 id: "bot-\(i)", userID: nil, entryName: name, entryNumber: 1,
@@ -205,46 +226,109 @@ nonisolated enum BBTBotDrafter {
         return out
     }
 
-    private static func build(byPos: [String: [BBTPlayer]], alpha: Double, rng: inout SeededRNG) -> [BBTPlayer]? {
-        // Slot plan: mins first, then fill the remaining 8 slots by a
-        // weighted position mix (RB/WR heavy), capped by maxes.
-        var slots: [String] = []
-        for pos in BBTConfig.positions { slots += Array(repeating: pos, count: BBTConfig.minByPosition[pos] ?? 0) }
-        let mix: [(String, Double)] = [("RB", 0.36), ("WR", 0.42), ("QB", 0.11), ("TE", 0.11)]
-        while slots.count < BBTConfig.rosterSize {
-            let r = Double.random(in: 0..<1, using: &rng)
-            var acc = 0.0
-            var chosen = "WR"
-            for (pos, w) in mix { acc += w; if r < acc { chosen = pos; break } }
-            if slots.filter({ $0 == chosen }).count < (BBTConfig.maxByPosition[chosen] ?? 99) { slots.append(chosen) }
-        }
+    private static func build(byPos: [String: [BBTPlayer]], plan: [String: Int], alpha: Double, rng: inout SeededRNG) -> [BBTPlayer]? {
+        var slots = BBTConfig.positions.flatMap { Array(repeating: $0, count: plan[$0] ?? 0) }
         slots.shuffle(using: &rng)
-
+        var needs = plan
         var picks: [BBTPlayer] = []
         var used = Set<String>()
         var remaining = BBTConfig.budget
-        for (idx, pos) in slots.enumerated() {
-            let slotsLeft = slots.count - idx - 1
-            let maxSpend = remaining - slotsLeft   // $1 floor per remaining slot
-            let candidates = (byPos[pos] ?? []).filter { !used.contains($0.id) && $0.price <= maxSpend }
-            guard !candidates.isEmpty else { return nil }
-            // Weight by price^alpha with log-normal-ish noise so identical
-            // personalities still diverge.
-            var weights: [Double] = []
-            weights.reserveCapacity(candidates.count)
-            for c in candidates {
-                let noise = exp(Double.random(in: -0.6...0.6, using: &rng))
-                weights.append(pow(Double(c.price) + 0.5, alpha) * noise)
+        for pos in slots {
+            needs[pos, default: 0] -= 1
+            // Reserve the actual cheapest available players for EVERY future
+            // position. A flat $2 reserve still fails when remaining QBs/TEs
+            // cost more, or the cheapest player was just selected.
+            var reserve = 0
+            var reservedAtPosition: [BBTPlayer] = []
+            for futurePosition in BBTConfig.positions {
+                let needed = needs[futurePosition] ?? 0
+                let cheapest = Array((byPos[futurePosition] ?? []).lazy
+                    .filter { !used.contains($0.id) }.prefix(needed + (futurePosition == pos ? 1 : 0)))
+                guard cheapest.count >= needed else { return nil }
+                reserve += cheapest.prefix(needed).reduce(0) { $0 + $1.price }
+                if futurePosition == pos { reservedAtPosition = cheapest }
             }
-            let total = weights.reduce(0, +)
-            var r = Double.random(in: 0..<total, using: &rng)
+            let neededHere = needs[pos] ?? 0
+            let candidates = (byPos[pos] ?? []).filter { candidate in
+                guard !used.contains(candidate.id) else { return false }
+                var costToFinish = reserve
+                if reservedAtPosition.prefix(neededHere).contains(where: { $0.id == candidate.id }) {
+                    guard reservedAtPosition.count > neededHere else { return false }
+                    costToFinish += reservedAtPosition[neededHere].price - candidate.price
+                }
+                return candidate.price + costToFinish <= remaining
+            }
+            guard !candidates.isEmpty else { return nil }
+            let weights = candidates.map { candidate in
+                pow(Double(candidate.price) + 0.5, alpha) * exp(Double.random(in: -0.6...0.6, using: &rng))
+            }
+            var draw = Double.random(in: 0..<weights.reduce(0, +), using: &rng)
             var chosen = candidates[candidates.count - 1]
-            for (c, w) in zip(candidates, weights) { r -= w; if r <= 0 { chosen = c; break } }
+            for (candidate, weight) in zip(candidates, weights) {
+                draw -= weight
+                if draw <= 0 { chosen = candidate; break }
+            }
             picks.append(chosen)
             used.insert(chosen.id)
             remaining -= chosen.price
         }
+        // Spend usable leftover dollars on stronger market-priced players
+        // without changing the roster's position balance or adding duplicates.
+        while remaining > 0 {
+            var upgrades: [(index: Int, player: BBTPlayer, cost: Int)] = []
+            for (index, pick) in picks.enumerated() {
+                for candidate in byPos[pick.position] ?? [] where !used.contains(candidate.id) {
+                    let cost = candidate.price - pick.price
+                    if cost > 0 && cost <= remaining { upgrades.append((index, candidate, cost)) }
+                }
+            }
+            guard let largest = upgrades.map(\.cost).max() else { break }
+            let best = upgrades.filter { $0.cost == largest }
+            let upgrade = best[Int.random(in: best.indices, using: &rng)]
+            used.remove(picks[upgrade.index].id)
+            picks[upgrade.index] = upgrade.player
+            used.insert(upgrade.player.id)
+            remaining -= upgrade.cost
+        }
         return BBTRosterRules.violation(for: picks) == nil ? picks : nil
+    }
+
+}
+
+// MARK: - Saved Bot Field
+
+nonisolated enum BBTBotField {
+    /// Keep the compact name/IDs shape for older clients. Store the unique
+    /// player snapshots once so price changes or roster removals do not alter
+    /// the field after kickoff.
+    static func encode(_ bots: [BBTEntry]) throws -> [[String: Any]] {
+        guard !bots.isEmpty else { return [] }
+        var field: [[String: Any]] = bots.map { ["n": $0.entryName, "p": $0.picks.map(\.playerID)] }
+        let players = Dictionary(bots.flatMap(\.picks).map { ($0.playerID, $0) }, uniquingKeysWith: { first, _ in first })
+            .values.sorted { $0.playerID < $1.playerID }
+        field[0]["v"] = BBTBotDrafter.fieldVersion
+        field[0]["players"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(players))
+        return field
+    }
+
+    static func restore(_ field: [[String: Any]], pool: [BBTPlayer]) -> [BBTEntry] {
+        let snapshots: [BBTPick]
+        if let saved = field.first?["players"],
+           let data = try? JSONSerialization.data(withJSONObject: saved),
+           let decoded = try? JSONDecoder().decode([BBTPick].self, from: data) {
+            snapshots = decoded
+        } else {
+            snapshots = pool.map { BBTPick(playerID: $0.id, name: $0.name, team: $0.team, position: $0.position, price: $0.price) }
+        }
+        let byID = Dictionary(snapshots.map { ($0.playerID, $0) }, uniquingKeysWith: { first, _ in first })
+        return field.enumerated().compactMap { i, bot in
+            guard let name = bot["n"] as? String, let ids = bot["p"] as? [String],
+                  ids.count == BBTConfig.rosterSize, Set(ids).count == ids.count else { return nil }
+            let picks = ids.compactMap { byID[$0] }
+            guard picks.count == BBTConfig.rosterSize else { return nil }
+            return BBTEntry(id: "bot-\(i)", userID: nil, entryName: name, entryNumber: 1,
+                            picks: picks, isBot: true, isCurrentUser: false)
+        }
     }
 }
 

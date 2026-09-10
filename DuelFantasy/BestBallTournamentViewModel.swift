@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// NFL Best Ball Tournament — season-long salary-cap best ball against a
-/// 2,000-bot field. Client-driven like every other mode: this VM mints the
+/// 5,000-bot field. Client-driven like every other mode: this VM mints the
 /// season's tournament row on first sight, prices the pool, generates and
 /// persists the bot field, scores every week from ESPN box scores (cached
 /// server-side once a week is final), and settles RR through the fantasy
@@ -111,7 +111,7 @@ final class BestBallTournamentViewModel {
 
             // 3. Entries + bots.
             await loadEntries()
-            await loadOrGenerateBots()
+            await loadOrGenerateBots(force: force)
 
             // 4. Scores.
             await refreshScores()
@@ -141,54 +141,61 @@ final class BestBallTournamentViewModel {
 
     private static func botCacheURL() -> URL? {
         guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        return dir.appendingPathComponent("bbt_bots_\(BBTConfig.tournamentID)_v1.json")
+        return dir.appendingPathComponent("bbt_bots_\(BBTConfig.tournamentID)_v\(BBTBotDrafter.fieldVersion).json")
     }
 
-    private func loadOrGenerateBots() async {
-        // Bots exist only from lock: pre-lock the field is the real entries,
-        // rosters stay editable, and the bot field is drafted against the
-        // prices in force at kickoff rather than a stale pre-season pool.
-        guard bots.isEmpty, isLocked, let token = accessToken, !pool.isEmpty else { return }
-        // Server first (shared field), then local cache, then generate.
-        if let field = try? await SupabaseService.shared.fetchBBTBotField(id: BBTConfig.tournamentID, accessToken: token),
-           field.count >= 500 {
-            bots = restoreBots(from: field)
-            try? JSONSerialization.data(withJSONObject: field).write(to: Self.botCacheURL() ?? URL(fileURLWithPath: "/dev/null"))
+    private func loadOrGenerateBots(force: Bool = false) async {
+        guard (bots.isEmpty || force), isLocked, let token = accessToken, !pool.isEmpty else { return }
+        let serverField: [[String: Any]]
+        do {
+            serverField = try await SupabaseService.shared.fetchBBTBotField(id: BBTConfig.tournamentID, accessToken: token)
+        } catch {
+            // A failed read is not an empty field. Keep the shared snapshot
+            // from disk rather than generate a different field while offline.
+            if bots.isEmpty, let url = Self.botCacheURL(), let data = try? Data(contentsOf: url),
+               let cached = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                _ = applySavedBotField(cached)
+            }
+            self.error = "Couldn't refresh the bot field. Try again."
             return
         }
-        if let url = Self.botCacheURL(), let data = try? Data(contentsOf: url),
-           let field = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], field.count >= 500 {
-            bots = restoreBots(from: field)
+        if !serverField.isEmpty {
+            guard applySavedBotField(serverField) else {
+                error = "Couldn't load the complete bot field. Try refreshing."
+                return
+            }
             return
         }
         let poolSnapshot = pool
         let generated = await Task.detached(priority: .userInitiated) {
             BBTBotDrafter.generate(pool: poolSnapshot, seedSalt: BBTConfig.tournamentID)
         }.value
-        bots = generated
-        // Compact persisted shape: name + player ids (prices resolve from the pool).
-        let field: [[String: Any]] = generated.map { ["n": $0.entryName, "p": $0.picks.map(\.playerID)] }
-        if let data = try? JSONSerialization.data(withJSONObject: field), let url = Self.botCacheURL() {
-            try? data.write(to: url)
+        guard generated.count == BBTConfig.botCount,
+              let field = try? BBTBotField.encode(generated) else {
+            error = "Player prices are incomplete. Refresh to load the bot field."
+            return
         }
-        try? await SupabaseService.shared.saveBBTBotField(id: BBTConfig.tournamentID, botField: field, accessToken: token)
-        print("[BBT] generated + saved \(generated.count) bots")
+        do {
+            // Publish before displaying/caching: all clients play the same
+            // saved field, and failed uploads remain retryable on refresh.
+            try await SupabaseService.shared.saveBBTBotField(id: BBTConfig.tournamentID, botField: field, accessToken: token)
+            _ = applySavedBotField(field)
+            print("[BBT] generated + saved \(generated.count) bots")
+        } catch {
+            self.error = "Couldn't save the bot field. Try refreshing."
+            print("[BBT] bot field save failed: \(error.localizedDescription)")
+        }
     }
 
-    private func restoreBots(from field: [[String: Any]]) -> [BBTEntry] {
-        let byID = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var out: [BBTEntry] = []
-        out.reserveCapacity(field.count)
-        for (i, bot) in field.enumerated() {
-            guard let name = bot["n"] as? String, let ids = bot["p"] as? [String] else { continue }
-            let picks: [BBTPick] = ids.compactMap { id in
-                guard let p = byID[id] else { return nil }
-                return BBTPick(playerID: p.id, name: p.name, team: p.team, position: p.position, price: p.price)
-            }
-            guard picks.count >= 10 else { continue }
-            out.append(BBTEntry(id: "bot-\(i)", userID: nil, entryName: name, entryNumber: 1, picks: picks, isBot: true, isCurrentUser: false))
+    private func applySavedBotField(_ field: [[String: Any]]) -> Bool {
+        guard field.count >= 500 else { return false }
+        let restored = BBTBotField.restore(field, pool: pool)
+        guard restored.count == field.count else { return false }
+        bots = restored
+        if let data = try? JSONSerialization.data(withJSONObject: field), let url = Self.botCacheURL() {
+            try? data.write(to: url, options: .atomic)
         }
-        return out
+        return true
     }
 
     // MARK: - Scoring
