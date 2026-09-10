@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+@testable import DuelFantasy
+
+@Suite(.serialized)
+@MainActor
+struct NFLBotDepthTests {
+    private func chart(_ team: String) throws -> NFLDFSDepthChart {
+        let url = try #require(Bundle(for: NFLDepthFixtureBundle.self).url(forResource: "nfl-depth-\(team)", withExtension: "json"))
+        return try #require(NFLDFSDepthChart.parse(Data(contentsOf: url)))
+    }
+
+    private func player(_ id: String, team: String = "NE", position: String = "QB", salary: Int = 6100, rank: Int? = nil, injury: String? = nil) -> DFSPlayer {
+        var p = DFSPlayer(id: id, name: id, team: team, position: position, salary: salary, projectedPoints: 15,
+                          gameID: "game", injuryStatus: injury)
+        p.nflDepthRank = rank
+        return p
+    }
+
+    @Test func parsesActualPatriotsRolesAndMergesReceiverRows() throws {
+        let ranks = try chart("17").ranks(excludingUnavailable: false)
+        #expect(ranks["nfl-4431452"] == 1) // Maye
+        #expect(ranks["nfl-4240391"] == 2) // DeVito
+        #expect(ranks["nfl-4047646"] == 1) // Brown, WR1 starter
+        #expect(ranks["nfl-4361432"] == 2) // Doubs, WR2 starter
+        #expect(ranks["nfl-4427095"] == 3) // Douglas, WR3 starter
+        #expect(ranks["nfl-2991662"] == 4) // Hollins backs up WR1
+    }
+
+    @Test func pregameAbsencesPromoteRolesButLiveInjuriesDoNotChangeDepthOrder() throws {
+        let ne = try chart("17").ranks(excludingUnavailable: true)
+        #expect(ne["nfl-4432710"] == nil) // Henderson ruled out
+        #expect(ne["nfl-4431431"] == 2)   // Kiner moves to RB2
+        #expect(ne["nfl-4676889"] == nil) // Montgomery on IR
+        let sea = try chart("26")
+        #expect(sea.ranks(excludingUnavailable: false)["nfl-3912547"] == 1) // Darnold
+        #expect(sea.ranks(excludingUnavailable: false)["nfl-3924327"] == 2) // Lock
+        #expect(sea.ranks(excludingUnavailable: true)["nfl-3924327"] == 1)  // if known out BEFORE lock
+    }
+
+    @Test func salaryListingsCannotMakeBackupsOrIRPlayersEligible() {
+        #expect(!NFLDFSBotPolicy.isEligible(player("devito", salary: 12000, rank: 2)))
+        #expect(!NFLDFSBotPolicy.isEligible(player("montgomery", position: "RB", rank: 1, injury: "IR")))
+        #expect(!NFLDFSBotPolicy.isEligible(player("unknown", salary: 12000)))
+        #expect(!NFLDFSBotPolicy.isEligible(player("third-rb", position: "RB", rank: 3)))
+        #expect(NFLDFSBotPolicy.isEligible(player("starter", rank: 1)))
+    }
+
+    private var pool: [DFSPlayer] {
+        ["NE", "SEA"].flatMap { team in
+            [player("\(team)-starter", team: team, salary: 8800, rank: 1),
+             player("\(team)-backup", team: team, salary: 10000, rank: 2),
+             player("\(team)-rb1", team: team, position: "RB", salary: 8200, rank: 1),
+             player("\(team)-rb2", team: team, position: "RB", rank: 2),
+             player("\(team)-rb3", team: team, position: "RB", rank: 3),
+             player("\(team)-ir", team: team, position: "RB", rank: 1, injury: "IR"),
+             player("\(team)-wr1", team: team, position: "WR", salary: 11100, rank: 1),
+             player("\(team)-wr2", team: team, position: "WR", salary: 7600, rank: 2),
+             player("\(team)-wr3", team: team, position: "WR", rank: 3),
+             player("\(team)-wr4", team: team, position: "WR", rank: 4),
+             player("\(team)-te1", team: team, position: "TE", salary: 7100, rank: 1),
+             player("\(team)-te2", team: team, position: "TE", rank: 2),
+             player("\(team)-dst", team: team, position: "DST", rank: 0)]
+        }
+    }
+
+    private func generator() -> DFSBotGenerator {
+        DFSBotGenerator(sport: "NFL", activeTournamentID: "nfl-20260909-sg-game-2000", poolRevision: 1,
+                        slateGames: [DFSSlateGame(id: "game", awayTeam: "NE", homeTeam: "SEA", startTime: ISO8601DateFormatter().date(from: "2026-09-10T00:20:00Z")!)],
+                        startedGameIDs: [], poolsCache: DFSBotGenPoolsCache())
+    }
+
+    @Test func fullShowdownFieldNeverReintroducesBackupsThroughUpgradesOrFallbacks() async {
+        let input = pool
+        let gen = generator()
+        let lineups = await Task.detached {
+            (0..<2000).map { _ in gen.generateBotLineup(from: input, salaryCap: 50000, lineupSize: 6, isSingleGame: true) }
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: input.map { ($0.id, $0) })
+        for ids in lineups {
+            #expect(ids.count == 6 && Set(ids).count == 6)
+            let picks = ids.compactMap { byID[$0] }
+            #expect(picks.allSatisfy(NFLDFSBotPolicy.isEligible))
+            let spent = picks.enumerated().reduce(0) { $0 + Int(Double($1.element.salary) * ($1.offset == 0 ? 1.5 : 1)) }
+            #expect(spent <= 50000)
+        }
+    }
+
+    @Test func missingDepthCannotFallBackToRandomPricedPlayers() {
+        let unknown = pool.map { p in var copy = p; copy.nflDepthRank = nil; return copy }
+        #expect(generator().generateBotLineup(from: unknown, salaryCap: 50000, lineupSize: 6, isSingleGame: true).isEmpty)
+    }
+
+    @Test func showdownSalaryConversionPreservesDepthRoles() throws {
+        let game = DFSSlateGame(id: "game", awayTeam: "NE", homeTeam: "SEA",
+                               startTime: ISO8601DateFormatter().date(from: "2026-09-10T00:20:00Z")!)
+        for singleGameOnly in [false, true] {
+            let slate = buildMultiTournamentSlate(baseID: "nfl-20260909", league: "NFL", mainSalaryCap: 50000,
+                                                  mainLineupSize: 9, mainRosterSlots: nil, isSingleGameSlate: singleGameOnly,
+                                                  includedGames: [game], mainPlayers: pool)
+            let converted = try #require(slate.singleGamePlayers[game.id])
+            #expect(converted.first { $0.id == "NE-backup" }?.nflDepthRank == 2)
+            #expect(converted.first { $0.id == "NE-starter" }?.nflDepthRank == 1)
+        }
+    }
+
+    @Test func preseasonRetainsItsSeparateRotationRules() {
+        let august = ISO8601DateFormatter().date(from: "2026-08-20T23:00:00Z")!
+        #expect(!NFLDFSBotPolicy.isRegularSeason(on: august))
+    }
+}
+
+private final class NFLDepthFixtureBundle: NSObject {}

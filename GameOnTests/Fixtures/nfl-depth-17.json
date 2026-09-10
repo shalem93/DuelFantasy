@@ -1,0 +1,247 @@
+{
+  "season": {
+    "year": 2026,
+    "type": 2,
+    "name": "Regular Season"
+  },
+  "depthchart": [
+    {
+      "name": "3WR 1TE",
+      "positions": {
+        "wr1": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "4047646",
+              "displayName": "A.J. Brown",
+              "injuries": [
+                {
+                  "longComment": "Brown suffered a right ankle injury on the Patriots' opening drive of the second half, and his availability for the rest of the game is now up in the air. In his absence, Romeo Doubs and DeMario Douglas could see an uptick in usage at wide receiver.",
+                  "shortComment": "Brown (ankle) is questionable to return Wednesday against the Seahawks, Mike Garafolo reports.",
+                  "status": "Questionable",
+                  "date": "2026-09-10T02:11Z",
+                  "type": {
+                    "id": "2",
+                    "name": "INJURY_STATUS_QUESTIONABLE",
+                    "description": "questionable",
+                    "abbreviation": "Q"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "2991662",
+              "displayName": "Mack Hollins",
+              "injuries": []
+            },
+            {
+              "id": "4572655",
+              "displayName": "Jeremiah Webb",
+              "injuries": [
+                {
+                  "longComment": "Webb's move to injured reserve comes after the 25-year-old sustained an arm injury during Saturday's practice. He now will be forced to miss the entirety of the upcoming campaign unless he's waived with an injury settlement.",
+                  "shortComment": "The Patriots placed Webb (arm) on injured reserve Sunday, Evan Lazar of the team's official site reports.",
+                  "status": "Injured Reserve",
+                  "date": "2026-07-26T21:31Z",
+                  "type": {
+                    "id": "5",
+                    "name": "INJURY_STATUS_IR",
+                    "description": "Injured Reserve",
+                    "abbreviation": "IR"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "wr2": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "4361432",
+              "displayName": "Romeo Doubs",
+              "injuries": []
+            },
+            {
+              "id": "4613202",
+              "displayName": "Kyle Williams",
+              "injuries": []
+            }
+          ]
+        },
+        "wr3": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "4427095",
+              "displayName": "DeMario Douglas",
+              "injuries": []
+            },
+            {
+              "id": "4695193",
+              "displayName": "Efton Chism III",
+              "injuries": [
+                {
+                  "longComment": "The undrafted wide receiver out of Eastern Washington cracked the Patriots' 53-man roster after training camp for the second year in a row. He'll be a healthy scratch for the regular-season opener, and his next chance to see playing time is Week 2 against the Steelers on Sunday, Sept. 20. The Patriots will have five active wide receivers for Week 1, a group headlined by A.J. Brown, Romeo Doubs and DeMario Douglas.",
+                  "shortComment": "Chism (coach's decision) is inactive for Wednesday's game against the Seahawks.",
+                  "status": "Out",
+                  "date": "2026-09-09T23:02Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "qb": {
+          "position": {
+            "abbreviation": "QB"
+          },
+          "athletes": [
+            {
+              "id": "4431452",
+              "displayName": "Drake Maye",
+              "injuries": []
+            },
+            {
+              "id": "4240391",
+              "displayName": "Tommy DeVito",
+              "injuries": []
+            },
+            {
+              "id": "4431465",
+              "displayName": "Behren Morton",
+              "injuries": [
+                {
+                  "longComment": "As the emergency third quarterback, Morton is prohibited from seeing the field Wednesday unless Drake Maye and Tommy DeVito are both removed from the contest due to injury, illness or ejection. Morton was a seventh-round selection of the Patriots in the 2026 NFL Draft and played in all three preseason games, completing 38 of 58 passes (65.5 percent) for 318 yards, one touchdown and two interceptions while turning four carries into 18 yards.",
+                  "shortComment": "Morton (coach's decision) is inactive but will serve as the Patriots' emergency third quarterback for Wednesday's game against the Seahawks.",
+                  "status": "Out",
+                  "date": "2026-09-09T23:05Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "te": {
+          "position": {
+            "abbreviation": "TE"
+          },
+          "athletes": [
+            {
+              "id": "3046439",
+              "displayName": "Hunter Henry",
+              "injuries": []
+            },
+            {
+              "id": "4831959",
+              "displayName": "Eli Raridon",
+              "injuries": []
+            },
+            {
+              "id": "4683308",
+              "displayName": "Tanner Arkin",
+              "injuries": []
+            },
+            {
+              "id": "4372026",
+              "displayName": "Cameron Latu",
+              "injuries": []
+            },
+            {
+              "id": "4365395",
+              "displayName": "Julian Hill",
+              "injuries": [
+                {
+                  "longComment": "Hill joined the Patriots back in March on a three-year deal, but an unspecified injury now will sideline the tight end for the season. For now, Eli Raridon, CJ Dippre and Tanner Arkin are in the mix behind top TE Hunter Henry, but there's a solid chance the team will bring in added depth at the position in the wake of Hill's injury.",
+                  "shortComment": "The Patriots placed Hill (knee) on IR on Monday, Evan Lazar of the team's official site reports.",
+                  "status": "Injured Reserve",
+                  "date": "2026-06-01T21:13Z",
+                  "type": {
+                    "id": "5",
+                    "name": "INJURY_STATUS_IR",
+                    "description": "Injured Reserve",
+                    "abbreviation": "IR"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "rb": {
+          "position": {
+            "abbreviation": "RB"
+          },
+          "athletes": [
+            {
+              "id": "4569173",
+              "displayName": "Rhamondre Stevenson",
+              "injuries": []
+            },
+            {
+              "id": "4432710",
+              "displayName": "TreVeyon Henderson",
+              "injuries": [
+                {
+                  "longComment": "inactive",
+                  "shortComment": "inactive",
+                  "status": "Out",
+                  "date": "2026-09-09T22:54Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "4431431",
+              "displayName": "Corey Kiner",
+              "injuries": []
+            },
+            {
+              "id": "4698253",
+              "displayName": "Lan Larison",
+              "injuries": []
+            },
+            {
+              "id": "4676889",
+              "displayName": "Myles Montgomery",
+              "injuries": [
+                {
+                  "longComment": "ir",
+                  "shortComment": "ir",
+                  "status": "Injured Reserve",
+                  "date": "2026-08-19T12:07Z",
+                  "type": {
+                    "id": "5",
+                    "name": "INJURY_STATUS_IR",
+                    "description": "Injured Reserve",
+                    "abbreviation": "IR"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

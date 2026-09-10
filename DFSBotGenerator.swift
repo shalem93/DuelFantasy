@@ -225,7 +225,8 @@ nonisolated struct DFSBotGenerator: Sendable {
         rosterSlots effectiveRosterSlots: [String]?, isSingleGame: Bool,
         effectiveSport: String, cacheable: Bool, cacheToken: String? = nil
     ) -> BotGenPools {
-        let cacheKey = "\(cacheToken ?? "live")|\(poolRevision)|\(activeTournamentID ?? "-")|\(players.count)|\(lineupSize)|\(isSingleGame)|\(effectiveSport)|\(effectiveRosterSlots?.joined(separator: ",") ?? "-")"
+        let nflRoles = effectiveSport == "NFL" ? players.map { "\($0.id):\($0.nflDepthRank ?? -1)" }.joined(separator: ",") : ""
+        let cacheKey = "\(nflRoles)|\(cacheToken ?? "live")|\(poolRevision)|\(activeTournamentID ?? "-")|\(players.count)|\(lineupSize)|\(isSingleGame)|\(effectiveSport)|\(effectiveRosterSlots?.joined(separator: ",") ?? "-")"
         if cacheable, let cached = poolsCache.get(cacheKey) {
             return cached
         }
@@ -560,9 +561,15 @@ nonisolated struct DFSBotGenerator: Sendable {
         return value
     }
 
-    func generateBotLineup(from players: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, sportOverride: String? = nil, settlementCacheToken: String? = nil) -> [String] {
+    func generateBotLineup(from sourcePlayers: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, sportOverride: String? = nil, settlementCacheToken: String? = nil) -> [String] {
         // Use sportOverride when provided (e.g., during settlement of a different sport's tournament)
         let effectiveSport = sportOverride ?? sport
+        let enforceNFLDepth = effectiveSport == "NFL"
+            && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
+        // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
+        // padding, and greedy fallbacks cannot reintroduce excluded backups.
+        let players = enforceNFLDepth ? sourcePlayers.filter(NFLDFSBotPolicy.isEligible) : sourcePlayers
+        guard !enforceNFLDepth || players.count >= lineupSize else { return [] }
         // PGA bots have no position constraints — use salary-weighted random generation
         if effectiveSport == "PGA" {
             return generateGolfBotLineup(from: players, salaryCap: salaryCap, lineupSize: lineupSize)
@@ -1178,6 +1185,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     if isSoccer && !p.playedRecently {
                         w *= 0.08  // Didn't appear in any recent match — likely reserve/unavailable
                     }
+                    if enforceNFLDepth { w *= NFLDFSBotPolicy.weight(p) }
                     // Captain (MVP) diversity for single-game: mild flatten
                     // so the chalk MVP doesn't reach 100%, but sharp bots
                     // still concentrate on the top projection. Was sqrt

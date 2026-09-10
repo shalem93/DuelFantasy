@@ -666,6 +666,7 @@ final class DFSViewModel {
             fixed.playedRecently = p.playedRecently
             fixed.isConfirmedActive = p.isConfirmedActive
             fixed.isStartingGoalie = p.isStartingGoalie
+            fixed.nflDepthRank = p.nflDepthRank
             return fixed
         }
     }
@@ -705,6 +706,7 @@ final class DFSViewModel {
                     sg.playedRecently = p.playedRecently
                     sg.isConfirmedActive = p.isConfirmedActive
                     sg.isStartingGoalie = p.isStartingGoalie
+                    sg.nflDepthRank = p.nflDepthRank
                     return sg
                 }
                 // Cache so subsequent calls don't re-convert
@@ -816,6 +818,7 @@ final class DFSViewModel {
             fixed.playedRecently = p.playedRecently
             fixed.isConfirmedActive = p.isConfirmedActive
             fixed.isStartingGoalie = p.isStartingGoalie
+            fixed.nflDepthRank = p.nflDepthRank
             return fixed
         }
     }
@@ -1419,6 +1422,7 @@ final class DFSViewModel {
                 fixed.playedRecently = p.playedRecently
                 fixed.isConfirmedActive = p.isConfirmedActive
                 fixed.isStartingGoalie = p.isStartingGoalie
+                fixed.nflDepthRank = p.nflDepthRank
                 return fixed
             }
         }
@@ -2763,6 +2767,7 @@ final class DFSViewModel {
                                     gamesPlayed: p.gamesPlayed)
                 floored.playedRecently = p.playedRecently
                 floored.isStartingGoalie = p.isStartingGoalie
+                floored.nflDepthRank = p.nflDepthRank
                 return floored
             }
             // MLB two-way players (Ohtani): normalize the batter half of the
@@ -3280,6 +3285,13 @@ final class DFSViewModel {
     }
 
     func shouldDeferBotGeneration(for t: DFSTournament) -> Bool {
+        if sport == "NFL", NFLDFSBotPolicy.isRegularSeason(on: lockTimeForTournament(t)) {
+            let pool = computePool(for: t)
+            let teams = Set(pool.map(\.team)).subtracting([""])
+            let chartTeams = Set(pool.filter { $0.nflDepthRank != nil }.map(\.team))
+            if teams.isEmpty || !teams.isSubset(of: chartTeams)
+                || pool.filter(NFLDFSBotPolicy.isEligible).count < t.lineupSize { return true }
+        }
         guard Date() < lockTimeForTournament(t) else { return false }
 
         // Never compete with the user building a lineup: generating a
@@ -3464,14 +3476,16 @@ final class DFSViewModel {
     /// map of the pool it drafted from (what the result rows record).
     private func generateSettlementBotsOffMain(
         count: Int,
-        basePlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool)],
+        basePlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)],
         battingOrders: [String: Int],
         salaryCap: Int, lineupSize: Int, rosterSlots: [String]?, isSingleGame: Bool,
         sportOverride: String, avgPoints: Double,
-        seenLineupKeys: Set<String>
+        contestGames: [DFSSlateGame], seenLineupKeys: Set<String>
     ) async -> [(ids: [String], salaries: [String: Int])] {
         guard count > 0 else { return [] }
-        let gen = makeBotGenerator()
+        let gen = DFSBotGenerator(sport: sportOverride, activeTournamentID: nil, poolRevision: poolRevision,
+                                  slateGames: contestGames, startedGameIDs: Set(contestGames.map(\.id)),
+                                  poolsCache: DFSBotGenPoolsCache())
         return await Task.detached(priority: .userInitiated) {
             var seen = seenLineupKeys
             var out: [(ids: [String], salaries: [String: Int])] = []
@@ -3494,11 +3508,12 @@ final class DFSViewModel {
                     let baseProj = salaryRatio * avgPoints * Double.random(in: 0.8...1.2)
                     let noise = Double.random(in: -0.1...0.1) * avgPoints
                     var player = DFSPlayer(
-                        id: p.id, name: p.name, team: "", position: p.position,
+                        id: p.id, name: p.name, team: p.team, position: p.position,
                         salary: p.salary, projectedPoints: max(baseProj + noise, 1.0),
                         battingOrder: battingOrders[p.id]
                     )
                     player.isConfirmedActive = p.hasRealSalary
+                    player.nflDepthRank = p.nflDepthRank
                     return player
                 }
                 var ids = gen.generateBotLineup(from: pool, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settleToken)
@@ -5682,6 +5697,7 @@ final class DFSViewModel {
                             sg.playedRecently = p.playedRecently
                             sg.isConfirmedActive = p.isConfirmedActive
                             sg.isStartingGoalie = p.isStartingGoalie
+                            sg.nflDepthRank = p.nflDepthRank
                             return sg
                         }
                         if !converted.isEmpty {
@@ -5717,6 +5733,7 @@ final class DFSViewModel {
                         fixed.playedRecently = p.playedRecently
                         fixed.isConfirmedActive = p.isConfirmedActive
                         fixed.isStartingGoalie = p.isStartingGoalie
+                        fixed.nflDepthRank = p.nflDepthRank
                         return fixed
                     }
                 }()
@@ -9241,10 +9258,16 @@ final class DFSViewModel {
         if forceRegenerateBots {
             print("[DFS] Force-regenerating bots for \(tournamentID) — ignoring \(serverTournament?.botField?.count ?? 0) saved bots")
         }
-        var baseBotPlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool)] = allPlayers.map { p in
+        let pastGameIDs = Set(pastSlateGames.map(\.id))
+        let knownNFLPlayers = sportPrefix == "nfl"
+            ? Dictionary(players.filter { $0.gameID.map(pastGameIDs.contains) == true }
+                .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        var baseBotPlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)] = allPlayers.map { p in
             let hasReal = (tournamentSalaries[p.id] ?? 0) > 0 || (userStoredSalaries[p.id] ?? 0) > 0
             let sal = salaryByID[p.id] ?? salaryFloor
-            return (id: p.id, name: p.name, salary: sal, actualPoints: p.points, position: p.position, hasRealSalary: hasReal)
+            let knownPlayer = knownNFLPlayers[p.id]
+            return (id: p.id, name: p.name, salary: sal, actualPoints: p.points, position: p.position,
+                    hasRealSalary: hasReal, nflDepthRank: knownPlayer?.nflDepthRank, team: knownPlayer?.team ?? "")
         }
         // Soccer settlement regen: bots may ONLY roster the announced XI.
         // The reconstructed pool has no team/confirmed-XI flags, so the
@@ -9511,8 +9534,12 @@ final class DFSViewModel {
                     count: botsNeeded, basePlayers: baseBotPlayers, battingOrders: battingOrders,
                     salaryCap: salaryCap, lineupSize: botLineupSize, rosterSlots: botRosterSlots,
                     isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
-                    avgPoints: avgPoints, seenLineupKeys: seenLineupKeys
+                    avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
                 )
+                guard sportPrefix != "nfl" || (generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+                    print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
+                    return nil
+                }
                 for (i, made) in generated.enumerated() {
                     let botPlayerIDs = made.ids
                     let botTotal = lineupTotal(botPlayerIDs)
@@ -9554,8 +9581,12 @@ final class DFSViewModel {
                 count: botsToGenerate, basePlayers: baseBotPlayers, battingOrders: battingOrders,
                 salaryCap: salaryCap, lineupSize: botLineupSize, rosterSlots: botRosterSlots,
                 isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
-                avgPoints: avgPoints, seenLineupKeys: seenLineupKeys
+                avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
             )
+            guard sportPrefix != "nfl" || (generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+                print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
+                return nil
+            }
             for (i, made) in generated.enumerated() {
                 let botPlayerIDs = made.ids
                 let botTotal = lineupTotal(botPlayerIDs)

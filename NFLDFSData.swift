@@ -94,6 +94,22 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             ))
         }
 
+        // Depth charts are independent of pricing and production. Fetch once
+        // per team, then attach roles after salary constructors have run.
+        async let depthChartsTask: [String: NFLDFSDepthChart] = withTaskGroup(of: (String, NFLDFSDepthChart?).self) { group in
+            for team in teamRefs {
+                group.addTask {
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/\(team.id)/depthcharts"),
+                          let (data, response) = try? await session.data(from: url),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return (team.abbreviation, nil) }
+                    return (team.abbreviation, NFLDFSDepthChart.parse(data))
+                }
+            }
+            var charts: [String: NFLDFSDepthChart] = [:]
+            for await (team, chart) in group { if let chart { charts[team] = chart } }
+            return charts
+        }
+
         // 3. Fetch team ratings (stats) in parallel for FPPG calculation
         let allRatings: [String: [String: (fppg: Double, gamesPlayed: Int)]] = await withTaskGroup(of: (String, [String: (fppg: Double, gamesPlayed: Int)]).self) { group in
             for team in teamRefs {
@@ -284,6 +300,19 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
                 }
                 return p
             }
+        }
+
+        let depthCharts = await depthChartsTask
+        let gamesByID = Dictionary(includedGames.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        sortedPlayers = sortedPlayers.map { player in
+            var ranked = player
+            guard let chart = depthCharts[player.team] else { return ranked }
+            // Pregame absences promote the next available player. Once a
+            // game starts, a live injury must not redraft the field around
+            // its replacement (e.g. Darnold getting hurt mid-game).
+            let pregame = player.gameID.flatMap { gamesByID[$0] }.map { $0.startTime > Date() && $0.state == "pre" } ?? false
+            ranked.nflDepthRank = chart.ranks(excludingUnavailable: pregame)[player.id] ?? 0
+            return ranked
         }
 
         // 6. Build tournaments using shared builder

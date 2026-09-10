@@ -1,0 +1,242 @@
+{
+  "season": {
+    "year": 2026,
+    "type": 2,
+    "name": "Regular Season"
+  },
+  "depthchart": [
+    {
+      "name": "3WR 1TE",
+      "positions": {
+        "wr1": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "4430878",
+              "displayName": "Jaxon Smith-Njigba",
+              "injuries": []
+            },
+            {
+              "id": "4597703",
+              "displayName": "Tory Horton",
+              "injuries": [
+                {
+                  "longComment": "The 2025 fifth-rounder was not able to recover from his hamstring injury in time for the Seahawks' Week 1 contest. Montorie Foster will take over as the No. 4 wide receiver behind Jaxon Smith-Njigba, Rashid Shaheed and Cooper Kupp for the contest.",
+                  "shortComment": "Horton (hamstring) is inactive for Wednesday night's game against the Patriots.",
+                  "status": "Out",
+                  "date": "2026-09-09T23:04Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "4360405",
+              "displayName": "Jake Bobo",
+              "injuries": [
+                {
+                  "longComment": "Bobo sustained a serious knee injury in Friday's joint practice with the Titans. The wide receiver's placement on injured reserve means he will be unable to participate for the Seahawks in the entirety of the 2026 season. With Bobo out of the picture, Tory Horton (undisclosed), Emmanuel Henderson, Montorie Foster and Cody White will have a close competition for starting roles during the remainder of the preseason. The Seahawks also signed wide receiver Julian Hicks in a corresponding move.",
+                  "shortComment": "The Seahawks placed Bobo (knee) on injured reserve Saturday, John Boyle of the team's official site reports.",
+                  "status": "Injured Reserve",
+                  "date": "2026-08-22T17:45Z",
+                  "type": {
+                    "id": "5",
+                    "name": "INJURY_STATUS_IR",
+                    "description": "Injured Reserve",
+                    "abbreviation": "IR"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "wr2": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "4032473",
+              "displayName": "Rashid Shaheed",
+              "injuries": []
+            },
+            {
+              "id": "4600597",
+              "displayName": "Montorie Foster Jr.",
+              "injuries": []
+            }
+          ]
+        },
+        "wr3": {
+          "position": {
+            "abbreviation": "WR"
+          },
+          "athletes": [
+            {
+              "id": "2977187",
+              "displayName": "Cooper Kupp",
+              "injuries": []
+            },
+            {
+              "id": "3929636",
+              "displayName": "Irv Charles",
+              "injuries": [
+                {
+                  "longComment": "Charles was traded to Seattle in late May, and he suffered an undisclosed injury at some point during the preseason. The wide receiver will now be sidelined for at least four contests to open the regular season, and the earliest he'd be able to return to action is Week 5 against the 49ers on Oct. 11.",
+                  "shortComment": "Charles (undisclosed) was placed on injured reserve by the Seahawks on Sunday with a designation to return, John Boyle of the team's official website reports.",
+                  "status": "Injured Reserve",
+                  "date": "2026-08-31T21:39Z",
+                  "type": {
+                    "id": "5",
+                    "name": "INJURY_STATUS_IR",
+                    "description": "Injured Reserve",
+                    "abbreviation": "IR"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "qb": {
+          "position": {
+            "abbreviation": "QB"
+          },
+          "athletes": [
+            {
+              "id": "3912547",
+              "displayName": "Sam Darnold",
+              "injuries": [
+                {
+                  "longComment": "Darnold will undergo additional imaging on his hip off-site, and the exact diagnosis of his injury will likely be disclosed thereafter. Drew Lock will continue to operate as Seattle's quarterback in Darnold's absence versus the Patriots.",
+                  "shortComment": "Darnold (hip) has been ruled out for the remainder of Wednesday night's game against New England.",
+                  "status": "Out",
+                  "date": "2026-09-10T01:38Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "3924327",
+              "displayName": "Drew Lock",
+              "injuries": []
+            },
+            {
+              "id": "4432734",
+              "displayName": "Jalen Milroe",
+              "injuries": [
+                {
+                  "longComment": "Milroe is the No. 3 quarterback behind Sam Darnold and Drew Lock. The second-year player is already settling into what will likely be his weekly role throughout the 2026 season, set to only check in to the game if both quarterbacks are unable to continue playing.",
+                  "shortComment": "Milroe (coach's decision) will be the emergency third quarterback for the Wednesday night matchup with the Patriots.",
+                  "status": "Out",
+                  "date": "2026-09-09T23:07Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "te": {
+          "position": {
+            "abbreviation": "TE"
+          },
+          "athletes": [
+            {
+              "id": "4576297",
+              "displayName": "AJ Barner",
+              "injuries": []
+            },
+            {
+              "id": "2975863",
+              "displayName": "Eric Saubert",
+              "injuries": []
+            },
+            {
+              "id": "4678006",
+              "displayName": "Elijah Arroyo",
+              "injuries": []
+            },
+            {
+              "id": "4569547",
+              "displayName": "Nick Kallerup",
+              "injuries": [
+                {
+                  "longComment": "inactive",
+                  "shortComment": "inactive",
+                  "status": "Out",
+                  "date": "2026-09-09T22:55Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "rb": {
+          "position": {
+            "abbreviation": "RB"
+          },
+          "athletes": [
+            {
+              "id": "4685512",
+              "displayName": "Jadarian Price",
+              "injuries": []
+            },
+            {
+              "id": "4429835",
+              "displayName": "George Holani",
+              "injuries": []
+            },
+            {
+              "id": "4887558",
+              "displayName": "Emanuel Wilson",
+              "injuries": []
+            },
+            {
+              "id": "4035693",
+              "displayName": "Velus Jones Jr.",
+              "injuries": []
+            },
+            {
+              "id": "4426385",
+              "displayName": "Zach Charbonnet",
+              "injuries": [
+                {
+                  "longComment": "Macdonald added that Charbonnet looks \"dang good.\" The running back is on reserve/PUP to begin the season and will miss at least the first four games, but it sounds like he could return sometime next month. Seattle's backfield picture remains murky with rookie Jadarian Price, George Holani and Emanuel Wilson all options to see snaps. Adding Charbonnet's name to the mix will only muddy the picture. Price looks like the best bet for fantasy production, but the coaching staff has an affinity for Charbonnet, especially near the goal line.",
+                  "shortComment": "Coach Mike Macdonald said Monday that Charbonnet (knee) looks \"awesome\" in his rehab from a torn ACL, Gregg Bell of The Tacoma News Tribune reports.",
+                  "status": "Out",
+                  "date": "2026-09-07T20:53Z",
+                  "type": {
+                    "id": "4",
+                    "name": "INJURY_STATUS_OUT",
+                    "description": "out",
+                    "abbreviation": "O"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

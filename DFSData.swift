@@ -94,6 +94,7 @@ struct DFSPlayer: Identifiable, Hashable {
     var gamesPlayed: Int?       // season games played (NHL: used to filter low-activity players)
     var playedRecently: Bool = true     // NHL: true if player appeared in their team's most recent game(s)
     var isStartingGoalie: Bool = false  // NHL: confirmed starting goalie from ESPN probables
+    var nflDepthRank: Int? = nil // NFL: ordered role within team/position; 0 = absent, nil = unavailable
 }
 
 struct DFSSlate {
@@ -610,6 +611,7 @@ func buildMultiTournamentSlate(
                     gamesPlayed: player.gamesPlayed
                 )
                 sgPlayer.isStartingGoalie = player.isStartingGoalie
+                sgPlayer.nflDepthRank = player.nflDepthRank
                 // CRITICAL: without this, every SG-pool skater defaults to
                 // playedRecently=false, the NHL SG bot gate (confirmed AND
                 // recent) rejects the whole pool, and bot generation falls
@@ -725,6 +727,7 @@ func buildMultiTournamentSlate(
                     gamesPlayed: player.gamesPlayed
                 )
                 sgPlayer.isStartingGoalie = player.isStartingGoalie
+                sgPlayer.nflDepthRank = player.nflDepthRank
                 // CRITICAL: without this, every SG-pool skater defaults to
                 // playedRecently=false, the NHL SG bot gate (confirmed AND
                 // recent) rejects the whole pool, and bot generation falls
