@@ -1935,6 +1935,46 @@ final class DFSViewModel {
         return tournaments.filter { now < lockTimeForTournament($0) && !isTournamentSettledOrSibling($0.id) }
     }
 
+    /// A locked public contest only has Today content for users who entered it.
+    /// Unentered size variants remain unsettled even after the games finish;
+    /// counting those variants kept empty UCL slates in the main sport row.
+    var hasTodayContent: Bool {
+        if availableTournaments.contains(where: { !isTournamentFinished($0.id) }) { return true }
+        let excluded = Self.excludedTournamentIDs
+        if enteredTournamentIDs.contains(where: { tid in
+            guard !isTournamentFinished(tid), !excluded.contains(tid), !isStalePGAEntryEvent(tid) else { return false }
+            // A private contest's parent isn't itself a public entry.
+            return !myPrivateContests.contains { $0.parentTournamentID == tid }
+                || userEntryRecords[tid]?.isEmpty == false
+        }) { return true }
+        return !activePrivateContests.isEmpty
+    }
+
+    /// Preserve this sport's previous visibility during its own fetch, then
+    /// apply its result without waiting for unrelated sports to finish loading.
+    func shouldShowSportPill(wasVisible: Bool) -> Bool {
+        if !hasAttemptedLoad || isLoading { return wasVisible }
+        return hasTodayContent
+    }
+
+    /// Shared by the locked lobby and sport pills, so private-only entries
+    /// stay reachable after their public parent slate locks.
+    var activePrivateContests: [DFSPrivateContest] {
+        let now = Date()
+        return myPrivateContests.filter { contest in
+            let tid = contest.parentTournamentID
+            guard tid.hasPrefix(sport.lowercased() + "-"), !isTournamentFinished(tid) else { return false }
+            if let parent = tournaments.first(where: { $0.id == tid }) {
+                let lock = lockTimeForTournament(parent)
+                return now >= lock && now.timeIntervalSince(lock) <= 6 * 3600
+            }
+            if let day = Self.embeddedSlateDay(from: tid) {
+                return Self.etCalendar.isDate(day, inSameDayAs: now)
+            }
+            return true
+        }
+    }
+
     /// Returns tournaments that are locked (games have started).
     /// Settled past tournaments are excluded — they should not count
     /// toward `isFullyLocked`, otherwise PGA gets stuck showing a

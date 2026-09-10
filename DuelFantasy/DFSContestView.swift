@@ -103,6 +103,13 @@ import SwiftUI
                 .sorted { $0.pillPriority < $1.pillPriority }
             return inSeason + offSeason
         }
+
+        /// Selecting a hidden sport is allowed while expanded. Folding the
+        /// row or finishing its last contest returns to a visible sport.
+        static func pillSelection(_ selected: DFSSport, visible: [DFSSport], expanded: Bool) -> DFSSport {
+            if expanded || visible.contains(selected) { return selected }
+            return visible.first ?? selected
+        }
     }
 
 struct DFSContestView: View {
@@ -167,23 +174,8 @@ struct DFSContestView: View {
     /// no slate today). Off by default to keep the row uncluttered.
     @State private var showAllSports = false
 
-    /// A sport earns a pill when it has something to do: an enterable
-    /// slate, contests in progress, or one of the user's entries. Sports
-    /// whose slate hasn't loaded yet stay visible only if they're in
-    /// season, so the row doesn't flash NBA/NHL in September while their
-    /// loads come back empty. The selected sport is always shown.
-    private func sportHasSomethingToShow(_ sport: DFSSport) -> Bool {
-        let vm = viewModel(for: sport)
-        if !vm.enteredTournamentIDs.isEmpty { return true }
-        if vm.tournament != nil, !vm.availableTournaments.isEmpty || !vm.lockedTournaments.isEmpty { return true }
-        if !vm.hasAttemptedLoad || vm.isLoading { return sport.isInSeason() }
-        return false
-    }
-
-    /// The row the user sees. Starts from the set remembered at the end of
-    /// the last launch (so the tab opens already sorted instead of pills
-    /// dropping out one by one as loads finish), then updates ONCE when
-    /// every sport's slate has been attempted — a single settle, no jitter.
+    /// Restore the previous row on launch. Each sport keeps its place during
+    /// its own fetch and updates once its slate/entries are ready.
     @State private var pillSports: [DFSSport] = DFSContestView.rememberedPillSports()
     @AppStorage("dfsPillSportsRemembered") private var rememberedPillsRaw: String = ""
 
@@ -195,29 +187,16 @@ struct DFSContestView: View {
         return ordered.filter { remembered.contains($0) }
     }
 
-    private var allSlatesAttempted: Bool {
-        DFSSport.allCases.allSatisfy { sport in
-            let vm = viewModel(for: sport)
-            return vm.hasAttemptedLoad && !vm.isLoading
-        }
-    }
-
-    /// Ground truth, recomputed from the view models. Only applied to the
-    /// visible row once every slate has been attempted.
     private var computedVisibleSports: [DFSSport] {
-        DFSSport.orderedForToday().filter { $0 == selectedSport || sportHasSomethingToShow($0) }
-    }
-
-    /// Change key: empty while loads are in flight, so the row holds still.
-    private var visibleSportsKey: String {
-        allSlatesAttempted ? computedVisibleSports.map(\.rawValue).joined(separator: ",") : ""
+        DFSSport.orderedForToday().filter { sport in
+            guard sport != .wc || soccerCompetitions.contains(.wc) else { return false }
+            return viewModel(for: sport).shouldShowSportPill(wasVisible: pillSports.contains(sport))
+        }
     }
 
     private var visibleSports: [DFSSport] {
         if showAllSports { return DFSSport.orderedForToday() }
-        // Always include the selected sport so it can't vanish under the user.
-        return pillSports.contains(selectedSport) ? pillSports
-            : DFSSport.orderedForToday().filter { $0 == selectedSport || pillSports.contains($0) }
+        return pillSports
     }
 
     private func viewModel(for sport: DFSSport) -> DFSViewModel {
@@ -423,13 +402,15 @@ struct DFSContestView: View {
         .onChange(of: soccerCompetitions, initial: true) { _, choices in
             if selectedSport == .wc, !choices.contains(.wc) { selectedSport = .ucl }
         }
-        .onChange(of: visibleSportsKey, initial: true) { _, key in
-            guard !key.isEmpty else { return }
-            let fresh = computedVisibleSports
-            if fresh != pillSports {
-                withAnimation(.easeInOut(duration: 0.2)) { pillSports = fresh }
+        .onChange(of: computedVisibleSports, initial: true) { _, fresh in
+            withAnimation(.easeInOut(duration: 0.2)) {
+                pillSports = fresh
+                selectedSport = DFSSport.pillSelection(selectedSport, visible: fresh, expanded: showAllSports)
             }
-            rememberedPillsRaw = key
+            rememberedPillsRaw = fresh.map(\.rawValue).joined(separator: ",")
+        }
+        .onChange(of: showAllSports) { _, expanded in
+            selectedSport = DFSSport.pillSelection(selectedSport, visible: pillSports, expanded: expanded)
         }
         .task {
             // The VISIBLE sport's slate loads before anything else — the
@@ -1763,7 +1744,6 @@ struct DFSContestView: View {
         // `tournaments` and may not include yesterday's / in-progress SG IDs.
         // If a tournament isn't in the slate anymore, synthesize a stub from
         // the entry's metadata so the card still appears.
-        let settledIDs = vm.settledTournaments
         let tournamentByID = Dictionary(vm.tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Any tournament IDs the user references as the parent of a private
         // contest are NOT public contests they joined — they're slates used
@@ -1883,34 +1863,7 @@ struct DFSContestView: View {
             return EntryItem(id: "\(row.tournament.id)-\(num)", tournament: row.tournament, lineupNumber: num)
         }
 
-        // Private contests for the current sport. Show anything that
-        // hasn't been settled AND isn't more than 6 hours past its parent
-        // slate's lock time. The 6-hour cutoff mirrors the past-section
-        // filter (`allPastPrivateContests`) so a single contest never shows
-        // in both sections. Dropping the strict same-day check unblocks
-        // cases where the slate provider rotated (e.g. UFC card finishes
-        // and the provider returns tomorrow's upcoming card — today's
-        // contest would otherwise vanish from Active Contests).
-        let sportPrefix = vm.sport.lowercased() + "-"
-        let activePrivateContests: [DFSPrivateContest] = vm.myPrivateContests.filter { contest in
-            guard contest.parentTournamentID.hasPrefix(sportPrefix) else { return false }
-            guard !settledIDs.contains(contest.parentTournamentID) else { return false }
-            if let parent = vm.tournaments.first(where: { $0.id == contest.parentTournamentID }) {
-                let lockTime = vm.lockTimeForTournament(parent)
-                // Not active until the parent slate actually locks — until
-                // then it belongs in the Private Contests section of the lobby.
-                if Date() < lockTime { return false }
-                if Date().timeIntervalSince(lockTime) > 6 * 3600 { return false }
-            } else if let slateDate = parsedSlateDate(from: contest.parentTournamentID),
-                      !Calendar.current.isDateInToday(slateDate) {
-                // Parent tournament isn't in today's loaded slate AND its
-                // ID's embedded date isn't today — it's yesterday or older.
-                // Without this fallback, the contest stuck in Active
-                // Contests forever once the slate provider rotated.
-                return false
-            }
-            return true
-        }
+        let activePrivateContests = vm.activePrivateContests
 
         let totalItems = allEntries.count + activePrivateContests.count
         // Per-card readiness: each card flips out of shimmer as soon as its
