@@ -51,6 +51,9 @@ struct DFSLineupBuilderView: View {
             submitFooter
         }
         .onAppear { viewModel.isEditingLineup = true }
+        .task(id: viewModel.averagePointsContextKey) {
+            await viewModel.loadAveragePoints()
+        }
         .onDisappear {
             viewModel.isEditingLineup = false
             viewModel.editingLineupNumber = nil
@@ -215,9 +218,9 @@ struct DFSLineupBuilderView: View {
                             Label("Salary", systemImage: viewModel.sortOrder == .salary ? "checkmark" : "")
                         }
                         Button {
-                            viewModel.sortOrder = .projected
+                            viewModel.sortOrder = .average
                         } label: {
-                            Label("Projected Pts", systemImage: viewModel.sortOrder == .projected ? "checkmark" : "")
+                            Label("Average Pts", systemImage: viewModel.sortOrder == .average ? "checkmark" : "")
                         }
                         Button {
                             viewModel.sortOrder = .name
@@ -634,9 +637,12 @@ struct DFSLineupBuilderView: View {
                         Text("$\(viewModel.formatSalary(player.salary))")
                             .font(.subheadline.weight(.medium).monospacedDigit())
                             .foregroundStyle(.primary)
-                        Text("\(String(format: "%.1f", player.projectedPoints)) FPTS")
+                        Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") AVG")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(brandPurple)
+                            .accessibilityLabel(viewModel.averagePlayerPoints[player.id].map {
+                                String(format: "Average %.1f fantasy points per game", $0)
+                            } ?? "Average fantasy points unavailable")
                     }
 
                     // MVP crown button — tap to set as MVP (single-game only)

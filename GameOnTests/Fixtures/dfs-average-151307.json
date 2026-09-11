@@ -1,0 +1,129 @@
+{
+  "source": "https://api.draftkings.com/draftgroups/v1/draftgroups/151307/draftables",
+  "draftables": [
+    {
+      "playerId": 1214154,
+      "displayName": "Jahmyr Gibbs",
+      "position": "RB",
+      "teamAbbreviation": "DET",
+      "competition": {
+        "startTime": "2026-09-13T17:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 90,
+          "value": "22.3",
+          "sortValue": "22.3"
+        },
+        {
+          "id": -2,
+          "value": "13th",
+          "sortValue": "13",
+          "quality": "Medium"
+        }
+      ]
+    },
+    {
+      "playerId": 1214154,
+      "displayName": "Jahmyr Gibbs",
+      "position": "RB",
+      "teamAbbreviation": "DET",
+      "competition": {
+        "startTime": "2026-09-13T17:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 90,
+          "value": "22.3",
+          "sortValue": "22.3"
+        },
+        {
+          "id": -2,
+          "value": "13th",
+          "sortValue": "13",
+          "quality": "Medium"
+        }
+      ]
+    },
+    {
+      "playerId": 1451501,
+      "displayName": "Jeremiyah Love",
+      "position": "RB",
+      "teamAbbreviation": "ARI",
+      "competition": {
+        "startTime": "2026-09-13T20:25:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": -2,
+          "value": "4th",
+          "sortValue": "4",
+          "quality": "Low"
+        },
+        {
+          "id": 90,
+          "value": "-",
+          "sortValue": ""
+        }
+      ]
+    },
+    {
+      "playerId": 1451501,
+      "displayName": "Jeremiyah Love",
+      "position": "RB",
+      "teamAbbreviation": "ARI",
+      "competition": {
+        "startTime": "2026-09-13T20:25:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": -2,
+          "value": "4th",
+          "sortValue": "4",
+          "quality": "Low"
+        },
+        {
+          "id": 90,
+          "value": "-",
+          "sortValue": ""
+        }
+      ]
+    },
+    {
+      "playerId": 334,
+      "displayName": "Lions",
+      "position": "DST",
+      "teamAbbreviation": "DET",
+      "competition": {
+        "startTime": "2026-09-13T17:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 90,
+          "value": "5.7",
+          "sortValue": "5.7"
+        },
+        {
+          "id": -2,
+          "value": "25th",
+          "sortValue": "25",
+          "quality": "High"
+        }
+      ]
+    }
+  ],
+  "draftStats": [
+    {
+      "id": 90,
+      "abbr": "FPPG",
+      "name": "Fantasy Points Per Game",
+      "order": 11
+    },
+    {
+      "id": -2,
+      "abbr": "OPRK",
+      "name": "Opponent Rank",
+      "order": 20
+    }
+  ]
+}

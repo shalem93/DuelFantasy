@@ -1,0 +1,107 @@
+{
+  "source": "https://api.draftkings.com/draftgroups/v1/draftgroups/153258/draftables",
+  "draftables": [
+    {
+      "playerId": 606930,
+      "displayName": "Nobel Mendy",
+      "position": "D",
+      "teamAbbreviation": "HUL",
+      "competition": {
+        "startTime": "2026-09-12T14:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 745,
+          "value": "9.1",
+          "sortValue": "9.1"
+        },
+        {
+          "id": -2,
+          "value": "8th",
+          "sortValue": "8",
+          "quality": "Medium"
+        }
+      ]
+    },
+    {
+      "playerId": 551210,
+      "displayName": "Jorrel Hato",
+      "position": "D",
+      "teamAbbreviation": "CHE",
+      "competition": {
+        "startTime": "2026-09-12T14:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 745,
+          "value": "6.9",
+          "sortValue": "6.9"
+        },
+        {
+          "id": -2,
+          "value": "11th",
+          "sortValue": "11",
+          "quality": "Medium"
+        }
+      ]
+    },
+    {
+      "playerId": 606930,
+      "displayName": "Nobel Mendy",
+      "position": "D",
+      "teamAbbreviation": "HUL",
+      "competition": {
+        "startTime": "2026-09-12T14:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 745,
+          "value": "9.1",
+          "sortValue": "9.1"
+        },
+        {
+          "id": -2,
+          "value": "8th",
+          "sortValue": "8",
+          "quality": "Medium"
+        }
+      ]
+    },
+    {
+      "playerId": 551210,
+      "displayName": "Jorrel Hato",
+      "position": "D",
+      "teamAbbreviation": "CHE",
+      "competition": {
+        "startTime": "2026-09-12T14:00:00.0000000Z"
+      },
+      "draftStatAttributes": [
+        {
+          "id": 745,
+          "value": "6.9",
+          "sortValue": "6.9"
+        },
+        {
+          "id": -2,
+          "value": "11th",
+          "sortValue": "11",
+          "quality": "Medium"
+        }
+      ]
+    }
+  ],
+  "draftStats": [
+    {
+      "id": 745,
+      "abbr": "FPPG",
+      "name": "Fantasy Points Per Game",
+      "order": 11
+    },
+    {
+      "id": -2,
+      "abbr": "OPRK",
+      "name": "Opponent Rank",
+      "order": 20
+    }
+  ]
+}

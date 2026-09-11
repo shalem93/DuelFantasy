@@ -1,0 +1,367 @@
+{
+  "source": "https://api.draftkings.com/draftgroups/v1/",
+  "draftGroups": [
+    {
+      "draftGroupId": 151307,
+      "gameTypeId": 1,
+      "contestType": {
+        "sport": "NFL"
+      },
+      "games": [
+        {
+          "gameId": 6175928,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6175934,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6175952,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6175964,
+          "startDate": "2026-09-13T20:25:00.0000000Z"
+        },
+        {
+          "gameId": 6175988,
+          "startDate": "2026-09-13T20:25:00.0000000Z"
+        },
+        {
+          "gameId": 6176012,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6176030,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6176048,
+          "startDate": "2026-09-13T20:25:00.0000000Z"
+        },
+        {
+          "gameId": 6176090,
+          "startDate": "2026-09-13T20:25:00.0000000Z"
+        },
+        {
+          "gameId": 6176114,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6176144,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        },
+        {
+          "gameId": 6176168,
+          "startDate": "2026-09-13T17:00:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "NFL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153253,
+      "gameTypeId": 122,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6184465,
+          "startDate": "2026-09-11T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6185972,
+          "startDate": "2026-09-11T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6196715,
+          "startDate": "2026-09-11T19:00:00.0000000Z"
+        },
+        {
+          "gameId": 6198479,
+          "startDate": "2026-09-11T19:00:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "LIGA"
+        },
+        {
+          "leagueAbbreviation": "SER-A"
+        },
+        {
+          "leagueAbbreviation": "LIGUE 1"
+        },
+        {
+          "leagueAbbreviation": "EFL Champ"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153257,
+      "gameTypeId": 122,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6195721,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195722,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195723,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195725,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195727,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153258,
+      "gameTypeId": 123,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6195723,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153259,
+      "gameTypeId": 123,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6195730,
+          "startDate": "2026-09-12T16:30:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153260,
+      "gameTypeId": 123,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6195729,
+          "startDate": "2026-09-12T19:00:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153264,
+      "gameTypeId": 122,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6195724,
+          "startDate": "2026-09-13T13:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195728,
+          "startDate": "2026-09-13T15:30:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        }
+      ]
+    },
+    {
+      "draftGroupId": 153360,
+      "gameTypeId": 365,
+      "contestType": {
+        "sport": "SOC"
+      },
+      "games": [
+        {
+          "gameId": 6152791,
+          "startDate": "2026-09-12T23:30:00.0000000Z"
+        },
+        {
+          "gameId": 6184456,
+          "startDate": "2026-09-12T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6184458,
+          "startDate": "2026-09-12T13:00:00.0000000Z"
+        },
+        {
+          "gameId": 6184460,
+          "startDate": "2026-09-12T16:00:00.0000000Z"
+        },
+        {
+          "gameId": 6185965,
+          "startDate": "2026-09-12T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6185967,
+          "startDate": "2026-09-12T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6185970,
+          "startDate": "2026-09-12T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6185971,
+          "startDate": "2026-09-12T18:45:00.0000000Z"
+        },
+        {
+          "gameId": 6185973,
+          "startDate": "2026-09-12T15:15:00.0000000Z"
+        },
+        {
+          "gameId": 6195721,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195722,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195723,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195725,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195727,
+          "startDate": "2026-09-12T14:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195729,
+          "startDate": "2026-09-12T19:00:00.0000000Z"
+        },
+        {
+          "gameId": 6195730,
+          "startDate": "2026-09-12T16:30:00.0000000Z"
+        },
+        {
+          "gameId": 6198471,
+          "startDate": "2026-09-12T16:30:00.0000000Z"
+        },
+        {
+          "gameId": 6198475,
+          "startDate": "2026-09-12T14:15:00.0000000Z"
+        },
+        {
+          "gameId": 6198476,
+          "startDate": "2026-09-12T12:00:00.0000000Z"
+        },
+        {
+          "gameId": 6198477,
+          "startDate": "2026-09-12T19:00:00.0000000Z"
+        },
+        {
+          "gameId": 6199058,
+          "startDate": "2026-09-12T13:30:00.0000000Z"
+        },
+        {
+          "gameId": 6199060,
+          "startDate": "2026-09-12T13:30:00.0000000Z"
+        },
+        {
+          "gameId": 6199061,
+          "startDate": "2026-09-12T13:30:00.0000000Z"
+        },
+        {
+          "gameId": 6199062,
+          "startDate": "2026-09-12T13:30:00.0000000Z"
+        },
+        {
+          "gameId": 6199063,
+          "startDate": "2026-09-12T13:30:00.0000000Z"
+        },
+        {
+          "gameId": 6199065,
+          "startDate": "2026-09-12T16:30:00.0000000Z"
+        }
+      ],
+      "leagues": [
+        {
+          "leagueAbbreviation": "EPL"
+        },
+        {
+          "leagueAbbreviation": "MLS"
+        },
+        {
+          "leagueAbbreviation": "LIGA"
+        },
+        {
+          "leagueAbbreviation": "SER-A"
+        },
+        {
+          "leagueAbbreviation": "LIGUE 1"
+        },
+        {
+          "leagueAbbreviation": "Bundesliga"
+        }
+      ]
+    }
+  ],
+  "gameTypes": [
+    {
+      "gameTypeId": 1,
+      "name": "Classic"
+    },
+    {
+      "gameTypeId": 365,
+      "name": "SOC Pick6"
+    },
+    {
+      "gameTypeId": 123,
+      "name": "Showdown"
+    },
+    {
+      "gameTypeId": 122,
+      "name": "Classic"
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 enum PlayerSortOrder {
-    case salary, projected, name, position
+    case salary, average, name, position
 }
 
 @MainActor
@@ -287,6 +287,27 @@ final class DFSViewModel {
     var searchText: String = ""
     var sortOrder: PlayerSortOrder = .salary
     var showLineupBuilder: Bool = false
+    var averagePlayerPoints: [String: Double] = [:] {
+        didSet { filteredPlayersCache = nil }
+    }
+
+    /// Include pool membership so switching main/showdown or refreshing a
+    /// slate reloads averages, without restarting on position/search changes.
+    var averagePointsContextKey: String {
+        let games = slateGames.map { "\($0.id):\($0.startTime.timeIntervalSince1970)" }.sorted().joined(separator: ",")
+        return "\(sport)|\(activeTournamentID ?? tournament?.id ?? "")|\(games)|\(activePlayers.map(\.id).sorted().joined(separator: ","))"
+    }
+
+    func loadAveragePoints(provider: DFSAveragePointsProvider = .shared) async {
+        let context = averagePointsContextKey
+        let pool = activePlayers
+        let gameIDs = Set(pool.compactMap(\.gameID))
+        averagePlayerPoints = [:]
+        let values = await provider.averages(sport: sport, players: pool,
+                                             games: slateGames.filter { gameIDs.contains($0.id) })
+        guard !Task.isCancelled, context == averagePointsContextKey else { return }
+        averagePlayerPoints = values
+    }
 
     // MARK: - Tournament Invites
     var pendingInvites: [DFSTournamentInviteRecord] = []
@@ -2347,7 +2368,7 @@ final class DFSViewModel {
         let sortKey: String
         switch sortOrder {
         case .salary: sortKey = "sal"
-        case .projected: sortKey = "proj"
+        case .average: sortKey = "avg"
         case .name: sortKey = "name"
         case .position: sortKey = "pos"
         }
@@ -2424,8 +2445,14 @@ final class DFSViewModel {
         switch sortOrder {
         case .salary:
             result.sort { $0.salary > $1.salary }
-        case .projected:
-            result.sort { $0.projectedPoints > $1.projectedPoints }
+        case .average:
+            result.sort {
+                let a = averagePlayerPoints[$0.id] ?? -.infinity
+                let b = averagePlayerPoints[$1.id] ?? -.infinity
+                if a != b { return a > b }
+                if $0.salary != $1.salary { return $0.salary > $1.salary }
+                return $0.id < $1.id
+            }
         case .name:
             result.sort { $0.name < $1.name }
         case .position:
