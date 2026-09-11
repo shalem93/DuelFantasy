@@ -1026,7 +1026,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             return nil
                         }
 
-                        guard let (data, response) = try? await URLSession.shared.data(from: url),
+                        guard let (data, response) = try? await self.session.data(from: url),
                               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                             print("[NFL-Score] Failed to fetch summary for event \(game.id)")
@@ -1110,29 +1110,14 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             }
         }
 
-        // Format game status
-        let displayClock: String
-        if state == "post" {
-            displayClock = ""
-        } else if period == 2 && clock == "0:00" {
-            displayClock = "Half"
-        } else if period > 0 {
-            if period <= 4 {
-                displayClock = "Q\(period) \(clock)"
-            } else {
-                displayClock = "OT \(clock)"
-            }
-        } else {
-            displayClock = clock
-        }
-
         return DFSGameLiveInfo(
             id: game.id,
             awayTeam: game.awayTeam,
             homeTeam: game.homeTeam,
             awayScore: awayScore,
             homeScore: homeScore,
-            clock: displayClock,
+            // displayStatus adds the quarter/OT label once for every view.
+            clock: clock,
             period: period,
             state: state,
             sportType: "nfl"
@@ -1154,16 +1139,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
         var results: [(String, Double, DFSPlayerLiveStats)] = []
 
-        let gameStatus: String
-        if gameInfo.state == "post" {
-            gameStatus = "Final"
-        } else if gameInfo.clock == "Half" {
-            gameStatus = "Half"
-        } else if gameInfo.period > 0 {
-            gameStatus = gameInfo.clock.isEmpty ? "Q\(gameInfo.period)" : gameInfo.clock
-        } else {
-            gameStatus = "Pre"
-        }
+        let gameStatus = gameInfo.displayStatus
         let gameFinal = gameInfo.state == "post"
 
         // Track team abbreviations for DEF scoring

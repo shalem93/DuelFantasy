@@ -1531,7 +1531,94 @@ func pickemSoccerPropVerdict(summary: [String: Any], athleteID: String, statName
     return totalEntries >= 30 ? .confirmedDNP : .unknown
 }
 
+enum PickemFootballPropVerdict: Equatable {
+    case value(Double)
+    case noParticipationRecorded
+    case unknown
+}
+
+/// Football splits one player's stats across passing/rushing/receiving rows.
+/// A QB with pass attempts but no carries has zero rushing yards, not a DNP.
+/// Wait for a complete final box before inferring zeros or voiding an absent
+/// player; ESPN can publish the final header before all player rows arrive.
+func pickemFootballPropVerdict(summary: [String: Any], athleteID: String, statKey: String) -> PickemFootballPropVerdict {
+    guard let header = summary["header"] as? [String: Any],
+          let competition = (header["competitions"] as? [[String: Any]])?.first,
+          let status = competition["status"] as? [String: Any],
+          let type = status["type"] as? [String: Any], type["state"] as? String == "post",
+          let box = summary["boxscore"] as? [String: Any],
+          let teams = box["players"] as? [[String: Any]], teams.count == 2 else { return .unknown }
+
+    func groups(_ team: [String: Any]) -> [[String: Any]] { team["statistics"] as? [[String: Any]] ?? [] }
+    func name(_ group: [String: Any]) -> String {
+        ((group["type"] as? String) ?? (group["name"] as? String) ?? "").lowercased()
+    }
+    func rows(_ group: [String: Any]) -> [[String: Any]] { group["athletes"] as? [[String: Any]] ?? [] }
+    func matches(_ row: [String: Any]) -> Bool {
+        guard let athlete = row["athlete"] as? [String: Any] else { return false }
+        return (athlete["id"] as? String ?? (athlete["id"] as? Int).map(String.init)) == athleteID
+    }
+    func value(_ values: [String], group: [String: Any], label: String) -> Double? {
+        guard let labels = group["labels"] as? [String],
+              let index = labels.firstIndex(of: label), values.indices.contains(index) else { return nil }
+        // Passing team YDS includes sacks, so check completion/attempt totals
+        // when deciding whether the player list is complete instead.
+        let raw = label == "C/ATT" ? values[index].split(separator: "/").last.map(String.init) : values[index]
+        guard let raw, let number = Double(raw), number.isFinite else { return nil }
+        return number
+    }
+    let countLabels = ["passing": "C/ATT", "rushing": "CAR", "receiving": "REC"]
+    for team in teams {
+        for (groupName, label) in countLabels {
+            guard let group = groups(team).first(where: { name($0) == groupName }),
+                  let totals = group["totals"] as? [String],
+                  let total = value(totals, group: group, label: label) else { return .unknown }
+            var sum = 0.0
+            for row in rows(group) {
+                guard let stats = row["stats"] as? [String],
+                      let count = value(stats, group: group, label: label) else { return .unknown }
+                sum += count
+            }
+            guard sum == total else { return .unknown }
+        }
+    }
+
+    // Presence in ANY populated statistical category establishes participation,
+    // including a QB who left injured before recording his first rush.
+    guard let team = teams.first(where: { team in
+        groups(team).contains { group in
+            rows(group).contains { matches($0) && ($0["didNotPlay"] as? Bool != true)
+                && ($0["stats"] as? [String])?.isEmpty == false }
+        }
+    }) else { return .noParticipationRecorded }
+
+    func stat(_ groupName: String, _ label: String) -> Double? {
+        guard let group = groups(team).first(where: { name($0) == groupName }) else { return nil }
+        guard let row = rows(group).first(where: matches) else { return 0 }
+        guard let stats = row["stats"] as? [String] else { return nil }
+        return value(stats, group: group, label: label)
+    }
+    let result: Double?
+    switch statKey {
+    case "payds": result = stat("passing", "YDS")
+    case "ruyds": result = stat("rushing", "YDS")
+    case "reyds": result = stat("receiving", "YDS")
+    case "rec": result = stat("receiving", "REC")
+    case "anytd":
+        guard let rush = stat("rushing", "TD"), let receiving = stat("receiving", "TD") else { return .unknown }
+        result = rush + receiving
+    default: return .unknown
+    }
+    return result.map(PickemFootballPropVerdict.value) ?? .unknown
+}
+
 func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) -> Double? {
+    if ["payds", "ruyds", "reyds", "rec", "anytd"].contains(statKey) {
+        if case .value(let value) = pickemFootballPropVerdict(summary: summary, athleteID: athleteID, statKey: statKey) {
+            return value
+        }
+        return nil
+    }
     guard let box = summary["boxscore"] as? [String: Any],
           let teams = box["players"] as? [[String: Any]] else { return nil }
 
@@ -1606,20 +1693,6 @@ func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) 
     case "pra":
         guard let line = statLine(groupType: nil, labelsWanted: ["PTS", "REB", "AST"]) else { return nil }
         return (line["PTS"] ?? 0) + (line["REB"] ?? 0) + (line["AST"] ?? 0)
-    case "payds":
-        return statLine(groupType: "passing", labelsWanted: ["YDS"])?["YDS"]
-    case "ruyds":
-        return statLine(groupType: "rushing", labelsWanted: ["YDS"])?["YDS"]
-    case "reyds":
-        return statLine(groupType: "receiving", labelsWanted: ["YDS"])?["YDS"]
-    case "rec":
-        return statLine(groupType: "receiving", labelsWanted: ["REC"])?["REC"]
-    case "anytd":
-        // Rushing + receiving TDs; in either box group counts as playing.
-        let rush = statLine(groupType: "rushing", labelsWanted: ["TD"])?["TD"]
-        let recv = statLine(groupType: "receiving", labelsWanted: ["TD"])?["TD"]
-        guard rush != nil || recv != nil else { return nil }
-        return (rush ?? 0) + (recv ?? 0)
     case "g":
         // Goals — NHL skaters box under "G"; soccer grades from rosters.
         return statLine(groupType: nil, labelsWanted: ["G"])?["G"]
@@ -1912,6 +1985,15 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                                         case .value(let v): grade(v)
                                         case .confirmedDNP: results[mid] = "PUSH"
                                         case .unknown: break   // retry next cycle
+                                        }
+                                        continue
+                                    }
+
+                                    if sport.sportPath == "football" {
+                                        switch pickemFootballPropVerdict(summary: json, athleteID: athleteID, statKey: statKey) {
+                                        case .value(let value): grade(value)
+                                        case .noParticipationRecorded: results[mid] = "PUSH"
+                                        case .unknown: break // retry missing/incomplete summaries
                                         }
                                         continue
                                     }
