@@ -84,7 +84,6 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // Start fetching real DraftKings salaries in parallel with ESPN data
-        async let rgSalaries = RotoGrindersSalaryProvider.shared.fetchSalaries(sport: "nfl", maxClassicSalary: 10000)
         async let dkShowdownSalariesTask = RotoGrindersSalaryProvider.shared.fetchAllShowdownSalaries(sport: "nfl")
 
         // 1. Fetch NFL events (games) across the relevant date window
@@ -128,6 +127,19 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
                 state: state
             ))
         }
+
+        let carryOverIDs: Set<String> = {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "America/New_York")!
+            func slateDay(_ date: Date) -> Date { cal.startOfDay(for: date.addingTimeInterval(-4 * 3600)) }
+            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
+            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
+        }()
+        let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first!.date
+        let classicGames = NFLClassicPricing.mainGames(in: includedGames, excluding: carryOverIDs)
+        async let classicSlateTask = RotoGrindersSalaryProvider.shared.fetchNFLMainClassicSlate(
+            games: classicGames, date: slateDate, session: session
+        )
 
         // Depth charts are independent of pricing and production. Fetch once
         // per team, then attach roles after salary constructors have run.
@@ -218,83 +230,24 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             }
         }
 
-        let carryOverIDs: Set<String> = {
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-            func slateDay(_ d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-4 * 3600)) }
-            guard let latest = events.map({ slateDay($0.date) }).max() else { return [] }
-            return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
-        }()
-
-        // 5. Apply real DraftKings salaries from RotoGrinders where available
-        let fetchedClassic = await rgSalaries
+        // Only the exact classic slate supplies Main prices. Missing players
+        // remain unavailable instead of receiving projection-calibrated prices.
+        let classic = await classicSlateTask
         let dkShowdownSalaries = await dkShowdownSalariesTask
-        // Classic prices only count when they fit TODAY's games (see the
-        // CFB provider): on a Monday/Thursday night DK already lists next
-        // Sunday's classic slate, which prices none of tonight's pool.
-        let dayPool = allPlayers.filter { !carryOverIDs.contains($0.gameID ?? "") }
-        let classicMatches = dayPool.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: fetchedClassic) != nil }.count
-        let classicFits = !fetchedClassic.isEmpty && Double(classicMatches) / Double(max(1, dayPool.count)) > 0.30
-        if !fetchedClassic.isEmpty, !classicFits {
-            print("[NFL-DFS] Classic feed (\(fetchedClassic.count) prices) matches only \(classicMatches)/\(dayPool.count) of today's pool — treating today as showdown-only")
-        }
-        let realSalaries: [String: Int] = classicFits ? fetchedClassic : [:]
         let finalPlayers: [DFSPlayer]
         var showdownOnlyDay = false
-        if !realSalaries.isEmpty {
-            let matchCount = allPlayers.filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }.count
-            let matchRate = Double(matchCount) / Double(max(1, allPlayers.count))
-            let sameSlate = matchRate > 0.30
-
-            if sameSlate {
-                let rgMin = realSalaries.values.min() ?? 3000
-                let rgMax = realSalaries.values.max() ?? 10000
-                let allProjs = allPlayers.map { $0.projectedPoints }
-                let projMin = allProjs.min() ?? 0
-                let projMax = max(projMin + 1, allProjs.max() ?? 30)
-
-                var applied = 0
-                var calibrated = 0
-                finalPlayers = allPlayers.map { player in
-                    // DK names team defenses by nickname ("49ers"); ESPN
-                    // gives the full display name ("San Francisco 49ers"),
-                    // so DSTs need a nickname retry or they all fall into
-                    // the calibrated-estimate branch.
-                    var lookedUp = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: realSalaries)
-                    if lookedUp == nil, player.position == "DST",
-                       let nickname = player.name.split(separator: " ").last {
-                        lookedUp = realSalaries[RotoGrindersSalaryProvider.normalizeName(String(nickname))]
-                    }
-                    if let realSalary = lookedUp {
-                        applied += 1
-                        var matched = DFSPlayer(
-                            id: player.id, name: player.name, team: player.team,
-                            position: player.position, salary: realSalary,
-                            projectedPoints: player.projectedPoints,
-                            gameID: player.gameID, injuryStatus: player.injuryStatus
-                        )
-                        matched.isConfirmedActive = true
-                        return matched
-                    }
-                    // Unmatched player -- calibrate salary to RG range using projection
-                    calibrated += 1
-                    let projFraction = min(1.0, max(0, (player.projectedPoints - projMin) / (projMax - projMin)))
-                    let curved = pow(projFraction, 0.85)
-                    let salary = rgMin + Int(curved * Double(rgMax - rgMin))
-                    let roundedSalary = (salary / 100) * 100
-                    var unmatched = DFSPlayer(
-                        id: player.id, name: player.name, team: player.team,
-                        position: player.position, salary: max(rgMin, roundedSalary),
-                        projectedPoints: player.projectedPoints,
-                        gameID: player.gameID, injuryStatus: player.injuryStatus
-                    )
-                    unmatched.isConfirmedActive = false
-                    return unmatched
-                }
-                print("[NFL-DFS] sameSlate=true (\(matchCount)/\(allPlayers.count)), applied=\(applied), calibrated=\(calibrated), range=$\(rgMin)-$\(rgMax)")
-            } else {
+        let classicGameIDs = Set(classicGames.map(\.id))
+        if let classic {
+            let mainPlayers = allPlayers.filter { classicGameIDs.contains($0.gameID ?? "") }
+            let priced = NFLClassicPricing.pricedPlayers(mainPlayers, salaries: classic.salaries)
+            guard priced.count >= 9,
+                  classicGameIDs.allSatisfy({ id in priced.contains { $0.gameID == id } }) else {
                 throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
             }
+            // Primetime and carry-over games still serve their separate
+            // showdown pools; the explicit Main window excludes them.
+            finalPlayers = priced + allPlayers.filter { !classicGameIDs.contains($0.gameID ?? "") }
+            print("[NFL-DFS] DK classic slate \(classic.id): \(priced.count) exact salaries, \(mainPlayers.count - priced.count) unlisted players excluded")
         } else if !dkShowdownSalaries.isEmpty {
             // Showdown-only day (Monday/Thursday night): DK runs no classic
             // slate, so the classic feed is empty — price the pool from the
@@ -351,7 +304,6 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // 6. Build tournaments using shared builder
-        let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first?.date ?? Date()
         let tournamentID = "nfl-\(dateKey(for: slateDate))"
         let isSingleGame = includedGames.count == 1
 
@@ -372,10 +324,9 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         // window (>= 3pm and < 6:30pm).
         let dayGames = includedGames.filter { kickHourET($0) >= 12.0 && kickHourET($0) < 18.5 }
         let afternoonGames = dayGames.filter { kickHourET($0) >= 15.0 }
-        // Only carve when a real day slate remains and something is
-        // actually being excluded.
-        var mainWindow: [String]? = (dayGames.count >= 2 && dayGames.count < includedGames.count)
-            ? dayGames.map(\.id) : nil
+        // Main keeps the exact games used to select its DraftKings prices,
+        // including when every current game belongs to that same window.
+        var mainWindow: [String]? = classic == nil ? nil : classicGames.map(\.id)
         // A carry-over live game never joins Main (e.g. SNF still on after
         // midnight with MNF loaded): scope Main to the slate's own games.
         if !carryOverIDs.isEmpty, mainWindow == nil {
@@ -397,7 +348,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: showdownOnlyDay ? dkShowdownSalaries : nil,
+            showdownSalaries: dkShowdownSalaries.isEmpty ? nil : dkShowdownSalaries,
             mainWindowGameIDs: mainWindow,
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,

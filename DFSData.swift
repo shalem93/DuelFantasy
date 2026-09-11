@@ -2129,7 +2129,7 @@ actor RotoGrindersSalaryProvider {
 
     /// Fetch the master slate index for a sport on a date. Keys are RG
     /// slate IDs, values describe the slate (name, type, games, path).
-    private func fetchSlateMaster(sport: String, date: Date) async -> [String: RGSlateMasterEntry] {
+    private func fetchSlateMaster(sport: String, date: Date, session: URLSession = .shared) async -> [String: RGSlateMasterEntry] {
         let path = Self.lineupHQSportPath(for: sport)
         let cal = Calendar(identifier: .gregorian)
         let dc = cal.dateComponents(in: TimeZone(identifier: "America/New_York")!, from: date)
@@ -2142,7 +2142,7 @@ actor RotoGrindersSalaryProvider {
         // different prefixes for v1 vs v2; mixing them returns 404.
         let urlStr = "https://s3.amazonaws.com/json.rotogrinders.com/v2.00/\(y)/\(mm)/\(dd)/slates/\(path)-master.json"
         guard let url = URL(string: urlStr) else { return [:] }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        guard let (data, response) = try? await session.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             print("[LineupHQ-Slate] Failed to fetch \(path)-master for \(y)-\(mm)-\(dd)")
             return [:]
@@ -2156,9 +2156,9 @@ actor RotoGrindersSalaryProvider {
 
     /// Pull the per-slate detail JSON by following the `slate_path` from
     /// the master. Returns the decoded records.
-    private func fetchSlateDetail(slatePath: String) async -> [RGSlateDetailRecord] {
+    private func fetchSlateDetail(slatePath: String, session: URLSession = .shared) async -> [RGSlateDetailRecord] {
         guard let url = URL(string: slatePath) else { return [] }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        guard let (data, response) = try? await session.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             print("[LineupHQ-Slate] Failed to fetch slate detail at \(slatePath)")
             return []
@@ -2366,10 +2366,24 @@ actor RotoGrindersSalaryProvider {
         let salaries: [String: Int]
     }
 
+    /// Upcoming Sunday prices may be published in today's master before the
+    /// Sunday master exists. Both attempts require the exact same game set.
+    func fetchNFLMainClassicSlate(games: [DFSSlateGame], date: Date,
+                                  listingDate: Date = RotoGrindersSalaryProvider.slateDayDate(),
+                                  session: URLSession = .shared) async -> DKClassicSlate? {
+        guard games.count >= 2 else { return nil }
+        for sourceDate in [date, listingDate] {
+            let slates = await fetchClassicSlates(sport: "nfl", date: sourceDate, matchingGames: games, session: session)
+            if let slate = slates.first(where: { !$0.salaries.isEmpty }) { return slate }
+            if Self.dateKeyStatic(for: date) == Self.dateKeyStatic(for: listingDate) { break }
+        }
+        return nil
+    }
+
     /// Every DK classic slate for a sport+date, each with its game list and
     /// own salaries. Sorted most-games-first (the primary/Main slate leads).
-    func fetchClassicSlates(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [DKClassicSlate] {
-        let master = await fetchSlateMaster(sport: sport, date: date)
+    func fetchClassicSlates(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate(), matchingGames: [DFSSlateGame]? = nil, session: URLSession = .shared) async -> [DKClassicSlate] {
+        let master = await fetchSlateMaster(sport: sport, date: date, session: session)
         guard !master.isEmpty else { return [] }
 
         let startFmt = DateFormatter()
@@ -2377,14 +2391,30 @@ actor RotoGrindersSalaryProvider {
         startFmt.timeZone = TimeZone(identifier: "America/New_York")
         startFmt.locale = Locale(identifier: "en_US_POSIX")
 
-        let entries = master.filter { $0.value.type == "classic" && $0.value.slate_path != nil }
+        func gamesForEntry(_ entry: RGSlateMasterEntry) -> [(away: String, home: String, start: Date?)] {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            return (entry.games ?? []).compactMap { game in
+                guard let away = game.teamAwayHashtag, let home = game.teamHomeHashtag else { return nil }
+                return (away.uppercased(), home.uppercased(), game.date.flatMap { formatter.date(from: $0) })
+            }
+        }
+        let entries = master.filter { _, entry in
+            guard entry.type == "classic", entry.slate_path != nil else { return false }
+            if let matchingGames {
+                return entry.salaryCap == 50000 && NFLClassicPricing.matches(gamesForEntry(entry), games: matchingGames)
+            }
+            return true
+        }
         guard !entries.isEmpty else { return [] }
 
         let slates = await withTaskGroup(of: DKClassicSlate?.self, returning: [DKClassicSlate].self) { group in
             for (slateID, entry) in entries {
                 guard let path = entry.slate_path else { continue }
                 group.addTask {
-                    let records = await self.fetchSlateDetail(slatePath: path)
+                    let records = await self.fetchSlateDetail(slatePath: path, session: session)
                     var byName: [String: Int] = [:]
                     for record in records {
                         guard let first = record.player?.first_name,
@@ -2418,7 +2448,8 @@ actor RotoGrindersSalaryProvider {
         }
         let sorted = slates.sorted { a, b in
             if a.games.count != b.games.count { return a.games.count > b.games.count }
-            return (a.start ?? .distantFuture) < (b.start ?? .distantFuture)
+            if a.start != b.start { return (a.start ?? .distantFuture) < (b.start ?? .distantFuture) }
+            return a.id < b.id
         }
         for s in sorted {
             print("[LineupHQ-Slate] Classic \(sport.uppercased()) \(s.id) \"\(s.name)\": \(s.games.count) games, \(s.salaries.count) salaries")
