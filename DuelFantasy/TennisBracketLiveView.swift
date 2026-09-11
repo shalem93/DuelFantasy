@@ -244,7 +244,7 @@ struct TennisBracketLiveView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                let yourEliminated = TennisBracketEngine.eliminatedPlayerNames(results: viewModel.results)
+                let yourEliminated = TennisBracketEngine.eliminatedPlayerNames(results: viewModel.results, picks: viewModel.userPicks)
                 ForEach(0..<TennisBracketEngine.rounds.count, id: \.self) { roundIndex in
                     let round = TennisBracketEngine.rounds[roundIndex]
                     let matchCount = TennisBracketEngine.matchesPerRound[roundIndex]
@@ -510,7 +510,7 @@ struct TennisBracketLiveView: View {
                     // Pre-compute the eliminated-name set once for this
                     // render. Without this every pick row re-scanned all
                     // results, which froze the UI on 127-pick sheets.
-                    let eliminated = TennisBracketEngine.eliminatedPlayerNames(results: viewModel.results)
+                    let eliminated = TennisBracketEngine.eliminatedPlayerNames(results: viewModel.results, picks: entry.picks)
 
                     ForEach(0..<TennisBracketEngine.rounds.count, id: \.self) { roundIndex in
                         let round = TennisBracketEngine.rounds[roundIndex]

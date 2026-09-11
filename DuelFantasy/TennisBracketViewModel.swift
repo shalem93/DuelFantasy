@@ -1087,8 +1087,8 @@ final class TennisBracketViewModel {
         if drawPlayers.count == 128, drawPlayers.allSatisfy({ !$0.name.isEmpty }) {
             cleaned = cleaned.filter { slot, winner in
                 guard slot.hasPrefix("R1-"), let m = Int(slot.dropFirst(3)) else { return true }
-                guard let wPos = espnProvider.findDrawPosition(name: winner, in: drawPlayers) else { return false }
-                return wPos == 2 * m - 1 || wPos == 2 * m
+                return espnProvider.findDrawPositions(name: winner, in: drawPlayers)
+                    .contains { $0 == 2 * m - 1 || $0 == 2 * m }
             }
         }
         return TennisBracketEngine.structurallyValidResults(cleaned)
@@ -1193,6 +1193,7 @@ final class TennisBracketViewModel {
 
     func refreshLive() async {
         guard let tournament, !tournament.isSettled else { return }
+        let refreshToken = currentLoadToken
 
         // Fetch fresh ESPN results and MERGE with existing — never shrink. ESPN
         // occasionally returns partial / empty responses on transient failures,
@@ -1200,12 +1201,26 @@ final class TennisBracketViewModel {
         // reappearance (e.g., when navigating back from a group detail). New slot
         // values still overwrite old ones, so corrections still propagate.
         if drawAvailable {
-            let espnResults = await espnProvider.fetchMatchResults(
+            let snapshot = await espnProvider.fetchMatchSnapshot(
                 drawType: tournament.drawType,
                 drawPlayers: drawPlayers,
                 grandSlam: tournament.grandSlam,
                 notBefore: Self.resultsNotBefore(for: tournament)
             )
+            guard refreshToken == currentLoadToken, self.tournament?.id == tournament.id else { return }
+            let espnResults = snapshot.results
+            // A completed R1 match proves a withdrawal replacement's fixed
+            // position. Save that name before sanitizing/persisting winners;
+            // otherwise the unknown winner gets dropped again on next load.
+            if snapshot.drawPlayers.map(\.name) != drawPlayers.map(\.name) {
+                drawPlayers = snapshot.drawPlayers
+                if let token = accessToken {
+                    try? await SupabaseService.shared.updateTennisBracketDrawData(
+                        tournamentID: tournament.id, draw: snapshot.drawPlayers, accessToken: token
+                    )
+                    guard refreshToken == currentLoadToken, self.tournament?.id == tournament.id else { return }
+                }
+            }
             // First 48h of the slam: the fresh date-gated fetch is the ONLY
             // trustworthy source — stored results can carry qualifying-era
             // phantoms that are structurally indistinguishable (a qualifier's
