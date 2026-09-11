@@ -64,6 +64,50 @@ struct NFLClassicPricingTests {
         #expect(!NFLDFSBotPolicy.isEligible(priced[1]))
     }
 
+    @Test func everyPublishedSalarySurvivesSlateLoadingAndBuilderBudgetMath() async throws {
+        struct PublishedPrices: Decodable {
+            struct Player: Decodable {
+                let playerId: Int
+                let displayName: String
+                let position: String
+                let salary: Int
+            }
+            let players: [Player]
+        }
+        // Captured directly from DraftKings, with FLEX duplicates removed.
+        let official = try JSONDecoder().decode(PublishedPrices.self, from: fixture("nfl-draftkings-main-151307-prices"))
+        let classic = try #require(await RotoGrindersSalaryProvider.shared.fetchNFLMainClassicSlate(
+            games: games(), date: date("2026-09-13T17:00:00Z"), session: session()))
+        let original = official.players.map {
+            DFSPlayer(id: "nfl-\($0.playerId)", name: $0.displayName, team: "TB", position: $0.position,
+                      salary: 8000, projectedPoints: 5, gameID: "game-0",
+                      injuryStatus: "Q", isConfirmedActive: false, gamesPlayed: 0,
+                      playedRecently: false, nflDepthRank: 2)
+        }
+        let priced = NFLClassicPricing.pricedPlayers(original, salaries: classic.salaries)
+        #expect(priced.count == 746)
+        let tournament = DFSTournament(id: "nfl-test-\(UUID().uuidString)-2000", title: "NFL Main", league: "NFL",
+                                      entryCount: 2000, lineupSize: 9, salaryCap: 50000,
+                                      rosterSlots: ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"])
+        let vm = DFSViewModel(sport: "NFL", slateProvider: NFLPriceSlateFixture(
+            slate: DFSSlate(tournament: tournament, includedGames: try games(), players: priced)))
+        await vm.loadSlate(force: true)
+        #expect(vm.error == nil)
+        #expect(vm.players == priced) // Includes depth, injury and participation flags.
+        let loaded = Dictionary(uniqueKeysWithValues: vm.activePlayers.map { ($0.id, $0.salary) })
+        for player in official.players {
+            #expect(loaded["nfl-\(player.playerId)"] == player.salary)
+        }
+        for (position, floor) in [("DST", 2000), ("TE", 2500), ("WR", 3000), ("RB", 4000), ("QB", 4000)] {
+            #expect(vm.activePlayers.filter { $0.position == position }.map(\.salary).min() == floor)
+        }
+        let defense = try #require(vm.activePlayers.first { $0.position == "DST" && $0.salary == 2000 })
+        let tightEnd = try #require(vm.activePlayers.first { $0.position == "TE" && $0.salary == 2500 })
+        vm.selectedPlayerIDs = [defense.id, tightEnd.id]
+        #expect(vm.selectedSalary == 4500)
+        #expect(vm.salaryRemaining == 45500)
+    }
+
     @Test func upcomingMainCanBePublishedInTodaysMaster() async throws {
         let slate = try #require(await RotoGrindersSalaryProvider.shared.fetchNFLMainClassicSlate(
             games: games(), date: date("2026-09-13T17:00:00Z"), listingDate: date("2026-09-10T20:00:00Z"),
@@ -111,6 +155,11 @@ struct NFLClassicPricingTests {
         #expect(NFLClassicPricing.pricedPlayers(players, salaries: ["lions": 3200, "marvin harrison": 5600]).map(\.salary) == [3200, 5600])
         #expect(NFLClassicPricing.pricedPlayers([players[1]], salaries: ["marvin harrison": 5600, "marvin harrison jr": 6100]).isEmpty)
     }
+}
+
+private struct NFLPriceSlateFixture: DFSSlateProvider {
+    let slate: DFSSlate
+    func fetchSlate() async throws -> DFSSlate { slate }
 }
 
 private final class NFLClassicFixtureProtocol: URLProtocol, @unchecked Sendable {

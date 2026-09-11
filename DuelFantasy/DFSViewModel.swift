@@ -2781,6 +2781,10 @@ final class DFSViewModel {
             slateGames = slate.includedGames
             // Enforce minimum salary — prevents $0 display from missing/stale salary data
             players = slate.players.map { p in
+                // NFL prices have already been matched to the exact DK slate.
+                // A blanket $3K floor incorrectly raised $2K defenses and
+                // $2.5K tight ends (and can also distort showdown prices).
+                if sport == "NFL", p.salary > 0 { return p }
                 let minSal: Int
                 if sport == "PGA" {
                     minSal = 6000
@@ -11763,7 +11767,9 @@ final class DFSViewModel {
         else if pid.hasPrefix("epl-") || pid.hasPrefix("ucl-") || pid.hasPrefix("wc-") { minSalary = 3500 }
         else if pid.hasPrefix("pga-") { minSalary = 6000 }
         else { minSalary = 3500 } // NBA
-        let salary = max(salary, minSalary)
+        // A saved NFL salary is authoritative too: restoring a cheap DST/TE
+        // must not silently raise its price while rebuilding the lineup.
+        let salary = pid.hasPrefix("nfl-") && salary > 0 ? salary : max(salary, minSalary)
         /// Maps a raw ESPN position abbreviation to a DFS-friendly position based on sport prefix.
         func mapPosition(_ raw: String?) -> String {
             guard let raw, raw != "—" else { return "UTIL" }
