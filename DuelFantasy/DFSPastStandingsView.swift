@@ -226,6 +226,18 @@ struct DFSPastStandingsView: View {
                 await viewModel.loadPastTournamentStandings(tournamentId: tournamentId)
                 rebuildCachesIfNeeded()
                 await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
+                if tournamentId.hasPrefix("nfl-") || tournamentId.hasPrefix("cfb-") {
+                    for delay in [3, 10, 20] {
+                        guard !viewModel.hasCompleteFootballBoxScore(tournamentId) else { break }
+                        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                        await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
+                    }
+                }
+            }
+        }
+        .refreshable {
+            if let tournamentId = result.tournamentId {
+                await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
             }
         }
         .onChange(of: viewModel.pastTournamentLeaderboard.count) {
@@ -885,7 +897,7 @@ struct DFSPastStandingsView: View {
                         DFSStatChipsRow(chips: DFSStatChipBuilder.football(stats), emptyText: "No stats")
                             .padding(.leading, 22)
                     } else {
-                        Text("Did not play")
+                        Text(viewModel.missingFootballStatsText(tournamentID: record.tournamentID, fantasyPoints: fpts))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .padding(.leading, 22)

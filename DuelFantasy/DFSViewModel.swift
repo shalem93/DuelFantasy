@@ -3644,37 +3644,50 @@ final class DFSViewModel {
         )
     }
 
-    private var isRecoveringSoccerContests = false
-    private var lastSoccerRecovery = Date.distantPast
+    /// Adding another human lineup displaces one bot, preserving frozen picks
+    /// and their original order. Never trim humans or choose bots by results.
+    static func fieldWithinCapacity(_ entries: [DFSFieldEntry], capacity: Int) -> [DFSFieldEntry] {
+        var remainingBots = max(0, capacity - entries.filter { $0.isCurrentUser || $0.isRealUser }.count)
+        return entries.filter { entry in
+            if entry.isCurrentUser || entry.isRealUser { return true }
+            guard remainingBots > 0 else { return false }
+            remainingBots -= 1
+            return true
+        }
+    }
+
+    private var supportsRecentContestRecovery: Bool { isSoccer || sport == "NFL" || sport == "CFB" }
+    private var isRecoveringRecentContests = false
+    private var lastRecentRecovery = Date.distantPast
 
     /// Recover recent entered contests independently of the lobby selection.
     /// After rollover the selected tournament is often tomorrow's unentered
     /// main slate, so refreshing only `tournament` never reaches today's entries.
-    func recoverSoccerContestsIfNeeded() async {
-        guard isSoccer, let token = accessToken, let userID,
-              !isRecoveringSoccerContests,
-              Date().timeIntervalSince(lastSoccerRecovery) >= 30 else { return }
-        isRecoveringSoccerContests = true
-        lastSoccerRecovery = Date()
-        defer { isRecoveringSoccerContests = false }
+    func recoverRecentContestsIfNeeded() async {
+        guard supportsRecentContestRecovery, let token = accessToken, let userID,
+              !isRecoveringRecentContests,
+              Date().timeIntervalSince(lastRecentRecovery) >= 30 else { return }
+        isRecoveringRecentContests = true
+        lastRecentRecovery = Date()
+        defer { isRecoveringRecentContests = false }
         do {
             let entries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
-            for entry in soccerRecoveryCandidates(from: entries) {
+            for entry in recentRecoveryCandidates(from: entries) {
                 if Task.isCancelled { return }
                 do {
-                    try await recoverSoccerContest(entry)
+                    try await recoverRecentContest(entry)
                 } catch {
-                    print("[DFS-\(sport)] Soccer recovery deferred for \(entry.tournamentID): \(error.localizedDescription)")
+                    print("[DFS-\(sport)] Contest recovery deferred for \(entry.tournamentID): \(error.localizedDescription)")
                 }
             }
         } catch {
-            print("[DFS-\(sport)] Soccer recovery deferred: \(error.localizedDescription)")
+            print("[DFS-\(sport)] Contest recovery deferred: \(error.localizedDescription)")
         }
     }
 
     /// Recover exactly one entered contest, preserving an existing final result.
-    func recoverSoccerContest(_ entry: DFSEntryRecord) async throws {
-        guard isSoccer, let token = accessToken, let userID,
+    func recoverRecentContest(_ entry: DFSEntryRecord) async throws {
+        guard supportsRecentContestRecovery, let token = accessToken, let userID,
               entry.userID == userID, entry.tournamentID.hasPrefix(sport.lowercased() + "-"),
               !isTournamentFinished(entry.tournamentID) else { return }
         let id = entry.tournamentID
@@ -3688,8 +3701,8 @@ final class DFSViewModel {
 
     /// One representative per recent contest; settlement loads all its lineups.
     /// Selection and the currently available slate are deliberately irrelevant.
-    func soccerRecoveryCandidates(from entries: [DFSEntryRecord], now: Date = Date()) -> [DFSEntryRecord] {
-        guard isSoccer else { return [] }
+    func recentRecoveryCandidates(from entries: [DFSEntryRecord], now: Date = Date()) -> [DFSEntryRecord] {
+        guard supportsRecentContestRecovery else { return [] }
         let today = Self.etCalendar.startOfDay(for: now.addingTimeInterval(-4 * 3600))
         let yesterday = Self.etCalendar.date(byAdding: .day, value: -1, to: today) ?? today
         var seen = Set<String>()
@@ -3710,7 +3723,7 @@ final class DFSViewModel {
         // it froze the player list hard enough to force-quit. Scores can
         // wait the few minutes until the sheet closes.
         if editingLineupNumber != nil { return }
-        await recoverSoccerContestsIfNeeded()
+        await recoverRecentContestsIfNeeded()
         // PGA self-heal for orphaned past tournaments runs BEFORE the
         // `guard let tournament` below, because the bug we're fixing is
         // exactly when this VM has no active tournament (mid-week, or
@@ -3885,14 +3898,14 @@ final class DFSViewModel {
         // self-heal above is the only work to do this cycle — bail here.
         guard var tournament else { return }
 
-        // Soccer advances to the next matchday as soon as today's games end.
+        // Soccer and football can roll over as soon as today's games end.
         // Recover the entered contest by its own date BEFORE inspecting or
         // rebuilding bots with the lobby's new pool. This path needs no DK
         // salaries or currently available slate, only the saved entry + scores.
-        if isSoccer, !SoccerContestScope.isLoaded(tournament, in: slateGames) {
+        if supportsRecentContestRecovery, !SoccerContestScope.isLoaded(tournament, in: slateGames) {
             if let entry = userEntryRecords[tournament.id]?.first,
                !isTournamentFinished(tournament.id) {
-                try? await recoverSoccerContest(entry)
+                try? await recoverRecentContest(entry)
             }
             return
         }
@@ -4923,6 +4936,7 @@ final class DFSViewModel {
             }
         }
 
+        fieldEntries = Self.fieldWithinCapacity(fieldEntries, capacity: tournament.entryCount)
         guard !fieldEntries.isEmpty else { return }
 
         // uniquingKeysWith (NOT uniqueKeysWithValues) — the pool can briefly
@@ -4954,13 +4968,17 @@ final class DFSViewModel {
         
         let snapshot: DFSScoreSnapshot
         do {
-            let scoringGames = isSoccer
-                ? SoccerContestScope.slateGames(for: tournament, in: slateGames) : slateGames
+            let scoringGames: [DFSSlateGame]
+            if sport == "NFL" || sport == "CFB" {
+                scoringGames = SoccerContestScope.games(for: tournament, in: slateGames)
+            } else {
+                scoringGames = isSoccer ? SoccerContestScope.slateGames(for: tournament, in: slateGames) : slateGames
+            }
             let fetched = try await scoringProvider.fetchScoreSnapshot(for: scoringGames)
             snapshot = correctMLBTwoWaySnapshot(fetched)
         } catch {
             print("[DFS-\(sport)] fetchScoreSnapshot FAILED: \(error)")
-            snapshot = DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: tournamentDefinitelyOver)
+            snapshot = DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: supportsRecentContestRecovery ? false : tournamentDefinitelyOver)
         }
 
         print("[DFS-\(sport)] refreshLive: slateGames=\(slateGames.count) ids=\(slateGames.prefix(3).map(\.id)), snapshot.playerFantasyPoints=\(snapshot.playerFantasyPoints.count), fieldEntries=\(fieldEntries.count), players=\(players.count)")
@@ -6640,6 +6658,7 @@ final class DFSViewModel {
     /// live pool is gone once a contest settles, so settled rows (soccer
     /// DEF/MID/FWD, football RB/WR/TE) read their badge from here.
     var pastTournamentPlayerPositions: [String: String] = [:]
+    private var pastTournamentStatsTarget: String? = nil
     private var pastTournamentStatsLoaded: String? = nil  // tournament ID for which stats were loaded
 
     /// Event IDs whose summary fetch just failed, shared across every sport
@@ -6656,6 +6675,16 @@ final class DFSViewModel {
     /// past-contest sweep — which all 13 VMs run — should cost one ESPN fetch
     /// per contest per session instead of 13 (and a fresh one every cycle).
     @ObservationIgnored nonisolated(unsafe) private static var pastBoxScoreCache: [String: [String: DFSPlayerLiveStats]] = [:]
+
+    private static var completeFootballBoxScores: Set<String> = []
+
+    func hasCompleteFootballBoxScore(_ tournamentID: String) -> Bool {
+        Self.completeFootballBoxScores.contains(tournamentID) && Self.cachedPastBoxScore(tournamentID) != nil
+    }
+
+    func missingFootballStatsText(tournamentID: String, fantasyPoints: Double) -> String {
+        hasCompleteFootballBoxScore(tournamentID) && fantasyPoints == 0 ? "Did not play" : "Stats unavailable"
+    }
 
     static func cachedPastBoxScore(_ tournamentID: String) -> [String: DFSPlayerLiveStats]? {
         pastBoxScoreCache[tournamentID]
@@ -6801,7 +6830,7 @@ final class DFSViewModel {
 
     /// Fetches ESPN box score data for a past tournament date, caching the result.
     /// Also resolves any remaining "nba-" player IDs via the ESPN athlete endpoint.
-    func loadPastTournamentBoxScores(tournamentId: String) async {
+    func loadPastTournamentBoxScores(tournamentId: String, providerOverride: DFSLiveScoringProvider? = nil) async {
         // Re-attempt when the previous pass produced nothing usable. The flag
         // alone latched a single failed fetch for the whole session: standings
         // loading calls this early (to repair zero-point players), and if that
@@ -6817,11 +6846,14 @@ final class DFSViewModel {
         // grafted onto this contest's players (thousands of bogus aliases,
         // batters showing another game's 0-for-3). Merging was only ever meant
         // to preserve rows within the SAME contest.
-        if isPresenting, pastTournamentStatsLoaded != tournamentId, pastTournamentStatsLoaded != nil {
+        if isPresenting, pastTournamentStatsTarget != tournamentId {
             pastTournamentPlayerStats.removeAll()
             pastTournamentGameInfo.removeAll()
+            pastTournamentStatsTarget = tournamentId
         }
-        if let cached = Self.cachedPastBoxScore(tournamentId) {
+        let isFootball = tournamentId.hasPrefix("nfl-") || tournamentId.hasPrefix("cfb-")
+        if let cached = Self.cachedPastBoxScore(tournamentId),
+           !isFootball || Self.completeFootballBoxScores.contains(tournamentId) {
             if isPresenting {
                 for (pid, row) in cached { pastTournamentPlayerStats[pid] = row }
                 for (gid, info) in Self.cachedPastGameInfo(tournamentId) ?? [:] { pastTournamentGameInfo[gid] = info }
@@ -6830,7 +6862,7 @@ final class DFSViewModel {
             }
             return
         }
-        if pastTournamentStatsLoaded == tournamentId {
+        if !isFootball, pastTournamentStatsLoaded == tournamentId {
             let lineupIDs = Set(pastTournamentResultRecords.prefix(25).flatMap(\.lineupPlayerIDs))
             let hasRealStats = lineupIDs.contains { pid in
                 guard let row = pastTournamentPlayerStats[pid] else { return false }
@@ -6967,7 +6999,9 @@ final class DFSViewModel {
         // competitors. Use the UFC-specific helper that returns one slate
         // game per fight (keyed on competition.id).
         let games: [DFSSlateGame]
-        if sportPrefix == "ufc" {
+        if isFootball && tournamentId.contains("-sg-") {
+            games = [] // The exact event is loaded below, even after scoreboard rollover.
+        } else if sportPrefix == "ufc" {
             games = await fetchUFCSlateGamesForDate(dateString)
         } else {
             games = await fetchSlateGamesForDate(dateString, espnSport: espnSport)
@@ -7027,7 +7061,7 @@ final class DFSViewModel {
         default: providerForStats = scoringProvider
         }
 
-        if let snapshot = try? await providerForStats.fetchScoreSnapshot(for: gamesForStats) {
+        if let snapshot = try? await (providerOverride ?? providerForStats).fetchScoreSnapshot(for: gamesForStats) {
             // Backing out of the standings screen cancels the hosting .task,
             // which aborts the in-flight URLSession calls — the provider then
             // returns an EMPTY (or partial) snapshot. Treating that as a real
@@ -7036,10 +7070,12 @@ final class DFSViewModel {
             // between sports made the next standings open render all dashes.
             // A cancelled load must leave no trace.
             if Task.isCancelled { return }
+            let isStillPresenting = isPresenting && pastTournamentStatsTarget == tournamentId
+                && (presentedStandingsTID == nil || presentedStandingsTID == tournamentId)
             // Merge rather than replace, and only latch on a NON-empty result
             // (matching the PGA/NASCAR paths) so an empty fetch doesn't mark
             // the contest done and block every later attempt.
-            if isPresenting {
+            if isStillPresenting {
                 for (pid, row) in snapshot.playerLiveStats {
                     pastTournamentPlayerStats[pid] = row
                 }
@@ -7059,8 +7095,9 @@ final class DFSViewModel {
                 // for the rest of the session. Partial stats still merge
                 // above for display; the next open refetches the gaps.
                 let coveredAllGames = gamesForStats.allSatisfy { snapshot.gameLiveInfo[$0.id] != nil }
-                if coveredAllGames {
-                    if isPresenting { pastTournamentStatsLoaded = tournamentId }
+                if coveredAllGames && (!isFootball || snapshot.allGamesFinal) {
+                    if isFootball { Self.completeFootballBoxScores.insert(tournamentId) }
+                    if isStillPresenting { pastTournamentStatsLoaded = tournamentId }
                     Self.cachePastBoxScore(tournamentId, snapshot.playerLiveStats)
                     Self.cachePastGameInfo(tournamentId, snapshot.gameLiveInfo)
                 } else {
@@ -7072,7 +7109,7 @@ final class DFSViewModel {
             // match — so the stat columns rendered "-" even though FPTS resolved
             // from stored results. Alias the stats onto each lineup player ID by
             // NAME so the PTS/REB/AST line shows regardless of the ID scheme.
-            guard isPresenting else { return }
+            guard isStillPresenting else { return }
             aliasPastStatsByName()
 
             // Resolve any player IDs that are still unresolved (not in box scores)
@@ -8656,28 +8693,6 @@ final class DFSViewModel {
         default: espnSport = "basketball/nba"
         }
 
-        // Fetch that day's slate games. UFC needs special handling: the
-        // generic `fetchSlateGamesForDate` assumes one team-vs-team
-        // competition per event and reads `competitor.team.abbreviation`,
-        // which fails for UFC (athletes, not teams, and many fights per
-        // event). Hit ESPN's UFC scoreboard for the exact date and build
-        // per-fight slate games. The UFC slate provider can't be reused
-        // here because it returns the "best" upcoming/live card — for
-        // settlement we need the specific past card by date.
-        // NASCAR is athlete-based too (one race event, ~40 drivers).
-        let allPastSlateGames: [DFSSlateGame]
-        if sportPrefix == "ufc" {
-            allPastSlateGames = await fetchUFCSlateGamesForDate(dateString)
-        } else if sportPrefix == "nascar" {
-            allPastSlateGames = await fetchNASCARSlateGamesForDate(dateString)
-        } else {
-            allPastSlateGames = await fetchSlateGamesForDate(dateString, espnSport: espnSport)
-        }
-        guard !allPastSlateGames.isEmpty else {
-            print("[DFS-settle] \(tournamentID): NO past slate games for date \(dateString) (sport \(sportPrefix)) — ESPN returned no card; cannot settle")
-            return nil
-        }
-
         // For single-game tournaments, only check the specific game — not all games on the slate.
         // Tournament ID format: "{sport}-{date}-sg-{gameID}-{size}"
         let isSingleGameTournament = tournamentID.contains("-sg-")
@@ -8697,6 +8712,34 @@ final class DFSViewModel {
             }
             return cleaned
         }()
+
+        let isFootballTournament = ["nfl", "cfb"].contains(sportPrefix)
+        // Fetch that day's slate games. UFC needs special handling: the
+        // generic `fetchSlateGamesForDate` assumes one team-vs-team
+        // competition per event and reads `competitor.team.abbreviation`,
+        // which fails for UFC (athletes, not teams, and many fights per
+        // event). Hit ESPN's UFC scoreboard for the exact date and build
+        // per-fight slate games. The UFC slate provider can't be reused
+        // here because it returns the "best" upcoming/live card — for
+        // settlement we need the specific past card by date.
+        // NASCAR is athlete-based too (one race event, ~40 drivers).
+        let allPastSlateGames: [DFSSlateGame]
+        if isFootballTournament, let gameID = singleGameID {
+            // College scoreboards can omit finished games or roll to next week.
+            // Query the embedded event directly; only its complete final SUMMARY
+            // below authorizes settlement, never this placeholder's status.
+            allPastSlateGames = [DFSSlateGame(id: gameID, awayTeam: "", homeTeam: "", startTime: .distantPast, state: "unknown")]
+        } else if sportPrefix == "ufc" {
+            allPastSlateGames = await fetchUFCSlateGamesForDate(dateString)
+        } else if sportPrefix == "nascar" {
+            allPastSlateGames = await fetchNASCARSlateGamesForDate(dateString)
+        } else {
+            allPastSlateGames = await fetchSlateGamesForDate(dateString, espnSport: espnSport)
+        }
+        guard !allPastSlateGames.isEmpty else {
+            print("[DFS-settle] \(tournamentID): NO past slate games for date \(dateString) (sport \(sportPrefix)) — ESPN returned no card; cannot settle")
+            return nil
+        }
 
         let pastSlateGames: [DFSSlateGame]
         if let sgID = singleGameID {
@@ -8765,7 +8808,7 @@ final class DFSViewModel {
             if !scoped.isEmpty { gatedGames = scoped }
         }
         let allFinal = missingWindowGames == 0 && gatedGames.allSatisfy { $0.state == "post" }
-        guard allFinal else {
+        guard allFinal || (isFootballTournament && singleGameID != nil) else {
             print("[DFS-settle] \(tournamentID): \(gatedGames.count) contest games for \(dateString) but states=\(gatedGames.map { $0.state }) — not all final, skipping")
             return nil
         }
@@ -8791,12 +8834,12 @@ final class DFSViewModel {
         default: settlementScoringProvider = scoringProvider
         }
 
-        // Soccer must have a complete final snapshot for this contest. A
+        // Soccer and football need a complete final snapshot for this contest. A
         // failed summary is missing data, never a zero-point/DNP result.
         let isSoccerTournament = ["epl", "ucl", "wc"].contains(sportPrefix)
-        let scoringGames = isSoccerTournament ? gatedGames : pastSlateGames
+        let scoringGames = (isSoccerTournament || isFootballTournament) ? gatedGames : pastSlateGames
         guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: scoringGames) else { return nil }
-        if isSoccerTournament, !snapshot.allGamesFinal { return nil }
+        if isSoccerTournament || isFootballTournament, !snapshot.allGamesFinal { return nil }
 
         // Build a map of all players with their names, scores, and positions
         struct PlayerInfo {

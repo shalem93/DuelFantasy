@@ -1303,7 +1303,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
         var allGamesFinal = true
 
         guard !games.isEmpty else {
-            return DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: true)
+            return DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: false)
         }
 
         // Fetch all game summaries in parallel
@@ -1333,7 +1333,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                             gameFinal: gameFinal
                         )
 
-                        return (game.id, gameInfo, playerResults, gameFinal)
+                        return (game.id, gameInfo, playerResults, footballFinalBoxScoreIsComplete(payload))
                     }
                 }
 
@@ -1355,7 +1355,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             }
         }
 
-        if gameResults.isEmpty { allGamesFinal = false }
+        if gameResults.count != games.count { allGamesFinal = false }
 
         return DFSScoreSnapshot(
             playerFantasyPoints: pointsByPlayerID,
@@ -1368,6 +1368,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
     // MARK: - Extract Game Info
 
     nonisolated private func extractGameLiveInfo(fromSummaryPayload payload: [String: Any], game: DFSSlateGame) -> DFSGameLiveInfo {
+        var awayTeam = game.awayTeam, homeTeam = game.homeTeam
         var awayScore = 0
         var homeScore = 0
         var clock = "0:00"
@@ -1393,16 +1394,22 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 for competitor in competitors {
                     let score = Int(competitor["score"] as? String ?? "0") ?? 0
                     let homeAway = competitor["homeAway"] as? String ?? ""
-                    if homeAway == "home" { homeScore = score }
-                    else { awayScore = score }
+                    let team = (competitor["team"] as? [String: Any])?["abbreviation"] as? String ?? ""
+                    if homeAway == "home" {
+                        homeScore = score
+                        if homeTeam.isEmpty { homeTeam = team }
+                    } else {
+                        awayScore = score
+                        if awayTeam.isEmpty { awayTeam = team }
+                    }
                 }
             }
         }
 
         return DFSGameLiveInfo(
             id: game.id,
-            awayTeam: game.awayTeam,
-            homeTeam: game.homeTeam,
+            awayTeam: awayTeam,
+            homeTeam: homeTeam,
             awayScore: awayScore,
             homeScore: homeScore,
             clock: clock,

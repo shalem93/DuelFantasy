@@ -79,9 +79,9 @@ struct SoccerGradingTests {
             entry(reported[1], lineup: 2), entry("ucl-20260910-2000"),
             entry("epl-20260909-2000"), entry("ucl-20260901-2000"), entry("ucl-20260909-3", user: "someone-else")
         ]
-        #expect(vm.soccerRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).map(\.tournamentID) == reported)
+        #expect(vm.recentRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).map(\.tournamentID) == reported)
         vm.settledTournamentData = try! JSONEncoder().encode(Set([reported[0]]))
-        #expect(vm.soccerRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).count == 2)
+        #expect(vm.recentRecoveryCandidates(from: entries, now: date("2026-09-09T23:00:00Z")).count == 2)
     }
 
     private func scoringProvider(includeStats: Bool = true) throws -> ESPNSoccerDFSLiveScoringProvider {

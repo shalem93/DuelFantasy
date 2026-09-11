@@ -642,9 +642,9 @@ struct DFSContestView: View {
         // loads the slate itself if the chain never got there.
         .task(id: selectedSport) {
             let vm = selectedSportViewModel
-            // Finished soccer entries need no current salary/slate load. Start
+            // Finished football/soccer entries need no current salary/slate load. Start
             // their recovery here instead of waiting behind every other sport.
-            await vm.recoverSoccerContestsIfNeeded()
+            await vm.recoverRecentContestsIfNeeded()
             // ~2 minutes of coverage. With the 45s fetch timeout and the
             // 60s stuck-load takeover in loadSlate, a wedged first attempt
             // resolves and this picks it back up; loadSlateIfNeeded is a

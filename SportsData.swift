@@ -1567,21 +1567,7 @@ func pickemFootballPropVerdict(summary: [String: Any], athleteID: String, statKe
         guard let raw, let number = Double(raw), number.isFinite else { return nil }
         return number
     }
-    let countLabels = ["passing": "C/ATT", "rushing": "CAR", "receiving": "REC"]
-    for team in teams {
-        for (groupName, label) in countLabels {
-            guard let group = groups(team).first(where: { name($0) == groupName }),
-                  let totals = group["totals"] as? [String],
-                  let total = value(totals, group: group, label: label) else { return .unknown }
-            var sum = 0.0
-            for row in rows(group) {
-                guard let stats = row["stats"] as? [String],
-                      let count = value(stats, group: group, label: label) else { return .unknown }
-                sum += count
-            }
-            guard sum == total else { return .unknown }
-        }
-    }
+    guard footballFinalBoxScoreIsComplete(summary) else { return .unknown }
 
     // Presence in ANY populated statistical category establishes participation,
     // including a QB who left injured before recording his first rush.

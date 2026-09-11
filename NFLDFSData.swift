@@ -1,5 +1,40 @@
 import Foundation
 
+/// A final header can arrive before the full player box score. Require both
+/// teams' offensive participation counts to reconcile before inferring DNPs,
+/// caching final stats, or settling a football contest.
+nonisolated func footballFinalBoxScoreIsComplete(_ payload: [String: Any]) -> Bool {
+    guard let header = payload["header"] as? [String: Any],
+          let competition = (header["competitions"] as? [[String: Any]])?.first,
+          let status = competition["status"] as? [String: Any],
+          let type = status["type"] as? [String: Any], type["state"] as? String == "post",
+          let box = payload["boxscore"] as? [String: Any],
+          let teams = box["players"] as? [[String: Any]], teams.count == 2 else { return false }
+    for team in teams {
+        let groups = team["statistics"] as? [[String: Any]] ?? []
+        for (name, label) in [("passing", "C/ATT"), ("rushing", "CAR"), ("receiving", "REC")] {
+            guard let group = groups.first(where: { ($0["name"] as? String ?? $0["type"] as? String) == name }),
+                  let labels = group["labels"] as? [String], let index = labels.firstIndex(of: label),
+                  let totals = group["totals"] as? [String],
+                  let rows = group["athletes"] as? [[String: Any]] else { return false }
+            func count(_ values: [String]) -> Double? {
+                guard values.indices.contains(index) else { return nil }
+                let raw = label == "C/ATT" ? values[index].split(separator: "/").last.map(String.init) : values[index]
+                guard let raw, let number = Double(raw), number.isFinite else { return nil }
+                return number
+            }
+            guard let total = count(totals) else { return false }
+            var sum = 0.0
+            for row in rows {
+                guard let stats = row["stats"] as? [String], let value = count(stats) else { return false }
+                sum += value
+            }
+            guard sum == total else { return false }
+        }
+    }
+    return true
+}
+
 // MARK: - NFL DFS Slate Provider
 
 /// Simple in-memory cache for NFL slates (mirrors UFCSlateCache pattern)
@@ -1014,7 +1049,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         var allGamesFinal = true
 
         guard !games.isEmpty else {
-            return DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: true)
+            return DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: false)
         }
 
         // Fetch game summaries in parallel
@@ -1034,7 +1069,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         }
 
                         let info = self.extractGameLiveInfo(payload: payload, game: game)
-                        let isFinal = info.state == "post"
+                        let isFinal = footballFinalBoxScoreIsComplete(payload)
 
                         var playerResults: [(String, Double, DFSPlayerLiveStats)] = []
                         if info.state != "pre" {
@@ -1067,7 +1102,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             }
         }
 
-        if gameResults.isEmpty { allGamesFinal = false }
+        if gameResults.count != games.count { allGamesFinal = false }
 
         print("[NFL-Score] Total: \(gameResults.count)/\(games.count) games fetched, \(pointsByPlayerID.count) player scores")
 
@@ -1082,6 +1117,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
     // MARK: - Extract Game Live Info
 
     nonisolated private func extractGameLiveInfo(payload: [String: Any], game: DFSSlateGame) -> DFSGameLiveInfo {
+        var awayTeam = game.awayTeam, homeTeam = game.homeTeam
         var awayScore = 0, homeScore = 0
         var clock = "", period = 0, state = "pre"
 
@@ -1104,16 +1140,22 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 for competitor in competitors {
                     let score = Int(competitor["score"] as? String ?? "0") ?? 0
                     let homeAway = competitor["homeAway"] as? String ?? ""
-                    if homeAway == "home" { homeScore = score }
-                    else { awayScore = score }
+                    let team = (competitor["team"] as? [String: Any])?["abbreviation"] as? String ?? ""
+                    if homeAway == "home" {
+                        homeScore = score
+                        if homeTeam.isEmpty { homeTeam = team }
+                    } else {
+                        awayScore = score
+                        if awayTeam.isEmpty { awayTeam = team }
+                    }
                 }
             }
         }
 
         return DFSGameLiveInfo(
             id: game.id,
-            awayTeam: game.awayTeam,
-            homeTeam: game.homeTeam,
+            awayTeam: awayTeam,
+            homeTeam: homeTeam,
             awayScore: awayScore,
             homeScore: homeScore,
             // displayStatus adds the quarter/OT label once for every view.
@@ -1143,7 +1185,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         let gameFinal = gameInfo.state == "post"
 
         // Track team abbreviations for DEF scoring
-        let teamAbbrevs = [game.awayTeam, game.homeTeam]
+        let teamAbbrevs = [gameInfo.awayTeam, gameInfo.homeTeam]
 
         // Accumulate stats by player across all stat categories
         var playerStatAccum: [String: (name: String, passYards: Double, passTDs: Double, ints: Double,
