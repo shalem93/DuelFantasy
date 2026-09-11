@@ -3,7 +3,7 @@ import Foundation
 /// A final header can arrive before the full player box score. Require both
 /// teams' offensive participation counts to reconcile before inferring DNPs,
 /// caching final stats, or settling a football contest.
-nonisolated func footballFinalBoxScoreIsComplete(_ payload: [String: Any]) -> Bool {
+nonisolated func footballFinalBoxScoreIsComplete(_ payload: [String: Any], allowExtraAthleteRows: Bool = false) -> Bool {
     guard let header = payload["header"] as? [String: Any],
           let competition = (header["competitions"] as? [[String: Any]])?.first,
           let status = competition["status"] as? [String: Any],
@@ -29,7 +29,10 @@ nonisolated func footballFinalBoxScoreIsComplete(_ payload: [String: Any]) -> Bo
                 guard let stats = row["stats"] as? [String], let value = count(stats) else { return false }
                 sum += value
             }
-            guard sum == total else { return false }
+            // CFB occasionally lists an athlete under both an old and a new
+            // ESPN ID (Akron's Marcel Williams, Sep 5, 2026). Such extra rows
+            // must not block every league; missing participation still does.
+            guard allowExtraAthleteRows ? sum >= total : sum == total else { return false }
         }
     }
     return true

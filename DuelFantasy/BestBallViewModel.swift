@@ -1795,6 +1795,9 @@ final class BestBallViewModel {
                 // passes/tackles) to players someone actually drafted.
                 restrictToPlayerIDs: Set(state.picks.map(\.playerID))
             )
+            let finalCFBWeek = !allPlayerResult.playerPoints.isEmpty
+                && allPlayerResult.playerPoints.keys.allSatisfy { allPlayerResult.playerStats[$0]?["_CFB_FINAL"] == 1 }
+            let canFinalize = league.sport != "CFB" || finalCFBWeek
 
             // Phase 1b: Extract per-member scores from the bulk result
             struct MemberScoringData {
@@ -1891,6 +1894,17 @@ final class BestBallViewModel {
             }
 
             // Phase 3: Batch write all weekly scores in a single POST
+            // Check before either weekly or daily writes, so a failed feed
+            // cannot erase previously scored players.
+            let computedAllZero = memberData.values.allSatisfy { $0.total == 0 }
+            let storedHasScores = weeklyScores.contains { $0.week == week && $0.totalPoints > 0 }
+            if computedAllZero && storedHasScores {
+                print("[BestBall] Week \(week) recompute came back all-zero over existing real scores — refusing to overwrite")
+                return
+            }
+            if !canFinalize {
+                for memberID in memberMatchupResult.keys { memberMatchupResult[memberID] = "pending" }
+            }
             let weeklyScoreEntries = currentMembers.compactMap { member -> (memberID: String, totalPoints: Double, scoringPlayerIDs: [String], playerPoints: [String: Double], playerStats: [String: [String: Double]], opponentMemberID: String?, matchupResult: String?)? in
                 guard let data = memberData[member.id] else { return nil }
                 return (member.id, data.total, data.scoringIDs, data.playerPoints, data.playerStats, memberOpponent[member.id], memberMatchupResult[member.id])
@@ -1909,16 +1923,6 @@ final class BestBallViewModel {
                     let dayStats = data.dailyStats[dateKey] ?? [:]
                     dailyEntries.append((leagueID, member.id, week, dateKey, dayPoints, dayStats))
                 }
-            }
-            // Zero-clobber guard: if this pass computed 0.0 for EVERY member
-            // while the stored week already has real scores, the stat source
-            // failed (dead endpoints, rate limits) — writing would erase good
-            // data with zeros. Keep what's stored and let a later pass retry.
-            let computedAllZero = memberData.values.allSatisfy { $0.total == 0 }
-            let storedHasScores = weeklyScores.contains { $0.week == week && $0.totalPoints > 0 }
-            if computedAllZero && storedHasScores {
-                print("[BestBall] Week \(week) recompute came back all-zero over existing real scores — refusing to overwrite")
-                return
             }
             try await SupabaseService.shared.batchUpsertDailyScores(entries: dailyEntries, accessToken: token)
 
@@ -1947,7 +1951,7 @@ final class BestBallViewModel {
             try await SupabaseService.shared.batchUpsertStandings(standings: standingEntries, accessToken: token)
 
             // Advance week if applicable
-            if advanceWeek {
+            if advanceWeek && canFinalize {
                 if week < league.totalWeeks {
                     try await SupabaseService.shared.updateLeagueWeek(
                         leagueID: leagueID, week: week + 1, accessToken: token
@@ -1989,7 +1993,8 @@ final class BestBallViewModel {
             let weekEndedLongEnough = Date() > (Calendar.current.date(byAdding: .day, value: 1, to: catchUpWeekEnd) ?? catchUpWeekEnd)
             let isFullyScored = weekEndedLongEnough
                 && !weekScores.isEmpty
-                && weekScores.allSatisfy { $0.matchupResult != nil && !$0.matchupResult!.isEmpty }
+                && Set(weekScores.map(\.memberID)) == Set(currentMembers.map(\.id))
+                && weekScores.allSatisfy { $0.isFinalized(for: league.sport) }
                 && weekScores.contains(where: { $0.totalPoints > 0 })
 
             if !isFullyScored {
@@ -2051,6 +2056,20 @@ final class BestBallViewModel {
 
         let week = selectedWeek
         let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+
+        if league.sport == "CFB" {
+            let saved = weeklyScores.filter { $0.leagueID == leagueID && $0.week == week }
+            if !saved.isEmpty,
+               Set(saved.map(\.memberID)) == Set(currentMembers.map(\.id)),
+               saved.allSatisfy({ $0.isFinalized(for: "CFB") }) { return }
+            // One shared snapshot per league, with final matchup results.
+            // Per-member polling fetched the same week ten times and could
+            // clear a finished matchup's win/loss while viewing its roster.
+            await computeWeeklyScoresForWeek(leagueID: leagueID, week: week, league: league,
+                                             state: state, token: token, advanceWeek: false)
+            loadMatchupsForWeek(week: selectedWeek, league: league)
+            return
+        }
 
         var playerPositions: [String: String] = [:]
         for pick in state.picks {

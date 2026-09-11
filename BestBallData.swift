@@ -397,6 +397,19 @@ struct BestBallWeeklyScore: Identifiable, Equatable {
     var isFromCurrentScorer: Bool {
         playerStats.values.contains { ($0["_V"] ?? 0) >= 2 }
     }
+
+    /// A provisional win/loss is not proof that every game was scored.
+    /// CFB used to stop retrying at rollover with Monday's game missing.
+    func isFinalized(for sport: String) -> Bool {
+        guard ["win", "loss", "tie"].contains(matchupResult ?? "") else { return false }
+        return sport != "CFB" || hasFinalCFBCoverage
+    }
+
+    var hasFinalCFBCoverage: Bool {
+        !playerPoints.isEmpty && playerPoints.keys.allSatisfy {
+            playerStats[$0]?["_CFB_FINAL"] == 1
+        }
+    }
 }
 
 struct BestBallStanding: Identifiable, Equatable {
@@ -2462,6 +2475,15 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             return BestBallWeeklyStatsResult(playerPoints: [:], playerStats: [:], dailyBreakdown: [:], dailyStats: [:])
         }
 
+        // Live member scoring and final catch-up must discover the same CFB
+        // games and apply the same completeness checks.
+        if sport == "CFB" {
+            return try await fetchWeeklyAllPlayerStats(
+                sport: sport, weekStartDate: weekStartDate, weekEndDate: weekEndDate,
+                restrictToPlayerIDs: Set(playerIDs)
+            )
+        }
+
         let (sportPath, leaguePath) = espnPaths(for: sport)
         guard !sportPath.isEmpty else {
             return BestBallWeeklyStatsResult(playerPoints: [:], playerStats: [:], dailyBreakdown: [:], dailyStats: [:])
@@ -2623,50 +2645,62 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
 
         // Phase 1: Fetch all scoreboards concurrently to collect game IDs
         var gamesByDate: [String: [String]] = [:]  // dateKey -> [gameID]
-        await withTaskGroup(of: (String, [String]).self) { group in
+        var boardsAvailable = true
+        var allGamesFinal = true
+        await withTaskGroup(of: (String, [String], Bool, Bool).self) { group in
             for d in dates {
                 let dateKey = formatter.string(from: d)
                 group.addTask {
-                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/scoreboard?dates=\(dateKey)") else {
-                        return (dateKey, [])
+                    let extra = sport == "CFB" ? "&groups=80&limit=400" : ""
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/scoreboard?dates=\(dateKey)\(extra)") else {
+                        return (dateKey, [], false, false)
                     }
                     guard let (data, response) = try? await self.session.data(from: url),
                           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        return (dateKey, [])
+                        return (dateKey, [], false, false)
                     }
                     var ids: [String] = []
-                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let events = json["events"] as? [[String: Any]] {
-                        for event in events {
-                            if let comp = (event["competitions"] as? [[String: Any]])?.first,
-                               let status = (comp["status"] as? [String: Any])?["type"] as? [String: Any],
-                               let state = status["state"] as? String,
-                               (state == "post" || state == "in"),
-                               let eventID = event["id"] as? String {
-                                ids.append(eventID)
-                            }
+                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let events = json["events"] as? [[String: Any]] else {
+                        return (dateKey, [], false, false)
+                    }
+                    var final = true
+                    for event in events {
+                        let competition = (event["competitions"] as? [[String: Any]])?.first
+                        let status = competition?["status"] as? [String: Any] ?? event["status"] as? [String: Any]
+                        if (status?["type"] as? [String: Any])?["state"] as? String != "post" { final = false }
+                        if let state = (status?["type"] as? [String: Any])?["state"] as? String,
+                           (state == "post" || state == "in"),
+                           let eventID = event["id"] as? String {
+                            ids.append(eventID)
                         }
                     }
-                    return (dateKey, ids)
+                    return (dateKey, ids, true, final)
                 }
             }
-            for await (dateKey, ids) in group {
+            for await (dateKey, ids, available, final) in group {
+                boardsAvailable = boardsAvailable && available
+                allGamesFinal = allGamesFinal && final
                 if !ids.isEmpty {
                     gamesByDate[dateKey] = ids
                 }
             }
         }
+        if sport == "CFB" && !boardsAvailable { throw URLError(.cannotLoadFromNetwork) }
 
         // Phase 2: Fetch all box scores concurrently
         struct BoxScoreResult: Sendable {
             let dateKey: String
             let playerEntries: [(fullID: String, fpts: Double, lookup: [String: Double])]
+            var available: Bool = false
+            var final: Bool = false
         }
 
         // Flatten all (dateKey, gameID) pairs for concurrent fetch
         var allGameFetches: [(dateKey: String, gameID: String)] = []
-        for (dateKey, gameIDs) in gamesByDate {
-            for gameID in gameIDs {
+        var seenGameIDs = Set<String>()
+        for dateKey in gamesByDate.keys.sorted() {
+            for gameID in gamesByDate[dateKey] ?? [] where seenGameIDs.insert(gameID).inserted {
                 allGameFetches.append((dateKey, gameID))
             }
         }
@@ -2676,6 +2710,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
         var dailyBreakdown: [String: [String: Double]] = [:]
         var dailyStats: [String: [String: [String: Double]]] = [:]
 
+        var boxesAvailable = true
         await withTaskGroup(of: BoxScoreResult.self) { group in
             for fetch in allGameFetches {
                 group.addTask {
@@ -2702,11 +2737,18 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                     }
 
                     if sport == "NFL" || sport == "CFB" {
+                        let box = json["boxscore"] as? [String: Any]
+                        let hasPlayers = !(box?["players"] as? [[String: Any]] ?? []).isEmpty
+                        let complete = footballFinalBoxScoreIsComplete(json, allowExtraAthleteRows: sport == "CFB")
+                        let header = json["header"] as? [String: Any]
+                        let competition = (header?["competitions"] as? [[String: Any]])?.first
+                        let status = competition?["status"] as? [String: Any]
+                        let post = (status?["type"] as? [String: Any])?["state"] as? String == "post"
                         return BoxScoreResult(
                             dateKey: fetch.dateKey,
                             playerEntries: Self.parseFootballSummaryEntries(
                                 json: json, prefix: prefix, restrictTo: restrictToPlayerIDs
-                            )
+                            ), available: hasPlayers && (!post || complete), final: complete
                         )
                     }
 
@@ -2740,6 +2782,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             }
 
             for await result in group {
+                boxesAvailable = boxesAvailable && result.available
+                allGamesFinal = allGamesFinal && result.final
                 for entry in result.playerEntries {
                     totalPoints[entry.fullID, default: 0] += entry.fpts
                     for (key, val) in entry.lookup {
@@ -2750,6 +2794,16 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         dailyStats[result.dateKey, default: [:]][entry.fullID, default: [:]][key, default: 0] += val
                     }
                 }
+            }
+        }
+
+        if sport == "CFB" {
+            // A missing/partial final box must retry instead of overwriting
+            // a good week with a smaller, apparently finished result.
+            guard boxesAvailable else { throw URLError(.cannotParseResponse) }
+            let cutoff = calendar.date(byAdding: .day, value: 1, to: weekEndDate) ?? weekEndDate
+            if Date() >= cutoff && allGamesFinal && !allGameFetches.isEmpty {
+                for id in totalPoints.keys { totalStats[id, default: [:]]["_CFB_FINAL"] = 1 }
             }
         }
 
