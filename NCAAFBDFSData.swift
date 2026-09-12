@@ -260,7 +260,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         finalPlayers = await supplementMissingDKContributors(
             into: finalPlayers,
             teamRefs: teamRefs,
-            teamToGameID: teamToGameID
+            teamToGameID: teamToGameID,
+            slateSalaries: showdownOnlyDay ? dkShowdownSalaries : realSalaries
         )
         let projectedPlayers = await attachGameLogProjections(to: finalPlayers)
         print("[MEM] CFB after game logs: \(MemoryFootprint.megabytes) MB")
@@ -1024,7 +1025,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     private func supplementMissingDKContributors(
         into players: [DFSPlayer],
         teamRefs: [(id: String, abbreviation: String)],
-        teamToGameID: [String: String]
+        teamToGameID: [String: String],
+        slateSalaries: [String: Int]
     ) async -> [DFSPlayer] {
         let priced = await RotoGrindersSalaryProvider.shared.fetchPricedEntries(sport: "cfb")
         guard !priced.isEmpty else { return players }
@@ -1039,12 +1041,57 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             if !missing.isEmpty { gapsByTeam[teamID] = Array(missing) }
         }
         guard !gapsByTeam.isEmpty else { return players }
-        // Cap the blast radius: a systemic name-matching regression would
-        // otherwise fan out to every team on a full Saturday.
-        let teamsToFix = gapsByTeam.keys.sorted { (gapsByTeam[$0]?.first?.salary ?? 0) > (gapsByTeam[$1]?.first?.salary ?? 0) }.prefix(6)
         let abbrevByID = Dictionary(teamRefs.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { a, _ in a })
+        func price(_ entry: RotoGrindersSalaryProvider.DKPricedEntry, espnName: String) -> Int {
+            // Price from THIS slate's salary map, exactly like every roster
+            // player. The merged priced list carries the highest DK price
+            // across the day's slates — Underwood's $9,800 showdown FLEX
+            // price landed on the $6,700 classic slate (Sep 12 2026).
+            // Showdown builds re-price by name.
+            RotoGrindersSalaryProvider.lookupSalary(espnName: espnName, in: slateSalaries)
+                ?? RotoGrindersSalaryProvider.lookupSalary(espnName: entry.name, in: slateSalaries)
+                ?? entry.salary
+        }
 
-        let added: [DFSPlayer] = await withTaskGroup(of: [DFSPlayer].self) { group in
+        // Phase A: one ESPN search per missing player (cheap — every team
+        // on the slate can be covered). The team-capped core fallback below
+        // dropped Michigan entirely once Underwood's classic price fell
+        // below the six highest-priced gaps elsewhere.
+        let searchWanted: [(teamID: String, entry: RotoGrindersSalaryProvider.DKPricedEntry)] = gapsByTeam
+            .flatMap { teamID, entries in entries.map { (teamID, $0) } }
+            .sorted { $0.1.salary > $1.1.salary }
+            .prefix(48)
+            .map { $0 }
+        var added: [DFSPlayer] = await withTaskGroup(of: DFSPlayer?.self) { group in
+            for item in searchWanted {
+                let abbrev = abbrevByID[item.teamID] ?? ""
+                let gameID = teamToGameID[abbrev]
+                group.addTask {
+                    guard let hit = await self.searchCFBAthlete(name: item.entry.name, teamID: item.teamID) else { return nil }
+                    var p = DFSPlayer(
+                        id: "cfb-\(hit.id)", name: hit.name, team: abbrev,
+                        position: item.entry.position.isEmpty ? "WR" : item.entry.position,
+                        salary: price(item.entry, espnName: hit.name), projectedPoints: 0,
+                        gameID: gameID, injuryStatus: nil
+                    )
+                    p.isConfirmedActive = true
+                    return p
+                }
+            }
+            var acc: [DFSPlayer] = []
+            for await p in group { if let p { acc.append(p) } }
+            return acc
+        }
+        let resolvedKeys = Set(added.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
+        for teamID in gapsByTeam.keys {
+            gapsByTeam[teamID] = gapsByTeam[teamID]?.filter { !resolvedKeys.contains($0.normalizedName) }
+            if gapsByTeam[teamID]?.isEmpty == true { gapsByTeam[teamID] = nil }
+        }
+
+        // Phase B: whatever search couldn't place, resolve from the team's
+        // core athletes list. Capped — this path is ~110 requests per team.
+        let teamsToFix = gapsByTeam.keys.sorted { (gapsByTeam[$0]?.first?.salary ?? 0) > (gapsByTeam[$1]?.first?.salary ?? 0) }.prefix(6)
+        let coreAdded: [DFSPlayer] = await withTaskGroup(of: [DFSPlayer].self) { group in
             for teamID in teamsToFix {
                 guard let wanted = gapsByTeam[teamID] else { continue }
                 let abbrev = abbrevByID[teamID] ?? ""
@@ -1060,7 +1107,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
                         var p = DFSPlayer(
                             id: "cfb-\(match.id)", name: match.name, team: abbrev,
                             position: entry.position.isEmpty ? match.position : entry.position,
-                            salary: entry.salary, projectedPoints: 0,
+                            salary: price(entry, espnName: match.name), projectedPoints: 0,
                             gameID: gameID, injuryStatus: match.injuryStatus
                         )
                         p.isConfirmedActive = true
@@ -1073,6 +1120,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             for await batch in group { acc.append(contentsOf: batch) }
             return acc
         }
+        let addedIDs = Set(added.map(\.id))
+        added.append(contentsOf: coreAdded.filter { !addedIDs.contains($0.id) })
         guard !added.isEmpty else {
             print("[CFB-DFS] Roster gap: \(gapsByTeam.values.map(\.count).reduce(0, +)) DK-priced contributor(s) unmatched, none resolvable from the core API")
             return players
@@ -1085,6 +1134,41 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     /// Core-API athlete list for one team (id, name, position, injury).
     /// The list endpoint returns refs only, so each athlete costs a fetch —
     /// used sparingly, for teams whose site roster is demonstrably short.
+    /// ESPN's site search resolves a college player by name in one request
+    /// (id, display name, team). Accepts only college-football hits whose
+    /// team relationship matches `teamID`, so a same-named player at
+    /// another school can't be pulled onto this roster.
+    private func searchCFBAthlete(name: String, teamID: String) async -> (id: String, name: String)? {
+        var comps = URLComponents(string: "https://site.web.api.espn.com/apis/common/v3/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "query", value: name),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "type", value: "player")
+        ]
+        guard let url = comps?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return nil }
+        let wantedKey = RotoGrindersSalaryProvider.normalizeName(name)
+        for item in items {
+            guard (item["league"] as? String) == "college-football",
+                  let id = item["id"] as? String,
+                  let displayName = item["displayName"] as? String else { continue }
+            let teams = (item["teamRelationships"] as? [[String: Any]]) ?? []
+            let onTeam = teams.contains { (($0["core"] as? [String: Any])?["id"] as? String) == teamID }
+            guard onTeam else { continue }
+            let key = RotoGrindersSalaryProvider.normalizeName(displayName)
+            if key == wantedKey || RotoGrindersSalaryProvider.stripNameSuffix(key) == RotoGrindersSalaryProvider.stripNameSuffix(wantedKey) {
+                return (id, displayName)
+            }
+        }
+        return nil
+    }
+
     private func fetchCFBCoreAthletes(teamID: String) async -> [(id: String, name: String, position: String, injuryStatus: String?)] {
         let year = Calendar.current.component(.year, from: Date())
         guard let listURL = URL(string: "https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/\(year)/teams/\(teamID)/athletes?limit=250"),

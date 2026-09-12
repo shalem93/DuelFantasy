@@ -2762,21 +2762,28 @@ actor RotoGrindersSalaryProvider {
     func fetchPricedEntries(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [DKPricedEntry] {
         let master = await fetchSlateMaster(sport: sport, date: date)
         guard !master.isEmpty else { return [] }
-        let paths = master.values.compactMap { slate -> String? in
-            guard slate.type == "classic" || slate.type == "showdown" else { return nil }
-            return slate.slate_path
+        var pathType: [String: String] = [:]
+        for slate in master.values {
+            guard slate.type == "classic" || slate.type == "showdown", let path = slate.slate_path else { continue }
+            // A path shared by a classic and a showdown slate counts as classic.
+            if pathType[path] != "classic" { pathType[path] = slate.type ?? "" }
         }
-        guard !paths.isEmpty else { return [] }
-        let allRecords = await withTaskGroup(of: [RGSlateDetailRecord].self, returning: [RGSlateDetailRecord].self) { group in
-            for path in Set(paths) {
-                group.addTask { await self.fetchSlateDetail(slatePath: path) }
+        guard !pathType.isEmpty else { return [] }
+        let allRecords = await withTaskGroup(of: (String, [RGSlateDetailRecord]).self, returning: [(String, RGSlateDetailRecord)].self) { group in
+            for (path, type) in pathType {
+                group.addTask { (type, await self.fetchSlateDetail(slatePath: path)) }
             }
-            var merged: [RGSlateDetailRecord] = []
-            for await chunk in group { merged.append(contentsOf: chunk) }
+            var merged: [(String, RGSlateDetailRecord)] = []
+            for await (type, chunk) in group { merged.append(contentsOf: chunk.map { (type, $0) }) }
             return merged
         }
+        // Classic prices are the canonical "who matters" signal; showdown
+        // (captain-mode FLEX) prices run ~50% higher and only fill in names
+        // no classic slate carries. Within a type keep the highest price.
         var byKey: [String: DKPricedEntry] = [:]
-        for record in allRecords {
+        var keyIsClassic: Set<String> = []
+        for (type, record) in allRecords.sorted(by: { $0.0 == "classic" && $1.0 != "classic" }) {
+            let isClassic = type == "classic"
             guard let first = record.player?.first_name,
                   let last = record.player?.last_name,
                   let rgTeamID = record.player?.team_id,
@@ -2791,8 +2798,10 @@ actor RotoGrindersSalaryProvider {
             let key = Self.normalizeName(name)
             let entry = DKPricedEntry(name: name, normalizedName: key, team: abbrev.uppercased(),
                                       position: (record.player?.position ?? "").uppercased(), salary: util)
-            if let existing = byKey[key], existing.salary >= util { continue }
+            if keyIsClassic.contains(key), !isClassic { continue }
+            if let existing = byKey[key], existing.salary >= util, keyIsClassic.contains(key) == isClassic { continue }
             byKey[key] = entry
+            if isClassic { keyIsClassic.insert(key) }
         }
         return Array(byKey.values)
     }
