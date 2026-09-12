@@ -1568,6 +1568,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             var interceptions: Int = 0
             var completions: Int = 0
             var passAttempts: Int = 0
+            var carries: Int = 0
             var rushYards: Int = 0
             var rushTDs: Int = 0
             var receptions: Int = 0
@@ -1634,6 +1635,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                         accumulated[athleteID]?.interceptions += intStat("INT")
 
                     case "rushing":
+                        accumulated[athleteID]?.carries += intStat("CAR")
                         accumulated[athleteID]?.rushYards += intStat("YDS")
                         accumulated[athleteID]?.rushTDs += intStat("TD")
                         accumulated[athleteID]?.fumblesLost += intStat("FUM")
@@ -1699,6 +1701,9 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                     var ex: [String: Int] = [:]
                     if stats.interceptions > 0 { ex["INT"] = stats.interceptions }
                     if stats.fumblesLost > 0 { ex["FUML"] = stats.fumblesLost }
+                    // Carries: a back's volume is the read that yardage alone
+                    // hides (14 carries for 40 yds vs 4 for 40).
+                    if stats.carries > 0 { ex["CAR"] = stats.carries }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,

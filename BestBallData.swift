@@ -629,7 +629,7 @@ enum BestBallLineupConfig {
         case "NBA": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
         case "MLB" where isPitcher: return ["IP", "K", "ER", "W", "SV"]
         case "MLB": return ["H", "AB", "HR", "RBI", "R", "BB", "K", "SB"]
-        case "NFL", "CFB": return ["PYDS", "PTD", "INT", "RYDS", "RTD", "REC", "RECYDS", "RECTD"]
+        case "NFL", "CFB": return ["PYDS", "PTD", "INT", "CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD"]
         case "EPL": return ["G", "A", "SOT", "SH", "SV", "GA", "CS", "W", "TKL", "INT", "YC", "RC", "CRS", "PAS", "FD", "FC"]
         default: return []
         }
@@ -3117,6 +3117,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         out["PTD", default: 0] += raw["TD"] ?? 0
                         out["INT", default: 0] += raw["INT"] ?? 0
                     case "rushing":
+                        // CAR is display-only (never scored) — see the
+                        // scorer's key list, which doesn't include it.
+                        out["CAR", default: 0] += raw["CAR"] ?? 0
                         out["RYDS", default: 0] += raw["YDS"] ?? 0
                         out["RTD", default: 0] += raw["TD"] ?? 0
                     case "receiving":

@@ -68,7 +68,10 @@ enum DFSStatChipBuilder {
             chips.append(DFSStatChip(value: "\(stats.points)", label: "PASS YDS"))
             if stats.steals > 0 { chips.append(DFSStatChip(value: "\(stats.steals)", label: "PASS TD")) }
         }
-        if stats.rebounds != 0 || stats.blocks > 0 {
+        if stats.rebounds != 0 || stats.blocks > 0 || (stats.extraStats?["CAR"] ?? 0) > 0 {
+            if let car = stats.extraStats?["CAR"], car > 0 {
+                chips.append(DFSStatChip(value: "\(car)", label: "CAR"))
+            }
             chips.append(DFSStatChip(value: "\(stats.rebounds)", label: "RUSH YDS"))
             if stats.blocks > 0 { chips.append(DFSStatChip(value: "\(stats.blocks)", label: "RUSH TD")) }
         }

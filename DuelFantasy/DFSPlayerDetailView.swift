@@ -1407,6 +1407,9 @@ struct DFSPlayerDetailView: View {
                         Text("RuYD").frame(width: 36, alignment: .trailing)
                         Text("RuTD").frame(width: 34, alignment: .trailing)
                     } else {
+                        // Carries next to rushing yards — volume is the read
+                        // yardage alone hides (14 for 40 vs 4 for 40).
+                        Text("CAR").frame(width: 28, alignment: .trailing)
                         Text("RuYD").frame(width: 36, alignment: .trailing)
                         Text("RuTD").frame(width: 34, alignment: .trailing)
                         Text("REC").frame(width: 28, alignment: .trailing)
@@ -1436,6 +1439,7 @@ struct DFSPlayerDetailView: View {
                             Text("\(log.steals)").frame(width: 36, alignment: .trailing)
                             Text("\(log.blocks)").frame(width: 34, alignment: .trailing)
                         } else {
+                            Text("\(log.extraStats?["CAR"] ?? 0)").frame(width: 28, alignment: .trailing)
                             Text("\(log.steals)").frame(width: 36, alignment: .trailing)
                             Text("\(log.blocks)").frame(width: 34, alignment: .trailing)
                             Text("\(log.turnovers)").frame(width: 28, alignment: .trailing)

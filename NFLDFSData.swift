@@ -1143,7 +1143,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
         // Accumulate stats by player across all stat categories
         var playerStatAccum: [String: (name: String, passYards: Double, passTDs: Double, ints: Double,
-                                        rushYards: Double, rushTDs: Double,
+                                        carries: Double, rushYards: Double, rushTDs: Double,
                                         receptions: Double, recYards: Double, recTDs: Double,
                                         fumblesLost: Double, twoPointConv: Double,
                                         fgMade: Double, fgAtt: Double, patMade: Double, patAtt: Double,
@@ -1172,7 +1172,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     if playerStatAccum[playerID] == nil {
                         playerStatAccum[playerID] = (name: athleteName,
                             passYards: 0, passTDs: 0, ints: 0,
-                            rushYards: 0, rushTDs: 0,
+                            carries: 0, rushYards: 0, rushTDs: 0,
                             receptions: 0, recYards: 0, recTDs: 0,
                             fumblesLost: 0, twoPointConv: 0,
                             fgMade: 0, fgAtt: 0, patMade: 0, patAtt: 0,
@@ -1207,6 +1207,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         } else if categoryName == "rushing" {
                             let val = Double(rawValue) ?? 0
                             switch upperLabel {
+                            case "CAR": playerStatAccum[playerID]?.carries += val
                             case "YDS": playerStatAccum[playerID]?.rushYards += val
                             case "TD": playerStatAccum[playerID]?.rushTDs += val
                             default: break
@@ -1285,6 +1286,8 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     var ex: [String: Int] = [:]
                     if stats.ints > 0 { ex["INT"] = Int(stats.ints) }
                     if stats.fumblesLost > 0 { ex["FUML"] = Int(stats.fumblesLost) }
+                    // Carries: volume is the read raw yardage hides.
+                    if stats.carries > 0 { ex["CAR"] = Int(stats.carries) }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,

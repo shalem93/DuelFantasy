@@ -7483,6 +7483,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             let passYds = line["passingYards"] ?? 0
             let passTD = line["passingTouchdowns"] ?? 0
             let ints = line["interceptions"] ?? 0
+            let carries = line["rushingAttempts"] ?? 0
             let rushYds = line["rushingYards"] ?? 0
             let rushTD = line["rushingTouchdowns"] ?? 0
             let rec = line["receptions"] ?? 0
@@ -7500,6 +7501,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             if recYds >= 100 { fpts += 3 }
 
             logs.append(DFSPlayerGameLog(
+                extraStats: carries > 0 ? ["CAR": Int(carries)] : nil,
                 id: eventID,
                 date: displayFormatter.string(from: date),
                 sortDate: date,
