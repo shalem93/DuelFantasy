@@ -1422,10 +1422,13 @@ struct DFSPlayerDetailView: View {
                 .foregroundStyle(.secondary)
 
                 ForEach(gameLogs) { log in
+                    let isLiveRow = (log.extraStats?["_LIVE"] ?? 0) == 1
                     HStack(spacing: 0) {
                         Text(log.date)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.caption.weight(isLiveRow ? .bold : .regular))
+                            .foregroundStyle(isLiveRow ? Color.red : Color.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .frame(width: 40, alignment: .leading)
                         Text(log.opponent)
                             .font(.caption.weight(.medium))

@@ -7309,7 +7309,17 @@ nonisolated struct ESPNPlayerGameLogProvider {
         }
 
         if cleanedID.hasPrefix("nfl-") || cleanedID.hasPrefix("cfb-") {
-            let log = parseFootballGameLog(json: json, limit: limit)
+            var log = parseFootballGameLog(json: json, limit: limit)
+            // ESPN's gamelog only lists FINISHED games, so a player mid-game
+            // shows nothing for today. Pull the in-progress line separately
+            // and put it on top.
+            let currentSeason = Calendar.current.component(.year, from: Date())
+            if season == nil || season == currentSeason,
+               let live = await fetchLiveFootballGameLogRow(
+                    espnID: espnID, sportPath: sportPath,
+                    existingEventIDs: Set(log.map(\.id))) {
+                log = Array(([live] + log).prefix(limit))
+            }
             // ESPN's gamelog endpoint has NO preseason — in August every
             // NFL log came back empty even for players who just played.
             // Build one from team schedule + box scores instead. Only for
@@ -7328,6 +7338,128 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
     /// Preseason NFL game log from team schedule (seasontype=1) + game
     /// summaries — same schedule→box-score approach as the soccer log.
+    /// The in-progress game as a game-log row. ESPN's `gamelog` endpoint
+    /// only publishes finished games, so a player sitting in the 2nd quarter
+    /// shows an empty "today". The athlete eventlog names the current event
+    /// even while it's live; the game summary then carries the box-score
+    /// line, opponent and clock in one call.
+    private func fetchLiveFootballGameLogRow(
+        espnID: String, sportPath: String, existingEventIDs: Set<String>
+    ) async -> DFSPlayerGameLog? {
+        let parts = sportPath.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { return nil }
+        let season = Calendar.current.component(.year, from: Date())
+        guard let logURL = URL(string: "https://sports.core.api.espn.com/v2/sports/\(parts[0])/leagues/\(parts[1])/seasons/\(season)/athletes/\(espnID)/eventlog?lang=en"),
+              let (data, response) = try? await session.data(from: logURL),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = (json["events"] as? [String: Any])?["items"] as? [[String: Any]],
+              let newest = items.last,
+              let eventRef = (newest["event"] as? [String: Any])?["$ref"] as? String else { return nil }
+        let eventID = eventRef.split(separator: "?").first?
+            .split(separator: "/").last.map(String.init) ?? ""
+        guard !eventID.isEmpty, !existingEventIDs.contains(eventID) else { return nil }
+
+        guard let sumURL = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/summary?event=\(eventID)"),
+              let (sumData, sumResp) = try? await session.data(from: sumURL),
+              let sumHTTP = sumResp as? HTTPURLResponse, (200..<300).contains(sumHTTP.statusCode),
+              let summary = try? JSONSerialization.jsonObject(with: sumData) as? [String: Any] else { return nil }
+
+        let competition = ((summary["header"] as? [String: Any])?["competitions"] as? [[String: Any]])?.first
+        let statusType = ((competition?["status"] as? [String: Any])?["type"] as? [String: Any])
+        guard (statusType?["state"] as? String) == "in" else { return nil }
+        let clock = (statusType?["shortDetail"] as? String) ?? "LIVE"
+
+        var myTeamID: String?
+        var opponentAbbr = "?"
+        var atVs = "vs"
+        if let players = (summary["boxscore"] as? [String: Any])?["players"] as? [[String: Any]] {
+            for block in players {
+                let teamID = (block["team"] as? [String: Any])?["id"] as? String
+                for category in (block["statistics"] as? [[String: Any]]) ?? [] {
+                    for athlete in (category["athletes"] as? [[String: Any]]) ?? [] {
+                        if ((athlete["athlete"] as? [String: Any])?["id"] as? String) == espnID {
+                            myTeamID = teamID
+                        }
+                    }
+                }
+            }
+        }
+        for competitor in (competition?["competitors"] as? [[String: Any]]) ?? [] {
+            let teamID = (competitor["team"] as? [String: Any])?["id"] as? String
+            if teamID == myTeamID {
+                atVs = (competitor["homeAway"] as? String) == "away" ? "@" : "vs"
+            } else if let abbr = (competitor["team"] as? [String: Any])?["abbreviation"] as? String {
+                opponentAbbr = abbr
+            }
+        }
+
+        var stat: [String: Double] = [:]
+        if let players = (summary["boxscore"] as? [String: Any])?["players"] as? [[String: Any]] {
+            for block in players {
+                for category in (block["statistics"] as? [[String: Any]]) ?? [] {
+                    let name = ((category["name"] as? String) ?? "").lowercased()
+                    guard let labels = category["labels"] as? [String],
+                          let athletes = category["athletes"] as? [[String: Any]] else { continue }
+                    for athlete in athletes {
+                        guard ((athlete["athlete"] as? [String: Any])?["id"] as? String) == espnID,
+                              let values = athlete["stats"] as? [String] else { continue }
+                        func value(_ label: String) -> Double {
+                            guard let i = labels.firstIndex(of: label), i < values.count else { return 0 }
+                            return Double(values[i].replacingOccurrences(of: ",", with: "")) ?? 0
+                        }
+                        switch name {
+                        case "passing":
+                            stat["passYds", default: 0] += value("YDS")
+                            stat["passTD", default: 0] += value("TD")
+                            stat["int", default: 0] += value("INT")
+                        case "rushing":
+                            stat["car", default: 0] += value("CAR")
+                            stat["rushYds", default: 0] += value("YDS")
+                            stat["rushTD", default: 0] += value("TD")
+                        case "receiving":
+                            stat["rec", default: 0] += value("REC")
+                            stat["recYds", default: 0] += value("YDS")
+                            stat["recTD", default: 0] += value("TD")
+                        case "fumbles":
+                            stat["fumLost", default: 0] += value("LOST")
+                        default: break
+                        }
+                    }
+                }
+            }
+        }
+        guard !stat.isEmpty else { return nil }
+
+        let passYds = stat["passYds"] ?? 0, passTD = stat["passTD"] ?? 0, ints = stat["int"] ?? 0
+        let rushYds = stat["rushYds"] ?? 0, rushTD = stat["rushTD"] ?? 0
+        let rec = stat["rec"] ?? 0, recYds = stat["recYds"] ?? 0, recTD = stat["recTD"] ?? 0
+        let fumLost = stat["fumLost"] ?? 0, carries = stat["car"] ?? 0
+        var fpts = passYds * 0.04 + passTD * 4 - ints * 1
+            + rushYds * 0.1 + rushTD * 6
+            + rec * 1 + recYds * 0.1 + recTD * 6
+            - fumLost * 1
+        if passYds >= 300 { fpts += 3 }
+        if rushYds >= 100 { fpts += 3 }
+        if recYds >= 100 { fpts += 3 }
+
+        var extras: [String: Int] = ["_LIVE": 1]
+        if carries > 0 { extras["CAR"] = Int(carries) }
+        return DFSPlayerGameLog(
+            extraStats: extras,
+            id: eventID,
+            date: clock,
+            sortDate: Date(),
+            opponent: "\(atVs) \(opponentAbbr)",
+            minutes: "",
+            points: Int(passYds), rebounds: Int(passTD), assists: Int(ints),
+            steals: Int(rushYds), blocks: Int(rushTD), turnovers: Int(rec),
+            fgm: Int(recYds), fga: Int(recTD), threePM: Int(fumLost),
+            threePA: 0, ftm: 0, fta: 0,
+            fantasyPoints: (fpts * 10).rounded() / 10
+        )
+    }
+
     private func fetchNFLPreseasonGameLog(espnID: String, limit: Int) async -> [DFSPlayerGameLog] {
         // 1. Athlete → current team
         guard let athURL = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/football/nfl/athletes/\(espnID)") else { return [] }

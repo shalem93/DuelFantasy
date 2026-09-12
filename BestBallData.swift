@@ -904,13 +904,30 @@ nonisolated enum BestBallScoringEngine {
         var winsByMember: [String: Int] = [:]
         var lossesByMember: [String: Int] = [:]
 
+        // Points-by-week, so an IN-PROGRESS week can be judged. Live rows
+        // are written without a matchupResult (that's stamped when the week
+        // is graded), which left the record frozen at last week's while the
+        // PTS column already counted this week's live points.
+        var pointsByWeek: [Int: [String: Double]] = [:]
+        for score in weeklyScores {
+            pointsByWeek[score.week, default: [:]][score.memberID] = score.totalPoints
+        }
         for score in weeklyScores {
             pointsByMember[score.memberID, default: 0] += score.totalPoints
             weeksByMember[score.memberID, default: 0] += 1
-            if scoringMode == .normal {
-                if score.matchupResult == "win" {
+            guard scoringMode == .normal else { continue }
+            if score.matchupResult == "win" {
+                winsByMember[score.memberID, default: 0] += 1
+            } else if score.matchupResult == "loss" {
+                lossesByMember[score.memberID, default: 0] += 1
+            } else if (score.matchupResult ?? "").isEmpty,
+                      let opponentID = score.opponentMemberID,
+                      let opponentPoints = pointsByWeek[score.week]?[opponentID] {
+                // Provisional: whoever is ahead right now. Equal totals
+                // (including a week that hasn't started) count as neither.
+                if score.totalPoints > opponentPoints {
                     winsByMember[score.memberID, default: 0] += 1
-                } else if score.matchupResult == "loss" {
+                } else if score.totalPoints < opponentPoints {
                     lossesByMember[score.memberID, default: 0] += 1
                 }
             }
