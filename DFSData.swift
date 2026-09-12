@@ -2120,6 +2120,14 @@ actor RotoGrindersSalaryProvider {
     private struct RGSlateScheduleBlock: Decodable {
         let id: String?
         let salaries: [RGSlateSalaryEntry]?
+        let team_away: RGSlateTeamRef?
+        let team_home: RGSlateTeamRef?
+    }
+    /// RG's own team ids are NOT ESPN ids (RG "3435" = ESPN "130" for
+    /// Michigan) — match on the hashtag, which is the DK/ESPN abbreviation.
+    private struct RGSlateTeamRef: Decodable {
+        let id: String?
+        let hashtag: String?
     }
     private struct RGSlateSalaryEntry: Decodable {
         let position: String?
@@ -2735,6 +2743,60 @@ actor RotoGrindersSalaryProvider {
     /// 12 per-fight SG slates, soccer matchday → N per-match SG slates).
     /// Each player is unique to a single game on a date, so name-key
     /// dedup never collides.
+    /// A DK-priced player with the ESPN team id RG carries. Used to spot
+    /// contributors ESPN's own site roster omits (Michigan's site roster
+    /// lists 100 athletes and leaves out Bryce Underwood — DK's \$9,800
+    /// starting QB — while the core API's 118-athlete list has him).
+    struct DKPricedEntry: Sendable {
+        let name: String
+        let normalizedName: String
+        /// Team ABBREVIATION (RG "hashtag"), not RG's internal team id.
+        let team: String
+        let position: String
+        let salary: Int
+    }
+
+    /// Every DK-priced player across today's classic + showdown slates for
+    /// a sport, carrying team and position. One fetch of the same slate
+    /// files the salary maps already read.
+    func fetchPricedEntries(sport: String, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [DKPricedEntry] {
+        let master = await fetchSlateMaster(sport: sport, date: date)
+        guard !master.isEmpty else { return [] }
+        let paths = master.values.compactMap { slate -> String? in
+            guard slate.type == "classic" || slate.type == "showdown" else { return nil }
+            return slate.slate_path
+        }
+        guard !paths.isEmpty else { return [] }
+        let allRecords = await withTaskGroup(of: [RGSlateDetailRecord].self, returning: [RGSlateDetailRecord].self) { group in
+            for path in Set(paths) {
+                group.addTask { await self.fetchSlateDetail(slatePath: path) }
+            }
+            var merged: [RGSlateDetailRecord] = []
+            for await chunk in group { merged.append(contentsOf: chunk) }
+            return merged
+        }
+        var byKey: [String: DKPricedEntry] = [:]
+        for record in allRecords {
+            guard let first = record.player?.first_name,
+                  let last = record.player?.last_name,
+                  let rgTeamID = record.player?.team_id,
+                  let salaries = record.schedule?.salaries, !salaries.isEmpty else { continue }
+            let util = salaries.compactMap(\.salary).min() ?? 0
+            guard util > 0 else { continue }
+            let away = record.schedule?.team_away
+            let home = record.schedule?.team_home
+            let abbrev = (rgTeamID == away?.id ? away?.hashtag : home?.hashtag) ?? ""
+            guard !abbrev.isEmpty else { continue }
+            let name = "\(first) \(last)".trimmingCharacters(in: .whitespaces)
+            let key = Self.normalizeName(name)
+            let entry = DKPricedEntry(name: name, normalizedName: key, team: abbrev.uppercased(),
+                                      position: (record.player?.position ?? "").uppercased(), salary: util)
+            if let existing = byKey[key], existing.salary >= util { continue }
+            byKey[key] = entry
+        }
+        return Array(byKey.values)
+    }
+
     func fetchAllShowdownSalaries(sport: String, nameContains: String? = nil, teamFilter: Set<String>? = nil, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         var master = await fetchSlateMaster(sport: sport, date: date)
         // RG sometimes hasn't published the current day's master yet while the

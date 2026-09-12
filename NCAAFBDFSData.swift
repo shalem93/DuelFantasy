@@ -169,7 +169,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             print("[CFB-DFS] Pool trimmed \(rawPool.count) → \(dedupedTrimmed.count) (all DK-priced players kept)")
         }
         let deduped = dedupedTrimmed
-        let finalPlayers: [DFSPlayer]
+        var finalPlayers: [DFSPlayer]
         var showdownOnlyDay = false
         if !realSalaries.isEmpty {
             // Gate on the NEW day's players only — carry-over players
@@ -257,6 +257,11 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         // 2.1 that showed in the app) — so nearly the whole pool projected
         // 0.0. Game logs give a true per-game FPPG for this season and last.
         print("[MEM] CFB after salaries: \(MemoryFootprint.megabytes) MB (\(finalPlayers.count) players)")
+        finalPlayers = await supplementMissingDKContributors(
+            into: finalPlayers,
+            teamRefs: teamRefs,
+            teamToGameID: teamToGameID
+        )
         let projectedPlayers = await attachGameLogProjections(to: finalPlayers)
         print("[MEM] CFB after game logs: \(MemoryFootprint.megabytes) MB")
         let sortedPlayers = projectedPlayers.sorted(by: { $0.salary > $1.salary })
@@ -1008,6 +1013,110 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     ///   3. Team hasn't played yet → last season's average regressed toward
     ///      the salary-implied projection, or salary-implied alone.
     /// Runs 32 requests wide; the cache makes every later slate load free.
+    /// ESPN's site-API team roster — the pool's only source — silently omits
+    /// real contributors: Michigan's carries 100 athletes and leaves out
+    /// Bryce Underwood, DK's \$9,800 starting QB, while the core API's list
+    /// for the same team has 118 and includes him. Rather than pay the core
+    /// API for every team (130+ teams × ~110 athlete fetches), look at who
+    /// DK actually prices: a player in his team's top 8 by salary who matched
+    /// nobody on the roster means that team's roster is short, so fetch just
+    /// that team's core athletes and add the missing players.
+    private func supplementMissingDKContributors(
+        into players: [DFSPlayer],
+        teamRefs: [(id: String, abbreviation: String)],
+        teamToGameID: [String: String]
+    ) async -> [DFSPlayer] {
+        let priced = await RotoGrindersSalaryProvider.shared.fetchPricedEntries(sport: "cfb")
+        guard !priced.isEmpty else { return players }
+        let idByAbbrev = Dictionary(teamRefs.map { ($0.abbreviation.uppercased(), $0.id) }, uniquingKeysWith: { a, _ in a })
+        let known = Set(players.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
+
+        var gapsByTeam: [String: [RotoGrindersSalaryProvider.DKPricedEntry]] = [:]
+        for (abbrev, entries) in Dictionary(grouping: priced, by: \.team) {
+            guard let teamID = idByAbbrev[abbrev] else { continue }
+            let contributors = entries.sorted { $0.salary > $1.salary }.prefix(8)
+            let missing = contributors.filter { !known.contains($0.normalizedName) }
+            if !missing.isEmpty { gapsByTeam[teamID] = Array(missing) }
+        }
+        guard !gapsByTeam.isEmpty else { return players }
+        // Cap the blast radius: a systemic name-matching regression would
+        // otherwise fan out to every team on a full Saturday.
+        let teamsToFix = gapsByTeam.keys.sorted { (gapsByTeam[$0]?.first?.salary ?? 0) > (gapsByTeam[$1]?.first?.salary ?? 0) }.prefix(6)
+        let abbrevByID = Dictionary(teamRefs.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { a, _ in a })
+
+        let added: [DFSPlayer] = await withTaskGroup(of: [DFSPlayer].self) { group in
+            for teamID in teamsToFix {
+                guard let wanted = gapsByTeam[teamID] else { continue }
+                let abbrev = abbrevByID[teamID] ?? ""
+                let gameID = teamToGameID[abbrev]
+                group.addTask {
+                    let athletes = await self.fetchCFBCoreAthletes(teamID: teamID)
+                    guard !athletes.isEmpty else { return [] }
+                    var out: [DFSPlayer] = []
+                    for entry in wanted {
+                        guard let match = athletes.first(where: {
+                            RotoGrindersSalaryProvider.normalizeName($0.name) == entry.normalizedName
+                        }) else { continue }
+                        var p = DFSPlayer(
+                            id: "cfb-\(match.id)", name: match.name, team: abbrev,
+                            position: entry.position.isEmpty ? match.position : entry.position,
+                            salary: entry.salary, projectedPoints: 0,
+                            gameID: gameID, injuryStatus: match.injuryStatus
+                        )
+                        p.isConfirmedActive = true
+                        out.append(p)
+                    }
+                    return out
+                }
+            }
+            var acc: [DFSPlayer] = []
+            for await batch in group { acc.append(contentsOf: batch) }
+            return acc
+        }
+        guard !added.isEmpty else {
+            print("[CFB-DFS] Roster gap: \(gapsByTeam.values.map(\.count).reduce(0, +)) DK-priced contributor(s) unmatched, none resolvable from the core API")
+            return players
+        }
+        print("[CFB-DFS] Roster gap filled from core API: \(added.map { "\($0.name) (\($0.team) \(String($0.salary)))" }.joined(separator: ", "))")
+        var seen = Set(players.map(\.id))
+        return players + added.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Core-API athlete list for one team (id, name, position, injury).
+    /// The list endpoint returns refs only, so each athlete costs a fetch —
+    /// used sparingly, for teams whose site roster is demonstrably short.
+    private func fetchCFBCoreAthletes(teamID: String) async -> [(id: String, name: String, position: String, injuryStatus: String?)] {
+        let year = Calendar.current.component(.year, from: Date())
+        guard let listURL = URL(string: "https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/\(year)/teams/\(teamID)/athletes?limit=250"),
+              let (data, response) = try? await session.data(from: listURL),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return [] }
+        let refs = items.compactMap { ($0["$ref"] as? String)?.replacingOccurrences(of: "http://", with: "https://") }
+        var out: [(id: String, name: String, position: String, injuryStatus: String?)] = []
+        for chunk in stride(from: 0, to: refs.count, by: 16).map({ Array(refs[$0..<min($0 + 16, refs.count)]) }) {
+            let fetched: [(id: String, name: String, position: String, injuryStatus: String?)?] = await withTaskGroup(of: (id: String, name: String, position: String, injuryStatus: String?)?.self) { group in
+                for ref in chunk {
+                    group.addTask {
+                        guard let url = URL(string: ref),
+                              let (d, r) = try? await self.session.data(from: url),
+                              let h = r as? HTTPURLResponse, (200..<300).contains(h.statusCode),
+                              let a = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                              let id = a["id"] as? String,
+                              let name = (a["displayName"] as? String) ?? (a["fullName"] as? String) else { return nil }
+                        let pos = ((a["position"] as? [String: Any])?["abbreviation"] as? String) ?? ""
+                        return (id: id, name: name, position: pos, injuryStatus: nil)
+                    }
+                }
+                var acc: [(id: String, name: String, position: String, injuryStatus: String?)?] = []
+                for await r in group { acc.append(r) }
+                return acc
+            }
+            out.append(contentsOf: fetched.compactMap { $0 })
+        }
+        return out
+    }
+
     private func attachGameLogProjections(to players: [DFSPlayer]) async -> [DFSPlayer] {
         let currentSeason = Calendar.current.component(.year, from: Date())
         let salaryFloor = players.map(\.salary).min() ?? 0
