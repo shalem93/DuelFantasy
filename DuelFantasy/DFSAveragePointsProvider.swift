@@ -131,20 +131,32 @@ actor DFSAveragePointsProvider {
                 let name = DFSAveragePointsProvider.nameKey(player.name)
                 let nickname = player.name.split(separator: " ").last.map { DFSAveragePointsProvider.nameKey(String($0)) }
                 let rows = byName[name] ?? (player.position == "DST" ? nickname.flatMap { byName[$0] } : nil) ?? []
-                let matches = rows.filter { row in
-                    guard DFSAveragePointsProvider.positionsMatch(player.position, row.position, sport: sport) else { return false }
-                    if !["PGA", "UFC", "NASCAR"].contains(sport) {
-                        guard let team = row.teamAbbreviation,
-                              DFSAveragePointsProvider.teamKey(team) == DFSAveragePointsProvider.teamKey(player.team) else { return false }
+                let teamSport = !["PGA", "UFC", "NASCAR"].contains(sport)
+                func candidateRows(requireTeam: Bool) -> [Draftable] {
+                    rows.filter { row in
+                        guard DFSAveragePointsProvider.positionsMatch(player.position, row.position, sport: sport) else { return false }
+                        if teamSport, requireTeam {
+                            guard let team = row.teamAbbreviation,
+                                  DFSAveragePointsProvider.teamKey(team) == DFSAveragePointsProvider.teamKey(player.team) else { return false }
+                        }
+                        guard let gameID = player.gameID, let game = byGame[gameID],
+                              let start = row.competition?.startTime.flatMap(DFSAveragePointsProvider.date) else { return false }
+                        // A player on tomorrow's slate must not inherit a stale
+                        // value from a different date/competition's pool.
+                        return teamSport
+                            ? abs(start.timeIntervalSince(game.startTime)) < 600
+                            : DFSAveragePointsProvider.day(start) == DFSAveragePointsProvider.day(game.startTime)
                     }
-                    guard let gameID = player.gameID, let game = byGame[gameID],
-                          let start = row.competition?.startTime.flatMap(DFSAveragePointsProvider.date) else { return false }
-                    // A player on tomorrow's slate must not inherit a stale
-                    // value from a different date/competition's pool.
-                    return ["PGA", "UFC", "NASCAR"].contains(sport)
-                        ? DFSAveragePointsProvider.day(start) == DFSAveragePointsProvider.day(game.startTime)
-                        : abs(start.timeIntervalSince(game.startTime)) < 600
                 }
+                // DK and ESPN disagree on plenty of college abbreviations
+                // (BAMA/ALA, IL/ILL, TEMP/TEM …) — Ryan Coleman-Williams showed
+                // "— AVG" at $7,900 with a 21.9 FPPG row sitting right there.
+                // The team check only disambiguates same-name players inside
+                // one game, so when it finds nothing fall back to name +
+                // position + kickoff; the single-identity guard below still
+                // rejects any genuinely ambiguous match.
+                var matches = candidateRows(requireTeam: true)
+                if matches.isEmpty, teamSport { matches = candidateRows(requireTeam: false) }
                 let identities = Set(matches.map(\.playerId))
                 let values = Set(matches.compactMap { row in
                     row.draftStatAttributes.first(where: { $0.id == statID })?.number

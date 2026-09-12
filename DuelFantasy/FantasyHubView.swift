@@ -595,7 +595,8 @@ struct FantasyHubView: View {
             }
             .buttonStyle(.plain)
 
-            // Tennis Grand Slam Brackets
+            // Tennis Grand Slam Brackets — hidden between slams
+            if showTennisBracketGameTypeCard {
             NavigationLink {
                 TennisBracketLobbyView(viewModel: tennisBracketViewModel)
             } label: {
@@ -608,6 +609,7 @@ struct FantasyHubView: View {
                 )
             }
             .buttonStyle(.plain)
+            }
 
             // Golf Major Tiers — hidden during the long offseason
             if showGolfTiersGameTypeCard {
@@ -681,6 +683,26 @@ struct FantasyHubView: View {
         case "settled": return .settled
         default: return .open
         }
+    }
+
+    /// Tennis Grand Slam Brackets: four slams a year with a ~4-month gap
+    /// after the US Open. Once the current slam settles the card leaves
+    /// the launcher until the next slam's draw window (past results and
+    /// active entries still reach the lobby through their own sections).
+    /// An unsettled tournament always shows so a live slam never vanishes.
+    private var showTennisBracketGameTypeCard: Bool {
+        if let tournament = tennisBracketViewModel.tournament, tournament.status != "settled" {
+            return true
+        }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let comps = cal.dateComponents([.month, .day], from: Date())
+        let mmdd = (comps.month ?? 1) * 100 + (comps.day ?? 1)
+        // Draw windows: Australian Open (Jan 1–Feb 1), Roland Garros
+        // (May 15–Jun 8), Wimbledon (Jun 20–Jul 15), US Open (Aug 15–Sep 10).
+        let inWindow = (101...201).contains(mmdd) || (515...608).contains(mmdd)
+            || (620...715).contains(mmdd) || (815...910).contains(mmdd)
+        return inWindow && tennisBracketViewModel.tournament == nil
     }
 
     private var playoffTiersCardStatus: GameStatus {
@@ -1233,7 +1255,7 @@ struct FantasyHubView: View {
             let sorted = allEntries.sorted { $0.totalPoints > $1.totalPoints }
             let totalEntries = max(sorted.count, 1)
             if collected[tid] == nil {
-                let rank = (sorted.firstIndex { $0.userID == userID }).map { $0 + 1 } ?? myEntry.rank
+                let rank = fantasyPublicRank(stored: myEntry.rank, points: sorted.map { $0.totalPoints }, computed: sorted.firstIndex { $0.userID == userID }.map { $0 + 1 })
                 let title = derivedFantasyTitle(tid)
                 collected[tid] = DFSResult(
                     id: UUID(), tournamentTitle: title, rank: rank,
@@ -1281,7 +1303,7 @@ struct FantasyHubView: View {
             let sorted = allEntries.sorted { $0.totalPoints > $1.totalPoints }
             let totalEntries = max(sorted.count, 1)
             if collected[tid] == nil {
-                let rank = (sorted.firstIndex { $0.userID == userID }).map { $0 + 1 } ?? myEntry.rank
+                let rank = fantasyPublicRank(stored: myEntry.rank, points: sorted.map { $0.totalPoints }, computed: sorted.firstIndex { $0.userID == userID }.map { $0 + 1 })
                 let title = derivedFantasyTitle(tid)
                 collected[tid] = DFSResult(
                     id: UUID(), tournamentTitle: title, rank: rank,
@@ -1339,7 +1361,7 @@ struct FantasyHubView: View {
             let sorted = allEntries.sorted { $0.totalPoints > $1.totalPoints }
             let totalEntries = max(sorted.count, 1)
             if collected[tid] == nil {
-                let rank = (sorted.firstIndex { $0.userID == userID }).map { $0 + 1 } ?? myEntry.rank
+                let rank = fantasyPublicRank(stored: myEntry.rank, points: sorted.map { $0.totalPoints }, computed: sorted.firstIndex { $0.userID == userID }.map { $0 + 1 })
                 let title = derivedFantasyTitle(tid)
                 collected[tid] = DFSResult(
                     id: UUID(), tournamentTitle: title, rank: rank,
@@ -1424,7 +1446,12 @@ struct FantasyHubView: View {
         // already persisted, contests still in progress, and admin-excluded ones.
         // rrDelta is 0 — fantasy RR is credited separately per VM and isn't shown
         // on these rows — and isFantasyModeTid keeps these tids out of DFS.
-        let alreadyPersisted = Set((dfsRowsResult ?? []).map { $0.tournamentID })
+        // If Source 1 failed we don't know what's already stored — a blind
+        // upsert here rewrote the World Cup row (rank 20, +50) as
+        // "#1 of 1,002 +696" after the bot field was wiped (Sep 12 2026).
+        // Never persist on an unknown server state.
+        let alreadyPersisted: Set<String> = Set((dfsRowsResult ?? []).map { $0.tournamentID })
+        let serverStateKnown = dfsRowsResult != nil
         let activeFantasyTids = activeFantasyTournamentIDs
         // Drop in-progress tournaments from the collected set entirely so a
         // live score push (Soccer Tiers writes the user's row mid-World Cup)
@@ -1435,7 +1462,7 @@ struct FantasyHubView: View {
             return !activeFantasyTids.contains(base)
         }
         let entryName = tennisBracketViewModel.profileName.isEmpty ? "Player" : tennisBracketViewModel.profileName
-        for (tid, result) in collected {
+        for (tid, result) in collected where serverStateKnown {
             guard !tid.contains("#group-"), !tid.hasPrefix("bestball-") else { continue }
             guard !alreadyPersisted.contains(tid), !activeFantasyTids.contains(tid) else { continue }
             guard !isExcludedFantasy(tid) else { continue }
@@ -1570,6 +1597,19 @@ struct FantasyHubView: View {
     /// ones can't back a standings screen. Threshold: fewer than 20 ranked
     /// entries, or the top 25 all sharing at most two scores (a wiped
     /// bracket field reads "16, 16, 16…").
+    /// Rank to show for a public Tiers field. A live sort of the entries
+    /// table is only trustworthy when the field itself is intact; once a
+    /// bot field has been wiped (999 rows at 0.0) the user tops the sort at
+    /// "#1" regardless of where he actually finished. In that case the rank
+    /// stored on his entry row (written at settlement) is the real one.
+    private func fantasyPublicRank(stored: Int, points: [Double], computed: Int?) -> Int {
+        let scored = points.filter { $0 > 0 }
+        let distinct = Set(scored.map { ($0 * 10).rounded() }).count
+        let fieldIntact = scored.count >= 20 && distinct > 2
+        if stored > 0, !fieldIntact { return stored }
+        return computed ?? stored
+    }
+
     private func refreshArchivedFlags(for results: [DFSResult], token: String) async {
         let bases = Set(results.compactMap { r -> String? in
             guard let tid = r.tournamentId else { return nil }

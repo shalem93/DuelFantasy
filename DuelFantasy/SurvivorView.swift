@@ -174,7 +174,7 @@ struct SurvivorPoolView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The \(fee) RR entry fee comes off your RR balance now. Winner takes the whole pot.")
+            Text("The \(fee) RR entry fee only comes off your fantasy score once you're eliminated or the pool is decided. Winner takes the whole pot.")
         }
         .alert("Survivor", isPresented: Binding(
             get: { viewModel.error != nil },

@@ -288,12 +288,11 @@ final class SurvivorViewModel {
             try await SupabaseService.shared.insertSurvivorEntry(
                 poolID: poolID, userID: uid, entryName: name, accessToken: token
             )
-            // Idempotent charge — unique (user_id, ref_id, kind) means a
-            // retry can never double-charge.
-            try await SupabaseService.shared.insertFantasyLedgerRow(
-                userID: uid, refID: poolID, kind: "survivor_entry", rrDelta: -fee, accessToken: token
-            )
-            await refreshFantasyDelta()
+            // The entry fee is NOT charged here. Like Best Ball, it only
+            // hits the fantasy score once the pool result is known for this
+            // user — elimination, or the pool being decided — see
+            // reconcilePoolLedger. (Sep 2026: "my fantasy score should not
+            // be subtracted until I officially am eliminated".)
             await reloadEntries()
             return true
         } catch {
@@ -369,30 +368,58 @@ final class SurvivorViewModel {
 
     // MARK: - RR ledger
 
-    /// Lazy self-payout, mirroring Best Ball: when the pool is decided and
-    /// I'm a winner, insert my payout row (idempotent). A single-entrant
-    /// pool refunds the fee only after Week 1 registration closes.
+    /// Lazy self-settlement, mirroring Best Ball. The ledger is written
+    /// only when this user's outcome is known (every row is idempotent on
+    /// (user_id, ref_id, kind), so re-running is free):
+    ///   • eliminated  → "survivor_entry" −fee lands now, not at join
+    ///   • pool decided and I'm a winner → −fee plus "survivor_payout" for
+    ///     the WHOLE pot (split only when several entries are still alive
+    ///     after Week 18, or everyone busted in the same week)
+    ///   • single-entrant pool after registration closes → nothing to
+    ///     settle; an old build's up-front charge is refunded.
     func singleEntryRefundDue(poolID: String) -> Bool {
         registrationClosed && entriesByPool[poolID]?.count == 1
     }
 
     private func reconcilePoolLedger(poolID: String) async {
-        guard let uid = userID, let token = accessToken, myEntry(poolID: poolID) != nil else { return }
+        guard let uid = userID, let token = accessToken, let mine = myEntry(poolID: poolID) else { return }
         let fee = SurvivorSeason.fee(fromPoolID: poolID)
+        let ledger = (try? await SupabaseService.shared.fetchFantasyLedger(userID: uid, accessToken: token)) ?? []
+        let charged = ledger.contains { $0.refID == poolID && $0.kind == "survivor_entry" }
+        let paid = ledger.contains { $0.refID == poolID && $0.kind == "survivor_payout" }
+        var changed = false
+
         if singleEntryRefundDue(poolID: poolID) {
-            try? await SupabaseService.shared.insertFantasyLedgerRow(
-                userID: uid, refID: poolID, kind: "survivor_payout", rrDelta: fee, accessToken: token
-            )
-            await refreshFantasyDelta()
+            if charged, !paid {
+                try? await SupabaseService.shared.insertFantasyLedgerRow(
+                    userID: uid, refID: poolID, kind: "survivor_payout", rrDelta: fee, accessToken: token
+                )
+                changed = true
+            }
+            if changed { await refreshFantasyDelta() }
             return
         }
-        if let winners = poolWinners(poolID: poolID), winners.contains(where: { $0.entry.userID == uid }) {
+
+        let winners = poolWinners(poolID: poolID)
+        let isWinner = winners?.contains(where: { $0.entry.userID == uid }) ?? false
+        let eliminated = mine.status == "eliminated" || computedEliminationWeek(poolID: poolID, userID: uid) != nil
+        // Outcome known → the fee is realized. Winners are charged at the
+        // same moment they're paid so the net is pot − fee, never both
+        // sides of the entry drifting apart across devices.
+        if (eliminated || isWinner), !charged {
+            try? await SupabaseService.shared.insertFantasyLedgerRow(
+                userID: uid, refID: poolID, kind: "survivor_entry", rrDelta: -fee, accessToken: token
+            )
+            changed = true
+        }
+        if isWinner, !paid {
             let share = poolShare(poolID: poolID)
             try? await SupabaseService.shared.insertFantasyLedgerRow(
                 userID: uid, refID: poolID, kind: "survivor_payout", rrDelta: share, accessToken: token
             )
-            await refreshFantasyDelta()
+            changed = true
         }
+        if changed { await refreshFantasyDelta() }
     }
 
     /// Recompute the shared "fantasy_rr_delta" bucket from the ledger plus
