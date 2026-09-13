@@ -2267,7 +2267,10 @@ final class DFSViewModel {
     /// normal settlement machinery re-grades it from scratch — regenerating the
     /// bot field and re-scoring with the CURRENT (fixed) logic (UFC MVP, golf
     /// bot scoring, etc.). Reverses the old RR so the re-settle's RR is clean.
-    func adminRegradeContest(tournamentID tid: String) async {
+    /// `keepField`: re-score every saved lineup with the CURRENT formula
+    /// (e.g. after a scoring rule change) without regenerating bots — ranks
+    /// move only because points did.
+    func adminRegradeContest(tournamentID tid: String, keepField: Bool = false) async {
         guard let token = accessToken else { return }
         // Reverse the RR the stale result contributed + drop local history.
         let staleRR = dfsHistory.filter { $0.tournamentId == tid }.reduce(0) { $0 + $1.rrDelta }
@@ -2306,11 +2309,12 @@ final class DFSViewModel {
         // saved bots made the regen button a visible no-op. The function
         // aborts safely if it can't get real scores, so a failed re-grade
         // never blanks results.
+        if keepField { LockedTournamentDiskCache.remove(tid) }
         _ = await settleUnsettledPastTournament(
             tournamentID: tid, userEntry: myEntry, token: token,
-            userID: uid, forceRegenerateBots: true
+            userID: uid, forceRegenerateBots: !keepField
         )
-        print("[DFS-\(sport)] Admin re-grade for \(tid) — reversed \(staleRR) RR, re-settled via past-event path")
+        print("[DFS-\(sport)] Admin \(keepField ? "re-score" : "re-grade") for \(tid) — reversed \(staleRR) RR, re-settled via past-event path")
     }
 
     /// Returns a display string for remaining game time for a field entry's players.

@@ -690,7 +690,7 @@ struct ContentView: View {
                 }
                 .tag(0)
 
-            DFSContestView(viewModel: dfsViewModel, nhlViewModel: nhlDFSViewModel, mlbViewModel: mlbDFSViewModel, pgaViewModel: pgaDFSViewModel, eplViewModel: eplDFSViewModel, uclViewModel: uclDFSViewModel, wcViewModel: wcDFSViewModel, ufcViewModel: ufcDFSViewModel, nflViewModel: nflDFSViewModel, cfbViewModel: cfbDFSViewModel, ncaamViewModel: ncaamDFSViewModel, wnbaViewModel: wnbaDFSViewModel, nascarViewModel: nascarDFSViewModel, onDeletePastContest: { tid in deletePastDFSContest(tournamentID: tid) }, onRegradePastContest: { tid in regradePastDFSContest(tournamentID: tid) })
+            DFSContestView(viewModel: dfsViewModel, nhlViewModel: nhlDFSViewModel, mlbViewModel: mlbDFSViewModel, pgaViewModel: pgaDFSViewModel, eplViewModel: eplDFSViewModel, uclViewModel: uclDFSViewModel, wcViewModel: wcDFSViewModel, ufcViewModel: ufcDFSViewModel, nflViewModel: nflDFSViewModel, cfbViewModel: cfbDFSViewModel, ncaamViewModel: ncaamDFSViewModel, wnbaViewModel: wnbaDFSViewModel, nascarViewModel: nascarDFSViewModel, onDeletePastContest: { tid in deletePastDFSContest(tournamentID: tid) }, onRegradePastContest: { tid in regradePastDFSContest(tournamentID: tid) }, onRescorePastContest: { tid in regradePastDFSContest(tournamentID: tid, keepField: true) })
                 .tabItem {
                     Label("DFS", systemImage: "person.3")
                 }
@@ -4194,7 +4194,7 @@ struct ContentView: View {
     /// ADMIN: re-grade a settled contest (regenerate bots + re-score with the
     /// current fixed logic) instead of deleting it. Routes to the owning sport
     /// view model.
-    func regradePastDFSContest(tournamentID tid: String) {
+    func regradePastDFSContest(tournamentID tid: String, keepField: Bool = false) {
         let owner: DFSViewModel = {
             if tid.hasPrefix("nhl-") { return nhlDFSViewModel }
             if tid.hasPrefix("ncaam-") { return ncaamDFSViewModel }
@@ -4210,7 +4210,7 @@ struct ContentView: View {
             if tid.hasPrefix("cfb-") { return cfbDFSViewModel }
             return dfsViewModel
         }()
-        Task { await owner.adminRegradeContest(tournamentID: tid) }
+        Task { await owner.adminRegradeContest(tournamentID: tid, keepField: keepField) }
     }
 
     private func loadMatchesIfNeeded() async {

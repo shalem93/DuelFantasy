@@ -130,6 +130,8 @@ struct DFSContestView: View {
     var onDeletePastContest: (String) -> Void
     /// ADMIN ONLY. Re-grade a past contest (regen bots + re-score) instead of deleting.
     var onRegradePastContest: (String) -> Void
+    /// ADMIN ONLY. Re-score a past contest with the current formula, keeping its field.
+    var onRescorePastContest: (String) -> Void = { _ in }
     @EnvironmentObject private var auth: AuthViewModel
     @Environment(\.scenePhase) private var scenePhase
     /// A past result the admin is confirming deletion of.
@@ -2798,6 +2800,11 @@ struct DFSContestView: View {
                                         .buttonStyle(.plain)
                                         .contextMenu {
                                             if isAdmin, let tid = result.tournamentId {
+                                                Button {
+                                                    onRescorePastContest(tid)
+                                                } label: {
+                                                    Label("Re-score, keep field (admin)", systemImage: "sum")
+                                                }
                                                 Button {
                                                     onRegradePastContest(tid)
                                                 } label: {
