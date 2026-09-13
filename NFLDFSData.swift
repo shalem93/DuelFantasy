@@ -1284,6 +1284,11 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             // Kick / punt return TDs
             pts += stats.returnTDs * 6.0
 
+            // DK yardage bonuses: 300+ pass, 100+ rush, 100+ rec = +3 each
+            if stats.passYards >= 300 { pts += 3.0 }
+            if stats.rushYards >= 100 { pts += 3.0 }
+            if stats.recYards >= 100 { pts += 3.0 }
+
             let roundedPts = (pts * 10).rounded() / 10
 
             var liveStats = DFSPlayerLiveStats(

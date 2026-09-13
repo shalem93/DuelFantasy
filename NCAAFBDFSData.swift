@@ -1768,7 +1768,11 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 Double(stats.fumblesLost) * 1.0 +
                 Double(stats.fgMade) * 3.0 +
                 Double(stats.patMade) * 1.0 +
-                Double(stats.returnTDs) * 6.0
+                Double(stats.returnTDs) * 6.0 +
+                // DK yardage bonuses: 300+ pass, 100+ rush, 100+ rec = +3 each
+                (stats.passYards >= 300 ? 3.0 : 0) +
+                (stats.rushYards >= 100 ? 3.0 : 0) +
+                (stats.recYards >= 100 ? 3.0 : 0)
 
             let roundedPts = (fantasyPoints * 10).rounded() / 10
 
