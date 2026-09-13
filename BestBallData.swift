@@ -629,7 +629,7 @@ enum BestBallLineupConfig {
         case "NBA": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
         case "MLB" where isPitcher: return ["IP", "K", "ER", "W", "SV"]
         case "MLB": return ["H", "AB", "HR", "RBI", "R", "BB", "K", "SB"]
-        case "NFL", "CFB": return ["PYDS", "PTD", "INT", "CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD"]
+        case "NFL", "CFB": return ["PYDS", "PTD", "INT", "CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD", "RETTD"]
         case "EPL": return ["G", "A", "SOT", "SH", "SV", "GA", "CS", "W", "TKL", "INT", "YC", "RC", "CRS", "PAS", "FD", "FC"]
         default: return []
         }
@@ -720,6 +720,7 @@ enum BestBallLineupConfig {
             Pass YDS ×0.04 · Pass TD ×4 · INT ×−1
             Rush YDS ×0.1 · Rush TD ×6
             REC ×1 · Rec YDS ×0.1 · Rec TD ×6 · FUM ×−2
+            Kick/Punt Return TD ×6
             """
         case "EPL":
             return """
@@ -982,12 +983,12 @@ nonisolated enum BestBallScoringEngine {
         passYds: Int, passTD: Int, interceptions: Int,
         rushYds: Int, rushTD: Int,
         recYds: Int, receptions: Int, recTD: Int,
-        fumblesLost: Int
+        fumblesLost: Int, returnTD: Int = 0
     ) -> Double {
         Double(passYds) * 0.04 + Double(passTD) * 4 - Double(interceptions) * 1 +
         Double(rushYds) * 0.1 + Double(rushTD) * 6 +
         Double(recYds) * 0.1 + Double(receptions) * 1 + Double(recTD) * 6 -
-        Double(fumblesLost) * 2
+        Double(fumblesLost) * 2 + Double(returnTD) * 6
     }
 
     /// Soccer (EPL) scoring. Same shape as the Tiers/DFS soccer formula
@@ -3156,8 +3157,11 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         out["RECTD", default: 0] += raw["TD"] ?? 0
                     case "fumbles":
                         out["FUM", default: 0] += raw["LOST"] ?? 0
+                    case "kickReturns", "puntReturns", "kickreturns", "puntreturns":
+                        // Kick / punt return TDs score 6 for the returner.
+                        out["RETTD", default: 0] += raw["TD"] ?? 0
                     default:
-                        // Defensive/interceptions/return categories don't score
+                        // Defensive/interceptions categories don't score
                         // (and their "INT" label must NOT bleed into QB INTs).
                         break
                     }
@@ -3187,7 +3191,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 interceptions: Int(lookup["INT"] ?? 0),
                 rushYds: Int(lookup["RYDS"] ?? 0), rushTD: Int(lookup["RTD"] ?? 0),
                 recYds: Int(lookup["RECYDS"] ?? 0), receptions: Int(lookup["REC"] ?? 0),
-                recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0)
+                recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0),
+                returnTD: Int(lookup["RETTD"] ?? 0)
             )
             return (fullID, fpts, lookup.merging(status) { a, _ in a })
         }

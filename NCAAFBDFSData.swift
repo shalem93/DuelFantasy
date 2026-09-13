@@ -1664,6 +1664,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
             var fgAttempted: Int = 0
             var patMade: Int = 0
             var patAttempted: Int = 0
+            var returnTDs: Int = 0
         }
 
         var accumulated: [String: AccumulatedStats] = [:]
@@ -1738,6 +1739,11 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                         accumulated[athleteID]?.patMade += patm
                         accumulated[athleteID]?.patAttempted += pata
 
+                    case "kickreturns", "puntreturns", "kickReturns", "puntReturns":
+                        // DK: kick / punt return TD = 6. Vernell Brown's two
+                        // return scores (Sep 12 2026) went unscored.
+                        accumulated[athleteID]?.returnTDs += intStat("TD")
+
                     default:
                         break
                     }
@@ -1761,7 +1767,8 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 Double(stats.recTDs) * 6.0 -
                 Double(stats.fumblesLost) * 1.0 +
                 Double(stats.fgMade) * 3.0 +
-                Double(stats.patMade) * 1.0
+                Double(stats.patMade) * 1.0 +
+                Double(stats.returnTDs) * 6.0
 
             let roundedPts = (fantasyPoints * 10).rounded() / 10
 
@@ -1788,6 +1795,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                     // Carries: a back's volume is the read that yardage alone
                     // hides (14 carries for 40 yds vs 4 for 40).
                     if stats.carries > 0 { ex["CAR"] = stats.carries }
+                    if stats.returnTDs > 0 { ex["RETTD"] = stats.returnTDs }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,

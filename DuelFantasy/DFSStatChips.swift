@@ -80,6 +80,9 @@ enum DFSStatChipBuilder {
             chips.append(DFSStatChip(value: "\(stats.fta)", label: "REC YDS"))
             if stats.threePM > 0 { chips.append(DFSStatChip(value: "\(stats.threePM)", label: "REC TD")) }
         }
+        if let ret = stats.extraStats?["RETTD"], ret > 0 {
+            chips.append(DFSStatChip(value: "\(ret)", label: "RET TD"))
+        }
         if stats.turnovers > 0 {
             // extraStats carries the INT/FUML split; older persisted stats
             // only have the combined turnovers count — fall back to "TO".

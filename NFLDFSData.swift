@@ -1149,7 +1149,8 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                                         fgMade: Double, fgAtt: Double, patMade: Double, patAtt: Double,
                                         completions: Double, passAttempts: Double,
                                         targets: Double,
-                                        sacks: Double, defInts: Double, fumRec: Double, defTDs: Double, safeties: Double)] = [:]
+                                        sacks: Double, defInts: Double, fumRec: Double, defTDs: Double, safeties: Double,
+                                        returnTDs: Double)] = [:]
 
         var teamByPlayerID: [String: String] = [:]
         for teamBlock in playersArr {
@@ -1178,7 +1179,8 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             fgMade: 0, fgAtt: 0, patMade: 0, patAtt: 0,
                             completions: 0, passAttempts: 0,
                             targets: 0,
-                            sacks: 0, defInts: 0, fumRec: 0, defTDs: 0, safeties: 0)
+                            sacks: 0, defInts: 0, fumRec: 0, defTDs: 0, safeties: 0,
+                            returnTDs: 0)
                     }
 
                     for (i, label) in labels.enumerated() where i < statsArr.count {
@@ -1245,6 +1247,9 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             case "SFTY", "SAF": playerStatAccum[playerID]?.safeties += val
                             default: break
                             }
+                        } else if categoryName == "kickreturns" || categoryName == "puntreturns" {
+                            // DK: kick / punt return TD = 6 for the returner.
+                            if upperLabel == "TD" { playerStatAccum[playerID]?.returnTDs += Double(rawValue) ?? 0 }
                         }
                     }
                 }
@@ -1276,6 +1281,9 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             pts += stats.fgMade * 3.0
             pts += stats.patMade * 1.0
 
+            // Kick / punt return TDs
+            pts += stats.returnTDs * 6.0
+
             let roundedPts = (pts * 10).rounded() / 10
 
             var liveStats = DFSPlayerLiveStats(
@@ -1288,6 +1296,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     if stats.fumblesLost > 0 { ex["FUML"] = Int(stats.fumblesLost) }
                     // Carries: volume is the read raw yardage hides.
                     if stats.carries > 0 { ex["CAR"] = Int(stats.carries) }
+                    if stats.returnTDs > 0 { ex["RETTD"] = Int(stats.returnTDs) }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,

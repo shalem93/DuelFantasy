@@ -7432,6 +7432,8 @@ nonisolated struct ESPNPlayerGameLogProvider {
                             stat["recTD", default: 0] += value("TD")
                         case "fumbles":
                             stat["fumLost", default: 0] += value("LOST")
+                        case "kickreturns", "puntreturns":
+                            stat["retTD", default: 0] += value("TD")
                         default: break
                         }
                     }
@@ -7443,17 +7445,18 @@ nonisolated struct ESPNPlayerGameLogProvider {
         let passYds = stat["passYds"] ?? 0, passTD = stat["passTD"] ?? 0, ints = stat["int"] ?? 0
         let rushYds = stat["rushYds"] ?? 0, rushTD = stat["rushTD"] ?? 0
         let rec = stat["rec"] ?? 0, recYds = stat["recYds"] ?? 0, recTD = stat["recTD"] ?? 0
-        let fumLost = stat["fumLost"] ?? 0, carries = stat["car"] ?? 0
+        let fumLost = stat["fumLost"] ?? 0, carries = stat["car"] ?? 0, retTD = stat["retTD"] ?? 0
         var fpts = passYds * 0.04 + passTD * 4 - ints * 1
             + rushYds * 0.1 + rushTD * 6
             + rec * 1 + recYds * 0.1 + recTD * 6
-            - fumLost * 1
+            - fumLost * 1 + retTD * 6
         if passYds >= 300 { fpts += 3 }
         if rushYds >= 100 { fpts += 3 }
         if recYds >= 100 { fpts += 3 }
 
         var extras: [String: Int] = ["_LIVE": 1]
         if carries > 0 { extras["CAR"] = Int(carries) }
+        if retTD > 0 { extras["RETTD"] = Int(retTD) }
         return DFSPlayerGameLog(
             extraStats: extras,
             id: eventID,
