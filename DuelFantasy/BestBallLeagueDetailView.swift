@@ -1338,6 +1338,7 @@ struct BestBallLeadersView: View {
     private enum Scope: String, CaseIterable { case all = "All", freeAgents = "Free Agents", mine = "My Team" }
     @State private var scope: Scope = .all
     @State private var positionFilter: String = "All"
+    @State private var searchText: String = ""
     @State private var detailPlayer: BBPlayerRef? = nil
 
     private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
@@ -1350,14 +1351,22 @@ struct BestBallLeadersView: View {
         return ["All"] + ordered
     }
 
-    private var rows: [BestBallViewModel.LeagueLeader] {
-        viewModel.leagueLeaders.filter { row in
+    /// Rows paired with their overall rank so a search or filter keeps
+    /// each player's true league rank instead of renumbering from 1.
+    private var rows: [(rank: Int, row: BestBallViewModel.LeagueLeader)] {
+        let query = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        return viewModel.leagueLeaders.enumerated().compactMap { index, row in
             switch scope {
             case .all: break
-            case .freeAgents: if row.ownerMemberID != nil { return false }
-            case .mine: if row.ownerMemberID != viewModel.myMemberID { return false }
+            case .freeAgents: if row.ownerMemberID != nil { return nil }
+            case .mine: if row.ownerMemberID != viewModel.myMemberID { return nil }
             }
-            return positionFilter == "All" || row.position.uppercased() == positionFilter
+            guard positionFilter == "All" || row.position.uppercased() == positionFilter else { return nil }
+            if !query.isEmpty {
+                let haystack = "\(row.name) \(row.team) \(row.ownerName ?? "")".lowercased()
+                guard haystack.contains(query) else { return nil }
+            }
+            return (index + 1, row)
         }
     }
 
@@ -1365,6 +1374,27 @@ struct BestBallLeadersView: View {
         ScrollView {
             VStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("Search player, team, or owner", text: $searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                     HStack(spacing: 8) {
                         ForEach(Scope.allCases, id: \.self) { s in
                             pill(s.rawValue, selected: scope == s) { scope = s }
@@ -1422,8 +1452,8 @@ struct BestBallLeadersView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
                     } else {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            leaderRow(rank: index + 1, row: row)
+                        ForEach(Array(rows.enumerated()), id: \.element.row.id) { index, item in
+                            leaderRow(rank: item.rank, row: item.row)
                             if index < rows.count - 1 {
                                 Divider().padding(.leading, 46)
                             }

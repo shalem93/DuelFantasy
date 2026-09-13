@@ -301,7 +301,7 @@ final class BestBallViewModel {
         // Never replace a populated board with an empty one — a failed
         // refresh should leave the previous leaders on screen.
         if rows.isEmpty, !leagueLeaders.isEmpty { return }
-        leagueLeaders = Array(rows.prefix(200))
+        leagueLeaders = Array(rows.prefix(500))
         leadersThroughWeek = realWeek
         leadersLoadedAt = Date()
         leadersLoadedKey = key
