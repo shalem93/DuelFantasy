@@ -4998,6 +4998,7 @@ final class DFSViewModel {
         let tournamentDefinitelyOver = Date().timeIntervalSince(lockTime) > definitelyOverDays * 24 * 3600
         
         let snapshot: DFSScoreSnapshot
+        var scoringGamesUsed: [DFSSlateGame] = []
         do {
             let scoringGames: [DFSSlateGame]
             if sport == "NFL" || sport == "CFB" {
@@ -5005,6 +5006,7 @@ final class DFSViewModel {
             } else {
                 scoringGames = isSoccer ? SoccerContestScope.slateGames(for: tournament, in: slateGames) : slateGames
             }
+            scoringGamesUsed = scoringGames
             let fetched = try await scoringProvider.fetchScoreSnapshot(for: scoringGames)
             snapshot = correctMLBTwoWaySnapshot(fetched)
         } catch {
@@ -5032,6 +5034,39 @@ final class DFSViewModel {
             livePlayerStats = snapshot.playerLiveStats
         }
         liveGameInfo = snapshot.gameLiveInfo
+
+        // Score the OTHER entered contests' games too. The snapshot above
+        // covers only the active tournament (one game for a single-game
+        // contest), so every other Active Contests card read "#1 · 0.0"
+        // until the user tapped into it. Fetch the games those contests
+        // need that this pass didn't, and merge their points in — the
+        // cross-tournament rank loop below then covers them at ≥70%.
+        do {
+            let coveredIDs = Set(scoringGamesUsed.map(\.id))
+            var extraGames: [String: DFSSlateGame] = [:]
+            for tid in enteredTournamentIDs where tid != tournament.id {
+                guard let tObj = tournaments.first(where: { $0.id == tid }),
+                      isTournamentLocked(tObj), !isTournamentFinished(tid),
+                      !settledTournaments.contains(tid) else { continue }
+                let needed: [DFSSlateGame]
+                if sport == "NFL" || sport == "CFB" {
+                    needed = SoccerContestScope.games(for: tObj, in: slateGames)
+                } else if isSoccer {
+                    needed = SoccerContestScope.slateGames(for: tObj, in: slateGames)
+                } else {
+                    needed = slateGames
+                }
+                for g in needed where !coveredIDs.contains(g.id) { extraGames[g.id] = g }
+            }
+            if !extraGames.isEmpty,
+               let extra = try? await scoringProvider.fetchScoreSnapshot(for: Array(extraGames.values)),
+               !extra.playerFantasyPoints.isEmpty {
+                livePlayerPoints.merge(extra.playerFantasyPoints) { _, new in new }
+                livePlayerStats.merge(extra.playerLiveStats) { _, new in new }
+                liveGameInfo.merge(extra.gameLiveInfo) { _, new in new }
+                print("[DFS-\(sport)] refreshLive: scored \(extraGames.count) extra game(s) for other entered contests (+\(extra.playerFantasyPoints.count) players)")
+            }
+        }
 
         // Use cached live data for leaderboard when snapshot is empty
         let effectiveSnapshot: DFSScoreSnapshot
