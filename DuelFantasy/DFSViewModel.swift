@@ -5,6 +5,34 @@ enum PlayerSortOrder {
     case salary, average, name, position
 }
 
+/// Locked tournaments' server rows (bot field + salaries + window) never
+/// change until settlement, yet every lobby pre-cache and every tap into a
+/// contest re-downloaded the ~300 KB 2,000-bot JSON — 35 s of shimmer on a
+/// weak cell signal, and a failed download left cards ranked against a
+/// partial field. Once a locked row with bots has been seen it lives here.
+nonisolated enum LockedTournamentDiskCache {
+    private static func url(_ tid: String) -> URL? {
+        let safe = tid.replacingOccurrences(of: "/", with: "_")
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("dfs_locked_tournament_\(safe).json")
+    }
+    static func load(_ tid: String) -> DFSTournamentRecord? {
+        guard let url = url(tid), let data = try? Data(contentsOf: url),
+              let record = try? JSONDecoder().decode(DFSTournamentRecord.self, from: data),
+              let bots = record.botField, !bots.isEmpty else { return nil }
+        return record
+    }
+    static func save(_ record: DFSTournamentRecord) {
+        guard let bots = record.botField, !bots.isEmpty, let url = url(record.id),
+              let data = try? JSONEncoder().encode(record) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+    static func remove(_ tid: String) {
+        guard let url = url(tid) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 @MainActor
 @Observable
 final class DFSViewModel {
@@ -2191,6 +2219,28 @@ final class DFSViewModel {
         var current = settledTournaments
         current.insert(tournamentID)
         settledTournamentData = (try? JSONEncoder().encode(current)) ?? Data()
+        LockedTournamentDiskCache.remove(tournamentID)
+    }
+
+    /// The tournament's server row, served from disk once the contest is
+    /// locked and its bot field has been seen (frozen until settlement).
+    /// `failed` is true only when the network fetch itself errored — a
+    /// caller must not treat that like "no bots saved" and generate a new
+    /// field over the shared one.
+    private func fetchTournamentRecordCached(_ tid: String, token: String) async -> (record: DFSTournamentRecord?, failed: Bool) {
+        let locked = tournaments.first(where: { $0.id == tid }).map { isTournamentLocked($0) } ?? false
+        if locked, !forceIgnoreServerBotsTIDs.contains(tid), let cached = LockedTournamentDiskCache.load(tid) {
+            print("[DFS-\(sport)] \(tid): \(cached.botField?.count ?? 0) saved bots served from disk")
+            return (cached, false)
+        }
+        do {
+            let record = try await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
+            if locked, let record { LockedTournamentDiskCache.save(record) }
+            return (record, false)
+        } catch {
+            print("[DFS-\(sport)] fetchTournament \(tid) failed: \(error.localizedDescription)")
+            return (nil, true)
+        }
     }
 
     /// ADMIN: permanently remove a stuck/ungradeable ACTIVE contest from
@@ -3627,6 +3677,7 @@ final class DFSViewModel {
             return 0
         }
         // 1. Clear the shared server field so other devices regenerate too.
+        LockedTournamentDiskCache.remove(tid)
         try? await SupabaseService.shared.saveBotField(tournamentID: tid, botField: [], accessToken: token)
         // The clear is a silent try? — if it failed, the loader below would
         // re-adopt the old server bots and re-save them (regen no-op). Force
@@ -3650,7 +3701,8 @@ final class DFSViewModel {
             return BotFieldEntry(name: entry.name, playerIDs: entry.playerIDs, playerSalaries: psals.isEmpty ? nil : psals)
         }
         if !botEntries.isEmpty {
-            try? await SupabaseService.shared.saveBotField(tournamentID: tid, botField: botEntries, accessToken: token)
+            LockedTournamentDiskCache.remove(tid)
+        try? await SupabaseService.shared.saveBotField(tournamentID: tid, botField: botEntries, accessToken: token)
             print("[DFS-\(sport)] ADMIN regenerated + saved \(botEntries.count) bots for \(tid)")
         }
         return botEntries.count
@@ -4125,9 +4177,7 @@ final class DFSViewModel {
             var needsResave = false
             let tournamentIsLocked = isTournamentLocked
             if let token = accessToken {
-                let serverTournament = try? await SupabaseService.shared.fetchTournament(
-                    tournamentID: tournament.id, accessToken: token
-                )
+                let serverTournament = await fetchTournamentRecordCached(tournament.id, token: token).record
                 adoptServerWindow(serverTournament, tournamentID: tournament.id)
                 if let sals = serverTournament?.playerSalaries, !sals.isEmpty {
                     tournamentPlayerSalaries[tournament.id] = sals
@@ -4958,6 +5008,7 @@ final class DFSViewModel {
                     print("[DFS-\(sport)] NOT saving bot field for \(tid) — generated field is degenerate (\(uniqueGenerated.count)/\(botEntriesToSave.count) unique; pool=\(activePlayers.count) players)")
                 } else if !botEntriesToSave.isEmpty {
                     Task {
+                        LockedTournamentDiskCache.remove(tid)
                         try? await SupabaseService.shared.saveBotField(
                             tournamentID: tid, botField: botEntriesToSave, accessToken: token
                         )
@@ -5754,8 +5805,16 @@ final class DFSViewModel {
                 )
             }
 
-            // Load saved bots from server
-            let serverTournament = try? await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
+            // Load saved bots from server (disk-cached once locked)
+            let fetched = await fetchTournamentRecordCached(tid, token: token)
+            if fetched.failed, isTournamentLocked(tObj) {
+                // Unknown server state on a locked contest: generating here
+                // would freeze a brand-new field over the real one and rank
+                // the lobby card against whatever partial batch landed first.
+                print("[DFS-\(sport)] Pre-cache: tournament fetch failed for locked \(tid) — retrying next cycle")
+                return
+            }
+            let serverTournament = fetched.record
             adoptServerWindow(serverTournament, tournamentID: tid)
             let savedBots = serverTournament?.botField ?? []
             let realCount = field.filter({ $0.isCurrentUser || $0.isRealUser }).count
@@ -6041,6 +6100,7 @@ final class DFSViewModel {
                     print("[DFS-\(self.sport)] Pre-cache: NOT saving bot field for \(tid) — \(botEntriesToSave.count - nonEmptyToSave.count) empty, \(uniqueToSave.count) unique of \(nonEmptyToSave.count)")
                 } else if !nonEmptyToSave.isEmpty, let saveToken = accessToken {
                     Task {
+                        LockedTournamentDiskCache.remove(tid)
                         try? await SupabaseService.shared.saveBotField(
                             tournamentID: tid, botField: nonEmptyToSave, accessToken: saveToken
                         )
@@ -7442,7 +7502,10 @@ final class DFSViewModel {
     /// user #1 of 3. In both states keep the last published rank instead.
     static func rankIsMeaningful(_ leaderboard: [DFSLeaderboardEntry], userTotal: Double, entryCount: Int) -> Bool {
         guard entryCount > 10 else { return leaderboard.count >= entryCount }
-        if leaderboard.count < min(entryCount, 25) { return false }
+        // "#15" against the first 25 of 2,000 bots is not a rank. Large
+        // contests publish only once (nearly) the whole field is scored.
+        let needed = entryCount > 100 ? (entryCount * 9) / 10 : min(entryCount, 25)
+        if leaderboard.count < needed { return false }
         if userTotal > 0 {
             let field = leaderboard.filter { !$0.isCurrentUser }
             if !field.isEmpty, field.allSatisfy({ $0.points == 0 }) { return false }
