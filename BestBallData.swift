@@ -920,7 +920,7 @@ nonisolated enum BestBallScoringEngine {
                 winsByMember[score.memberID, default: 0] += 1
             } else if score.matchupResult == "loss" {
                 lossesByMember[score.memberID, default: 0] += 1
-            } else if (score.matchupResult ?? "").isEmpty,
+            } else if ["", "pending"].contains(score.matchupResult ?? ""),
                       let opponentID = score.opponentMemberID,
                       let opponentPoints = pointsByWeek[score.week]?[opponentID] {
                 // Provisional: whoever is ahead right now. Equal totals
@@ -1265,6 +1265,10 @@ struct BestBallWeeklyStatsResult {
     let playerStats: [String: [String: Double]]
     let dailyBreakdown: [String: [String: Double]]  // "YYYYMMDD" -> { playerID: points }
     let dailyStats: [String: [String: [String: Double]]]  // "YYYYMMDD" -> { playerID: { stat: val } }
+    /// False when a scoreboard day or a game summary failed to load, so the
+    /// totals are a subset of the week. A partial pass must never overwrite
+    /// a fuller stored total (an EPL preview dropped 84.2 → 13.2 this way).
+    var isComplete: Bool = true
 }
 
 nonisolated protocol BestBallWeeklyScoringProvider {
@@ -2513,6 +2517,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
 
         // Collect game IDs per date
         var gamesByDate: [String: [String]] = [:]  // dateKey -> [gameID]
+        var fetchIncomplete = false
         var date = weekStartDate
         while date <= weekEndDate {
             let dateKey = formatter.string(from: date)
@@ -2522,6 +2527,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             }
             guard let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                // A day we couldn't read may hold games — the week is partial.
+                if date <= Date() { fetchIncomplete = true }
                 date = calendar.date(byAdding: .day, value: 1, to: date) ?? date.addingTimeInterval(86400)
                 continue
             }
@@ -2551,8 +2558,11 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             for gameID in gameIDs {
                 guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/summary?event=\(gameID)") else { continue }
                 guard let (data, response) = try? await session.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { continue }
-                guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    fetchIncomplete = true
+                    continue
+                }
 
                 // Soccer summaries have no boxscore.players — stats live
                 // under rosters[] in a different shape entirely.
@@ -2633,7 +2643,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             playerPoints: totalPoints,
             playerStats: totalStats,
             dailyBreakdown: dailyBreakdown,
-            dailyStats: dailyStats
+            dailyStats: dailyStats,
+            isComplete: !fetchIncomplete
         )
     }
 

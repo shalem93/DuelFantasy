@@ -448,6 +448,16 @@ final class BestBallViewModel {
                     eplFWD: league.eplFwdStarters ?? 2,
                     eplFLEX: league.eplFlexStarters ?? 1
                 )
+                // A partial pass (a scoreboard day or summary failed) that
+                // scores BELOW what's already shown is a subset, not a
+                // correction — keep the stored number and don't write it.
+                let shown = memberID == myMembership.id
+                    ? (leagueMatchupPreviews[league.id]?.myScore ?? 0)
+                    : (leagueMatchupPreviews[league.id]?.opponentScore ?? 0)
+                if !result.isComplete, total < shown {
+                    print("[BestBall] \(league.title) wk\(week): partial fetch scored \(total) < stored \(shown) — keeping stored")
+                    continue
+                }
                 totals[memberID] = (total, result.playerPoints.count)
                 try? await SupabaseService.shared.upsertWeeklyScore(
                     leagueID: league.id, memberID: memberID, week: week,
@@ -2129,6 +2139,13 @@ final class BestBallViewModel {
                     }
                 }
 
+                // Partial fetch below the stored total: subset, not a
+                // correction — leave the stored row alone.
+                let stored = weeklyScores.first { $0.memberID == member.id && $0.week == week }?.totalPoints ?? 0
+                if !result.isComplete, total < stored {
+                    print("[BestBall] wk\(week) \(member.displayName): partial fetch scored \(total) < stored \(stored) — keeping stored")
+                    continue
+                }
                 try await SupabaseService.shared.upsertWeeklyScore(
                     leagueID: leagueID, memberID: member.id, week: week,
                     totalPoints: total, scoringPlayerIDs: scoringIDs,
