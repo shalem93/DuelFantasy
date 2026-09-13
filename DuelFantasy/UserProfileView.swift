@@ -11,6 +11,9 @@ struct UserProfileView: View {
     @State private var dfsTournaments: [String: DFSTournamentRecord] = [:]
     @State private var bestBallResults: [BestBallProfileRow] = []
     @State private var isLoading: Bool = true
+    @State private var friendship: FriendshipRecord?
+    @State private var friendshipLoaded: Bool = false
+    @State private var isSendingFriendRequest: Bool = false
 
     /// Flattened Best Ball entry for the profile section. Built from a
     /// (membership, league, standing) triple so the row has everything it
@@ -90,19 +93,22 @@ struct UserProfileView: View {
                     .background(Color(.systemGray6))
                     .clipShape(Capsule())
 
-                    // Message button — only shown for other users
+                    // Message + Add Friend — only shown for other users
                     if let currentUserID = auth.userID, currentUserID != profile.id {
                         let dmID = SupabaseService.dmConversationID(userA: currentUserID, userB: profile.id)
-                        NavigationLink {
-                            ChatRoomView(leagueId: dmID, title: profile.username)
-                        } label: {
-                            Label("Message", systemImage: "bubble.left.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 8)
-                                .background(brandPurple)
-                                .foregroundStyle(.white)
-                                .clipShape(Capsule())
+                        HStack(spacing: 10) {
+                            NavigationLink {
+                                ChatRoomView(leagueId: dmID, title: profile.username)
+                            } label: {
+                                Label("Message", systemImage: "bubble.left.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 8)
+                                    .background(brandPurple)
+                                    .foregroundStyle(.white)
+                                    .clipShape(Capsule())
+                            }
+                            friendButton(currentUserID: currentUserID)
                         }
                     }
                 }
@@ -451,10 +457,96 @@ struct UserProfileView: View {
         .navigationTitle(profile.username)
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            async let friends: () = loadFriendship()
             await loadUserPicks()
+            await friends
         }
         .refreshable {
             await loadUserPicks()
+            await loadFriendship()
+        }
+    }
+
+    // MARK: - Friends
+
+    /// Add Friend / Requested / Accept / Friends, from the friendships
+    /// table. Same control the chat profile sheet exposes.
+    @ViewBuilder
+    private func friendButton(currentUserID: String) -> some View {
+        let status = friendship?.status ?? ""
+        if status == "accepted" {
+            Label("Friends", systemImage: "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(.systemGray5))
+                .foregroundStyle(.secondary)
+                .clipShape(Capsule())
+        } else if status == "pending", friendship?.requesterID == currentUserID {
+            Label("Requested", systemImage: "clock")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(.systemGray5))
+                .foregroundStyle(.secondary)
+                .clipShape(Capsule())
+        } else {
+            let incoming = status == "pending"
+            Button {
+                Task { incoming ? await acceptFriend() : await sendFriendRequest() }
+            } label: {
+                HStack(spacing: 6) {
+                    if isSendingFriendRequest {
+                        ProgressView().tint(brandPurple)
+                    } else {
+                        Image(systemName: incoming ? "person.crop.circle.badge.checkmark" : "person.badge.plus")
+                    }
+                    Text(incoming ? "Accept" : "Add Friend")
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(brandPurple.opacity(0.12))
+                .foregroundStyle(brandPurple)
+                .clipShape(Capsule())
+            }
+            .disabled(isSendingFriendRequest || !friendshipLoaded)
+        }
+    }
+
+    private func loadFriendship() async {
+        guard let uid = auth.userID else { return }
+        let rows = (try? await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: accessToken)) ?? []
+        friendship = rows.first { $0.requesterID == profile.id || $0.addresseeID == profile.id }
+        friendshipLoaded = true
+    }
+
+    private func sendFriendRequest() async {
+        guard let uid = auth.userID else { return }
+        isSendingFriendRequest = true
+        defer { isSendingFriendRequest = false }
+        do {
+            try await SupabaseService.shared.sendFriendRequest(fromUserID: uid, toUserID: profile.id, accessToken: accessToken)
+            Haptics.medium()
+            await loadFriendship()
+            if friendship == nil {
+                friendship = FriendshipRecord(id: "", requesterID: uid, addresseeID: profile.id, status: "pending", createdAt: Date())
+            }
+        } catch {
+            print("[UserProfile] friend request failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func acceptFriend() async {
+        guard let id = friendship?.id, !id.isEmpty else { return }
+        isSendingFriendRequest = true
+        defer { isSendingFriendRequest = false }
+        do {
+            try await SupabaseService.shared.acceptFriendRequest(friendshipID: id, accessToken: accessToken)
+            Haptics.medium()
+            await loadFriendship()
+        } catch {
+            print("[UserProfile] accept failed: \(error.localizedDescription)")
         }
     }
 
