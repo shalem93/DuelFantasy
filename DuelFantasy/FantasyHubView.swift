@@ -691,8 +691,17 @@ struct FantasyHubView: View {
     /// active entries still reach the lobby through their own sections).
     /// An unsettled tournament always shows so a live slam never vanishes.
     private var showTennisBracketGameTypeCard: Bool {
+        // An unsettled tournament shows only while it's actually current:
+        // entries opening within ~6 weeks, or a draw locked within the last
+        // 3 weeks (a slam runs two). A stale "locked" row from a past slam
+        // (AO 2026 in September) or a far-off next edition stays hidden.
         if let tournament = tennisBracketViewModel.tournament, tournament.status != "settled" {
-            return true
+            let lock = tournament.lockTime ?? .distantFuture
+            let now = Date()
+            if lock > now.addingTimeInterval(-21 * 24 * 3600), lock < now.addingTimeInterval(45 * 24 * 3600) {
+                return true
+            }
+            return false
         }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current

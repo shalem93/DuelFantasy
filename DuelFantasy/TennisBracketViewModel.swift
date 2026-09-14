@@ -349,12 +349,12 @@ final class TennisBracketViewModel {
     // MARK: - Tournament ID
 
     static func currentTournamentID(grandSlam: GrandSlam, drawType: DrawType) -> String {
-        let year = Calendar.current.component(.year, from: Date())
+        let year = grandSlam.seasonYear()
         return "\(grandSlam.rawValue)-\(drawType.rawValue)-\(year)"
     }
 
     static func currentSeasonTitle(grandSlam: GrandSlam, drawType: DrawType) -> String {
-        let year = Calendar.current.component(.year, from: Date())
+        let year = grandSlam.seasonYear()
         return "\(year) \(grandSlam.displayName) — \(drawType.shortName)"
     }
 
@@ -466,7 +466,7 @@ final class TennisBracketViewModel {
         }
 
         // Create a local tournament object so we always have one even if Supabase fails
-        let year = Calendar.current.component(.year, from: Date())
+        let year = selectedGrandSlam.seasonYear()
         let estimatedLockTime = Self.estimatedLockTime(grandSlam: selectedGrandSlam, year: year)
         let fallbackTournament = TennisBracketTournament(
             id: tournamentID,

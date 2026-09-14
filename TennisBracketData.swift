@@ -71,6 +71,19 @@ enum GrandSlam: String, Codable, CaseIterable, Identifiable {
     /// the in-progress slam if one is active, otherwise the next upcoming
     /// one in the calendar. Wraps around year-end so December lands on
     /// the Australian Open.
+    /// The season year this slam belongs to as of `date`: once a slam's
+    /// final has passed for the calendar year, the next edition is next
+    /// year's (after the US Open the app was reloading the January
+    /// Australian Open as "current" — a locked, months-old draw).
+    func seasonYear(_ date: Date = Date()) -> Int {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        let mmdd = (comps.month ?? 1) * 100 + (comps.day ?? 1)
+        let end = approxEndMonthDay.month * 100 + approxEndMonthDay.day
+        return mmdd > end + 7 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
+    }
+
     static func currentOrUpcoming(_ date: Date = Date()) -> GrandSlam {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
