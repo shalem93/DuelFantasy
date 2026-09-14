@@ -340,8 +340,12 @@ struct BestBallRosterView: View {
     // MARK: - Matchup Result Banner
 
     private func matchupResultBanner(_ ws: BestBallWeeklyScore) -> some View {
-        HStack(spacing: 10) {
-            if let result = ws.matchupResult {
+        // Only a GRADED result gets an icon and badge. The catch-up scorer
+        // stamps in-progress weeks "pending", which used to fall into the
+        // loss branch — a red X and "PENDING" over a week that was being won.
+        let graded: String? = ["win", "loss", "tie"].contains(ws.matchupResult ?? "") ? ws.matchupResult : nil
+        return HStack(spacing: 10) {
+            if let result = graded {
                 Image(systemName: result == "win" ? "trophy.fill" : result == "tie" ? "equal.circle.fill" : "xmark.circle.fill")
                     .foregroundStyle(result == "win" ? .yellow : result == "tie" ? .orange : .red)
             }
@@ -351,7 +355,7 @@ struct BestBallRosterView: View {
                     Text("Week \(ws.week)")
                         .font(.subheadline.weight(.semibold))
 
-                    if let result = ws.matchupResult {
+                    if let result = graded {
                         let bgColor: Color = result == "win" ? brandPurple.opacity(0.2) : result == "tie" ? Color.orange.opacity(0.2) : Color.red.opacity(0.2)
                         let fgColor: Color = result == "win" ? brandPurple : result == "tie" ? .orange : .red
                         Text(result.uppercased())
