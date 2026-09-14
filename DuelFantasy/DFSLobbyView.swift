@@ -1,6 +1,20 @@
 import SwiftUI
 
 struct DFSLobbyView: View {
+    /// Surname for a lineup chip. Keeps generational suffixes attached to
+    /// the family name ("Harrison Jr.", "Pitts III") instead of showing
+    /// the bare suffix — two "Jr." chips sat side by side in a DAL @ NYG
+    /// lineup with no way to tell who they were.
+    static func chipSurname(_ fullName: String) -> String {
+        let parts = fullName.components(separatedBy: " ").filter { !$0.isEmpty }
+        guard parts.count >= 2 else { return fullName.trimmingCharacters(in: .whitespaces) }
+        let suffixes: Set<String> = ["Jr.", "Jr", "Sr.", "Sr", "II", "III", "IV", "V"]
+        if let last = parts.last, suffixes.contains(last), parts.count >= 3 {
+            return parts[parts.count - 2] + " " + last
+        }
+        return parts.last ?? fullName
+    }
+
     @Bindable var viewModel: DFSViewModel
     @State private var selectedMainSize: Int = 2000
     @State private var selectedEveningSize: Int = 2000
@@ -728,7 +742,7 @@ struct DFSLobbyView: View {
                             let pid = index < playerIDs.count ? playerIDs[index] : ""
                             let sal = salaries[pid]
                             let player = viewModel.players.first(where: { $0.id == pid })
-                            let lastName = name.components(separatedBy: " ").last ?? name
+                            let lastName = DFSLobbyView.chipSurname(name)
                             let isMVP = isSG && index == 0
                             let displaySal = isMVP ? sal.map { Int(Double($0) * 1.5) } : sal
                             VStack(spacing: 1) {
