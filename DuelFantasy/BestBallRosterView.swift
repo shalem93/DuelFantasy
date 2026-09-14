@@ -377,9 +377,23 @@ struct BestBallRosterView: View {
 
             Spacer()
 
-            Text(String(format: "%.1f", ws.totalPoints))
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(brandPurple)
+            // The matchup itself — my total against the opponent's — so the
+            // card says something the Week Total below doesn't.
+            let oppPoints: Double? = ws.opponentMemberID.flatMap { oid in
+                viewModel.weeklyScores.first { $0.memberID == oid && $0.week == ws.week }?.totalPoints
+            }
+            let leading = oppPoints.map { ws.totalPoints >= $0 } ?? true
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(String(format: "%.1f", ws.totalPoints))
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(leading ? brandPurple : .primary)
+                Text("vs")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                Text(oppPoints.map { String(format: "%.1f", $0) } ?? "—")
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(leading ? .primary : brandPurple)
+            }
         }
         .padding(14)
         .background(.white)
