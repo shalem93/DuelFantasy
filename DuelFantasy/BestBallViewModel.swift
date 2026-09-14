@@ -587,8 +587,16 @@ final class BestBallViewModel {
 
                     // Fetch members for display names
                     let memberRecords = (try? await SupabaseService.shared.fetchLeagueMembers(leagueID: league.id, accessToken: token)) ?? []
-                    let myName = memberRecords.first(where: { $0.id == myMembership.id })?.displayName ?? "You"
-                    let oppName = memberRecords.first(where: { $0.id == oppID })?.displayName ?? "Opponent"
+                    // A failed/empty members fetch used to render the card as
+                    // "You vs Opponent". Fall back to the last pass's names,
+                    // then the user's own profile name, before the generic.
+                    let previous = leagueMatchupPreviews[league.id]
+                    let myName = memberRecords.first(where: { $0.id == myMembership.id })?.displayName
+                        ?? previous?.myName
+                        ?? (profileName.isEmpty ? "You" : profileName)
+                    let oppName = memberRecords.first(where: { $0.id == oppID })?.displayName
+                        ?? previous?.opponentName
+                        ?? "Opponent"
 
                     // Records + standing from the standings table ("3-2 · 4th/16").
                     let standingsFetch = try? await SupabaseService.shared.fetchStandings(leagueID: league.id, accessToken: token)
