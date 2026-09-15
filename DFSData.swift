@@ -565,7 +565,10 @@ func buildMultiTournamentSlate(
     windowSlates: [DFSWindowSlate] = [],
     // false on showdown-only days (Labor Day Monday, MNF): DK runs no classic
     // slate, so neither do we — only the per-game showdowns are built.
-    buildMainSlate: Bool = true
+    buildMainSlate: Bool = true,
+    // Players priced only in a game's showdown (NFL kickers, classic-slate
+    // omissions). Added to that game's single-game pool, never to main.
+    showdownOnlyPlayers: [DFSPlayer] = []
 ) -> (tournaments: [DFSTournament], singleGamePlayers: [String: [DFSPlayer]]) {
     var tournaments: [DFSTournament] = []
     var sgPlayers: [String: [DFSPlayer]] = [:]
@@ -579,7 +582,7 @@ func buildMultiTournamentSlate(
         let game = includedGames.first!
         // Build single-game player pool — use real showdown salaries if available,
         // otherwise fall back to singleGameSalary() transform
-        let sgPool = mainPlayers
+        let sgPool = (mainPlayers + showdownOnlyPlayers.filter { $0.gameID == game.id })
             .filter { player in
                 // MLB showdown matches DK: the two probable starters are in
                 // the pool (the main pool only carries probable SPs), but no
@@ -694,7 +697,11 @@ func buildMultiTournamentSlate(
         // supply a per-game breakdown.
         let gameShowdown = perGameShowdownSalaries?[game.id] ?? showdownSalaries
         let preFilterCount = mainPlayers.filter { $0.gameID == game.id }.count
-        let gamePlayers = mainPlayers
+        let sgExtras = showdownOnlyPlayers.filter { $0.gameID == game.id }
+        if !sgExtras.isEmpty {
+            print("[DFS-Slate] \(game.awayTeam) @ \(game.homeTeam): +\(sgExtras.count) showdown-only player(s): \(sgExtras.map { "\($0.name) (\($0.position))" }.joined(separator: ", "))")
+        }
+        let gamePlayers = (mainPlayers + showdownOnlyPlayers)
             .filter { $0.gameID == game.id }
             // MLB showdown matches DK: include the game's two probable
             // starters (the main pool only carries probable SPs) but no
@@ -3070,6 +3077,13 @@ actor RotoGrindersSalaryProvider {
             let parts = normalized.split(separator: " ")
             if parts.count >= 2, let first = parts.first?.first, let last = parts.last,
                let s = lastInitial["\(last)|\(first)"] {
+                return s
+            }
+            // Team defenses: RG lists a DST as its nickname alone ("Chiefs"),
+            // ESPN as the full name ("Kansas City Chiefs"). Single-word RG
+            // keys exist only for defenses, so this can't cross-match a player.
+            if parts.count >= 2, let last = parts.last, !last.contains("|"),
+               let s = exact[String(last)], last.count >= 4 {
                 return s
             }
             return nil

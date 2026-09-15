@@ -176,7 +176,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // 4. Fetch team rosters in parallel and build player pool
-        let allPlayers: [DFSPlayer] = await withTaskGroup(of: [DFSPlayer].self) { group in
+        var allPlayers: [DFSPlayer] = await withTaskGroup(of: [DFSPlayer].self) { group in
             for team in teamRefs {
                 let ratings = allRatings[team.id] ?? [:]
                 group.addTask {
@@ -236,9 +236,20 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         // Only the exact classic slate supplies Main prices. Missing players
         // remain unavailable instead of receiving projection-calibrated prices.
         let classic = await classicSlateTask
-        let dkShowdownSalaries = await dkShowdownSalariesTask
+        var dkShowdownSalaries = await dkShowdownSalariesTask
+        // ESPN's site roster omits real, DK-priced players (Trey McBride
+        // once; Broncos depth on the DEN @ KC showdown). Let DK's priced
+        // list say who's missing and resolve each by ESPN search.
+        let gapFill = await supplementMissingDKContributors(
+            into: allPlayers, teamRefs: teamRefs, showdownSalaries: dkShowdownSalaries
+        )
+        if !gapFill.added.isEmpty {
+            allPlayers.append(contentsOf: gapFill.added)
+            dkShowdownSalaries.merge(gapFill.showdownSeeds) { a, _ in a }
+        }
         let finalPlayers: [DFSPlayer]
         var showdownOnlyDay = false
+        var showdownOnlyPlayers: [DFSPlayer] = []
         let classicGameIDs = Set(classicGames.map(\.id))
         if let classic {
             let mainPlayers = allPlayers.filter { classicGameIDs.contains($0.gameID ?? "") }
@@ -250,7 +261,15 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             // Primetime and carry-over games still serve their separate
             // showdown pools; the explicit Main window excludes them.
             finalPlayers = priced + allPlayers.filter { !classicGameIDs.contains($0.gameID ?? "") }
-            print("[NFL-DFS] DK classic slate \(classic.id): \(priced.count) exact salaries, \(mainPlayers.count - priced.count) unlisted players excluded")
+            // Players DK prices only in a game's showdown (kickers, and
+            // anyone the classic slate omits) still belong in that game's
+            // single-game pool — never in the main pool.
+            let pricedIDs = Set(priced.map(\.id))
+            showdownOnlyPlayers = mainPlayers.filter { player in
+                !pricedIDs.contains(player.id)
+                    && RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) != nil
+            }
+            print("[NFL-DFS] DK classic slate \(classic.id): \(priced.count) exact salaries, \(mainPlayers.count - priced.count) unlisted players excluded, \(showdownOnlyPlayers.count) kept for showdowns only")
         } else if !dkShowdownSalaries.isEmpty {
             // Showdown-only day (Monday/Thursday night): DK runs no classic
             // slate, so the classic feed is empty — price the pool from the
@@ -275,6 +294,8 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             }
             showdownOnlyDay = true
             print("[NFL-DFS] Showdown-only day: no DK classic slate — \(priced) players priced from the showdown feed")
+            let unpriced = allPlayers.filter { p in !carryOverIDs.contains(p.gameID ?? "") && !finalPlayers.contains { $0.id == p.id } }
+            print("[NFL-DFS] Showdown-only day: roster players without a DK price: \(unpriced.map { "\($0.name) (\($0.team) \($0.position))" }.joined(separator: ", "))")
         } else {
             throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
         }
@@ -355,7 +376,8 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             mainWindowGameIDs: mainWindow,
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,
-            buildMainSlate: !showdownOnlyDay
+            buildMainSlate: !showdownOnlyDay,
+            showdownOnlyPlayers: showdownOnlyPlayers
         )
         guard !tournaments.isEmpty else {
             throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
@@ -590,6 +612,98 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         return out
     }
 
+    /// DK-priced players who matched nobody on the ESPN rosters, resolved one
+    /// search request each. Returns the players to add plus showdown-salary
+    /// seeds keyed by ESPN's spelling ("Nathan Carter" for DK's "Nate Carter")
+    /// so the single-game pool prices them without a second name miss.
+    private func supplementMissingDKContributors(
+        into players: [DFSPlayer],
+        teamRefs: [(id: String, abbreviation: String, displayName: String, gameID: String)],
+        showdownSalaries: [String: Int]
+    ) async -> (added: [DFSPlayer], showdownSeeds: [String: Int]) {
+        let priced = await RotoGrindersSalaryProvider.shared.fetchPricedEntries(sport: "nfl")
+        guard !priced.isEmpty else { return ([], [:]) }
+        func teamKey(_ t: String) -> String {
+            switch t.uppercased() {
+            case "WAS", "WSH": return "WSH"
+            case "JAC", "JAX": return "JAX"
+            case "LA", "LAR": return "LAR"
+            default: return t.uppercased()
+            }
+        }
+        let refByKey = Dictionary(teamRefs.map { (teamKey($0.abbreviation), $0) }, uniquingKeysWith: { a, _ in a })
+        var known = Set<String>()
+        for p in players {
+            let n = RotoGrindersSalaryProvider.normalizeName(p.name)
+            known.insert(n); known.insert(RotoGrindersSalaryProvider.stripNameSuffix(n))
+        }
+        let missing = priced
+            .filter { $0.position != "DST" && $0.position != "D" }
+            .filter { refByKey[teamKey($0.team)] != nil }
+            .filter { !known.contains($0.normalizedName) && !known.contains(RotoGrindersSalaryProvider.stripNameSuffix($0.normalizedName)) }
+            .sorted { $0.salary > $1.salary }
+            .prefix(40)
+        guard !missing.isEmpty else { return ([], [:]) }
+
+        let results: [(DFSPlayer, String, Int?)] = await withTaskGroup(of: (DFSPlayer, String, Int?)?.self) { group in
+            for entry in missing {
+                guard let ref = refByKey[teamKey(entry.team)] else { continue }
+                group.addTask {
+                    guard let hit = await self.searchNFLAthlete(name: entry.name, teamID: ref.id) else { return nil }
+                    var p = DFSPlayer(
+                        id: "nfl-\(hit.id)", name: hit.name, team: ref.abbreviation,
+                        position: entry.position.isEmpty ? "WR" : entry.position,
+                        salary: entry.salary, projectedPoints: 0,
+                        gameID: ref.gameID, injuryStatus: nil
+                    )
+                    p.isConfirmedActive = true
+                    let sd = RotoGrindersSalaryProvider.lookupSalary(espnName: entry.name, in: showdownSalaries)
+                    return (p, RotoGrindersSalaryProvider.normalizeName(hit.name), sd)
+                }
+            }
+            var acc: [(DFSPlayer, String, Int?)] = []
+            for await r in group { if let r { acc.append(r) } }
+            return acc
+        }
+        var seeds: [String: Int] = [:]
+        for (_, key, sd) in results { if let sd, showdownSalaries[key] == nil { seeds[key] = sd } }
+        let existingIDs = Set(players.map(\.id))
+        let added = results.map(\.0).filter { !existingIDs.contains($0.id) }
+        if !added.isEmpty {
+            print("[NFL-DFS] Roster gap filled via ESPN search: \(added.map { "\($0.name) (\($0.team) \($0.position) \($0.salary))" }.joined(separator: ", "))")
+        }
+        return (added, seeds)
+    }
+
+    /// ESPN site search: one request resolves a player by name; accept only
+    /// NFL hits whose team relationship matches `teamID`.
+    private func searchNFLAthlete(name: String, teamID: String) async -> (id: String, name: String)? {
+        var comps = URLComponents(string: "https://site.web.api.espn.com/apis/common/v3/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "query", value: name),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "type", value: "player")
+        ]
+        guard let url = comps?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return nil }
+        for item in items {
+            guard (item["league"] as? String) == "nfl",
+                  let id = item["id"] as? String,
+                  let displayName = item["displayName"] as? String else { continue }
+            let teams = (item["teamRelationships"] as? [[String: Any]]) ?? []
+            let onTeam = teams.contains { (($0["core"] as? [String: Any])?["id"] as? String) == teamID }
+            guard onTeam else { continue }
+            return (id, displayName)
+        }
+        return nil
+    }
+
     private func fetchNFLRoster(
         teamID: String,
         teamAbbreviation: String,
@@ -683,7 +797,10 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         players.sort { $0.projectedPoints > $1.projectedPoints }
         // DK-slate-like depth. QB 4, not 2 — preseason teams rotate 3-4
         // QBs and the tighter cap cut real DK-priced passers (Mendoza).
-        let capsByPosition = ["QB": 4, "RB": 7, "WR": 9, "TE": 4, "DST": 1]
+        // Showdown pools list everyone DK prices — KC carried 10 WRs and a
+        // kicker on the DEN @ KC slate (Sep 14 2026); the old WR 9 / no-K
+        // caps dropped Cyrus Allen ($4,000) and both kickers before pricing.
+        let capsByPosition = ["QB": 4, "RB": 9, "WR": 12, "TE": 7, "K": 1, "DST": 1]
         var counts: [String: Int] = [:]
         var topPlayers: [DFSPlayer] = []
         for player in players {
@@ -918,7 +1035,9 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
     /// Classic has no kicker slot, so kickers would be undraftable dead
     /// weight in a positional-slot lineup.
     private func isRelevantNFLPosition(_ position: String) -> Bool {
-        return ["QB", "RB", "WR", "TE"].contains(position)
+        // K: DK prices kickers in every showdown (never in classic — the
+        // classic pricing pass drops them from the main pool on its own).
+        return ["QB", "RB", "WR", "TE", "K"].contains(position)
     }
 
     /// Map NFL injury status strings to abbreviated codes
