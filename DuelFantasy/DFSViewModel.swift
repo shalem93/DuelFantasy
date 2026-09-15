@@ -331,10 +331,61 @@ final class DFSViewModel {
         let pool = activePlayers
         let gameIDs = Set(pool.compactMap(\.gameID))
         averagePlayerPoints = [:]
-        let values = await provider.averages(sport: sport, players: pool,
+        var values = await provider.averages(sport: sport, players: pool,
                                              games: slateGames.filter { gameIDs.contains($0.id) })
         guard !Task.isCancelled, context == averagePointsContextKey else { return }
         averagePlayerPoints = values
+
+        // DK drops a draft group from its index the moment it locks, so a
+        // late single game (SD @ COL after the main slate started) has no
+        // FPPG source and every row read "— AVG". Fall back to the last-15
+        // average from ESPN game logs — the same number the player sheet
+        // shows — for whoever DK didn't cover. Cached per player for 6h.
+        let missing = pool.filter { values[$0.id] == nil }
+        guard !missing.isEmpty, missing.count <= 120 else { return }
+        let fallback = await gameLogAverages(for: missing)
+        guard !Task.isCancelled, context == averagePointsContextKey else { return }
+        for (id, avg) in fallback where values[id] == nil { values[id] = avg }
+        averagePlayerPoints = values
+    }
+
+    private var gameLogAverageCache: [String: (at: Date, avg: Double?)] = [:]
+
+    /// Last-15-games fantasy average per player from ESPN game logs, 8 wide.
+    private func gameLogAverages(for players: [DFSPlayer]) async -> [String: Double] {
+        var out: [String: Double] = [:]
+        var toFetch: [DFSPlayer] = []
+        for p in players {
+            if let hit = gameLogAverageCache[p.id], Date().timeIntervalSince(hit.at) < 6 * 3600 {
+                if let avg = hit.avg { out[p.id] = avg }
+            } else {
+                toFetch.append(p)
+            }
+        }
+        guard !toFetch.isEmpty else { return out }
+        let season = Calendar.current.component(.year, from: Date())
+        let logProvider = ESPNPlayerGameLogProvider(session: .shared)
+        for chunk in stride(from: 0, to: toFetch.count, by: 8).map({ Array(toFetch[$0..<min($0 + 8, toFetch.count)]) }) {
+            let results: [(String, Double?)] = await withTaskGroup(of: (String, Double?).self) { group in
+                for p in chunk {
+                    group.addTask {
+                        let logs = (try? await logProvider.fetchGameLog(playerID: p.id, position: p.position, limit: 15, season: season)) ?? []
+                        guard !logs.isEmpty else { return (p.id, nil) }
+                        let avg = logs.reduce(0.0) { $0 + $1.fantasyPoints } / Double(logs.count)
+                        return (p.id, (avg * 10).rounded() / 10)
+                    }
+                }
+                var acc: [(String, Double?)] = []
+                for await r in group { acc.append(r) }
+                return acc
+            }
+            for (id, avg) in results {
+                gameLogAverageCache[id] = (Date(), avg)
+                if let avg { out[id] = avg }
+            }
+            if Task.isCancelled { break }
+        }
+        return out
     }
 
     // MARK: - Tournament Invites
