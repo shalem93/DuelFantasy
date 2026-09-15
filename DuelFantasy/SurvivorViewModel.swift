@@ -203,6 +203,19 @@ final class SurvivorViewModel {
 
     // MARK: - Loading
 
+    /// ESPN's scoreboard keeps reporting a week until its window closes
+    /// early Wednesday, so on Tuesday it still said "Week 1" while every
+    /// game was final and nobody could make a Week 2 pick. Once the
+    /// reported week is fully played, the pool moves on.
+    private func advancePastCompletedWeek() async {
+        guard currentWeek < SurvivorSeason.totalWeeks else { return }
+        await ensureGames(forWeek: currentWeek, forceRefresh: true)
+        if isWeekComplete(currentWeek) {
+            currentWeek += 1
+            await ensureGames(forWeek: currentWeek, forceRefresh: true)
+        }
+    }
+
     func loadLobby() async {
         guard accessToken != nil else { return }
         if entriesByPool.isEmpty { isLoading = true }
@@ -211,6 +224,7 @@ final class SurvivorViewModel {
         await ensureGames(forWeek: 1, forceRefresh: currentWeek == 1)
         if registrationOpen { currentWeek = 1 }
         if currentWeek != 1 { await ensureGames(forWeek: currentWeek) }
+        await advancePastCompletedWeek()
         await reloadEntries()
         hasLoadedLobby = true
     }
@@ -232,6 +246,7 @@ final class SurvivorViewModel {
             for week in 2..<currentWeek { await ensureGames(forWeek: week) }
             await ensureGames(forWeek: currentWeek, forceRefresh: true)
         }
+        await advancePastCompletedWeek()
         await reloadEntries()
         if let picks = try? await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token) {
             picksByPool[poolID] = picks
