@@ -401,8 +401,12 @@ struct DFSPrivateContestDetailView: View {
     }
 
     private var currentUserHasSubmitted: Bool {
-        guard let uidStr = viewModel.userID, let uid = UUID(uuidString: uidStr) else { return false }
-        return entries.contains(where: { $0.userID == uid })
+        !myEntries.isEmpty
+    }
+
+    private var myEntries: [DFSPrivateContestEntry] {
+        guard let uidStr = viewModel.userID, let uid = UUID(uuidString: uidStr) else { return [] }
+        return entries.filter { $0.userID == uid }.sorted { $0.lineupNumber < $1.lineupNumber }
     }
 
     /// True when the contest's parent slate has locked OR is a past slate
@@ -484,6 +488,17 @@ struct DFSPrivateContestDetailView: View {
         .navigationTitle(contest.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Invite: share sheet with the code and a deep link that opens
+            // this contest for anyone who already has the app.
+            if !isLocked {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: DeepLinkRouter.inviteMessage(
+                        contestTitle: parentTournament?.title ?? contest.name, code: contest.inviteCode
+                    )) {
+                        Label("Invite", systemImage: "person.badge.plus")
+                    }
+                }
+            }
             // Hide the Delete / Leave menu once the parent slate has locked —
             // once games start, the contest can't be modified (results are
             // forming in real time) and there's nothing to leave after the
@@ -665,14 +680,40 @@ struct DFSPrivateContestDetailView: View {
                 }
             }
             if currentUserHasSubmitted {
-                Text("You're in. Standings will update as the slate plays out.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if !isLocked {
+                // Multi-entry: every lineup listed, each editable pre-lock,
+                // plus "Add Lineup #N" up to the cap (same as public contests).
+                let mine = myEntries
+                VStack(spacing: 6) {
+                    ForEach(mine) { entry in
+                        HStack(spacing: 8) {
+                            Text("Lineup #\(entry.lineupNumber)")
+                                .font(.caption.weight(.semibold))
+                            Text(entry.lineupPlayerIDs.count == 1 ? "1 player" : "\(entry.lineupPlayerIDs.count) players")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if let row = leaderboard.first(where: { $0.id == entry.id }) {
+                                Text(String(format: "%.1f", row.points))
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(brandPurple)
+                            }
+                            if !isLocked {
+                                Button("Edit") {
+                                    viewModel.startPrivateContestLineup(contest, lineupNumber: entry.lineupNumber)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .tint(brandPurple)
+                            }
+                        }
+                    }
+                }
+                if !isLocked, mine.count < viewModel.maxPrivateContestLineups {
+                    let next = (mine.map(\.lineupNumber).max() ?? 0) + 1
                     Button {
-                        viewModel.startPrivateContestLineup(contest)
+                        viewModel.startPrivateContestLineup(contest, lineupNumber: next)
                     } label: {
-                        Text("Edit Lineup")
+                        Label("Add Lineup #\(next)", systemImage: "plus.circle.fill")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)

@@ -404,6 +404,9 @@ final class DFSViewModel {
     /// When set, the lineup builder is submitting to this private contest
     /// instead of the public dfs_entries flow. Cleared on submit/exit.
     var activePrivateContest: DFSPrivateContest?
+    /// Which of the user's lineups the builder is editing/creating for `activePrivateContest`.
+    var activePrivateContestLineupNumber: Int = 1
+    let maxPrivateContestLineups = 20
 
     /// Cached player metadata from roster preload: playerID → (name, team abbreviation, gameID, position)
     private var preloadedPlayerInfo: [String: (name: String, team: String, gameID: String, position: String?)] = [:]
@@ -12368,7 +12371,7 @@ final class DFSViewModel {
         guard privateContestFinalScores[contest.id] == nil else { return }
         let entries = privateContestEntries[contest.id] ?? []
         guard let me = userID.flatMap(UUID.init(uuidString:)),
-              let entry = entries.first(where: { $0.userID == me }),
+              let entry = entries.filter({ $0.userID == me }).max(by: { $0.lineupTotalPoints < $1.lineupTotalPoints }),
               !entry.lineupPlayerIDs.isEmpty else { return }
         // Already-cached stored value is good enough if non-zero
         if entry.lineupTotalPoints > 0 {
@@ -12545,9 +12548,10 @@ final class DFSViewModel {
     /// Opens the lineup builder for a private contest. Loads the parent slate
     /// (player pool, lock time) then marks the builder as routing submissions
     /// to the private contest entries table.
-    func startPrivateContestLineup(_ contest: DFSPrivateContest) {
+    func startPrivateContestLineup(_ contest: DFSPrivateContest, lineupNumber: Int = 1) {
         selectTournament(contest.parentTournamentID)
         activePrivateContest = contest
+        activePrivateContestLineupNumber = lineupNumber
         editingLineupNumber = nil
 
         // Pre-fill ONLY from the user's existing private-contest entry. If
@@ -12561,7 +12565,7 @@ final class DFSViewModel {
         let myPrivateEntry: DFSPrivateContestEntry? = userID
             .flatMap(UUID.init(uuidString:))
             .flatMap { myUUID in
-                (privateContestEntries[contest.id] ?? []).first(where: { $0.userID == myUUID })
+                (privateContestEntries[contest.id] ?? []).first(where: { $0.userID == myUUID && $0.lineupNumber == lineupNumber })
             }
 
         if let entry = myPrivateEntry, !entry.lineupPlayerIDs.isEmpty {
@@ -12622,6 +12626,7 @@ final class DFSViewModel {
                 displayName: name,
                 lineupPlayerIDs: lineupIDs,
                 lineupTotalPoints: totalPoints,
+                lineupNumber: activePrivateContestLineupNumber,
                 accessToken: token
             )
             await loadPrivateContestEntries(contestID: contest.id)
@@ -12648,7 +12653,7 @@ final class DFSViewModel {
         guard let members = privateContestMembers[contest.id] else { return }
         let entries = privateContestEntries[contest.id] ?? []
 
-        let entryByUser: [UUID: DFSPrivateContestEntry] = Dictionary(uniqueKeysWithValues: entries.map { ($0.userID, $0) })
+        let entriesByUser: [UUID: [DFSPrivateContestEntry]] = Dictionary(grouping: entries, by: \.userID)
         let parentTournament = tournaments.first(where: { $0.id == contest.parentTournamentID })
         let isSG = parentTournament?.isSingleGame ?? contest.parentTournamentID.contains("-sg-")
         let currentUID = userID?.lowercased() ?? ""
@@ -12684,17 +12689,20 @@ final class DFSViewModel {
             && livePointsBelongToSlate(ofParentTournamentID: contest.parentTournamentID)
         let usePastStats = isPastContest && !pastTournamentPlayerStats.isEmpty
 
-        var rows: [DFSPrivateContestLeaderboardRow] = members.map { member in
+        // One row per LINEUP (multi-entry), unsubmitted members once.
+        var rows: [DFSPrivateContestLeaderboardRow] = members.flatMap { member -> [DFSPrivateContestLeaderboardRow] in
             let isMe = member.userID.uuidString.lowercased() == currentUID
-            guard let entry = entryByUser[member.userID] else {
-                return DFSPrivateContestLeaderboardRow(
+            let mine = (entriesByUser[member.userID] ?? []).sorted { $0.lineupNumber < $1.lineupNumber }
+            guard !mine.isEmpty else {
+                return [DFSPrivateContestLeaderboardRow(
                     id: member.userID,
                     displayName: member.displayName,
                     lineupPlayerIDs: [],
                     points: 0, rank: 0,
                     isCurrentUser: isMe, hasSubmitted: false
-                )
+                )]
             }
+            return mine.map { entry in
             let pts: Double = {
                 if useLive {
                     var total = 0.0
@@ -12714,13 +12722,15 @@ final class DFSViewModel {
                 }
                 return entry.lineupTotalPoints
             }()
+            let label = mine.count > 1 ? "\(entry.displayName) #\(entry.lineupNumber)" : entry.displayName
             return DFSPrivateContestLeaderboardRow(
-                id: member.userID,
-                displayName: entry.displayName,
+                id: entry.id,
+                displayName: label,
                 lineupPlayerIDs: entry.lineupPlayerIDs,
                 points: pts, rank: 0,
                 isCurrentUser: isMe, hasSubmitted: true
             )
+            }
         }
 
         // Sort: submitted by points desc, unsubmitted at bottom

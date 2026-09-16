@@ -38,6 +38,7 @@ struct GameOnApp: App {
             .environmentObject(auth)
             .environment(\.managedObjectContext, persistenceController.container.viewContext)
             .preferredColorScheme(.light)
+            .onOpenURL { url in DeepLinkRouter.shared.handle(url) }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     Task { await auth.refreshSessionIfNeeded() }

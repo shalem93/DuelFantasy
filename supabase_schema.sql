@@ -1224,8 +1224,13 @@ create table if not exists public.dfs_private_contest_entries (
     lineup_player_ids text[] not null,
     lineup_total_points double precision not null default 0,
     submitted_at timestamptz not null default now(),
-    unique (contest_id, user_id)
+    lineup_number int not null default 1,
+    unique (contest_id, user_id, lineup_number)
 );
+-- Migration for existing databases (multi-entry private contests, Sep 2026):
+-- alter table public.dfs_private_contest_entries add column if not exists lineup_number int not null default 1;
+-- alter table public.dfs_private_contest_entries drop constraint if exists dfs_private_contest_entries_contest_id_user_id_key;
+-- alter table public.dfs_private_contest_entries add constraint dfs_private_contest_entries_contest_user_lineup_key unique (contest_id, user_id, lineup_number);
 
 -- Indexes
 create index if not exists idx_dfs_pc_parent on public.dfs_private_contests(parent_tournament_id);

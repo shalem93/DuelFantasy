@@ -343,6 +343,13 @@ struct ContentView: View {
     @State private var lastProfileHeavySync: Date = .distantPast
 
     @State private var dfsViewModel = DFSViewModel()
+    /// Private contest opened from an invite deep link (duelfantasy://join?code=X).
+    @State private var inviteContest: InvitedContest?
+    private struct InvitedContest: Identifiable {
+        let contest: DFSPrivateContest
+        let viewModel: DFSViewModel
+        var id: UUID { contest.id }
+    }
     @State private var nhlDFSViewModel = DFSViewModel(
         sport: "NHL",
         slateProvider: ESPNNHLDFSSlateProvider(),
@@ -873,6 +880,16 @@ struct ContentView: View {
                         serverPickemRRDelta = derivedDelta
                     }
                 }
+            }
+        }
+        .onOpenURL { url in DeepLinkRouter.shared.handle(url) }
+        .task(id: DeepLinkRouter.shared.pendingInviteCode) {
+            guard let code = DeepLinkRouter.shared.pendingInviteCode else { return }
+            await openInvitedContest(code: code)
+        }
+        .sheet(item: $inviteContest) { item in
+            NavigationStack {
+                DFSPrivateContestDetailView(viewModel: item.viewModel, contest: item.contest)
             }
         }
         .onChange(of: selectedTab) { _, newTab in
@@ -4194,6 +4211,49 @@ struct ContentView: View {
     /// ADMIN: re-grade a settled contest (regenerate bots + re-score with the
     /// current fixed logic) instead of deleting it. Routes to the owning sport
     /// view model.
+    /// Invite deep link: resolve the code, join if needed, and open the
+    /// contest on the sport's own view model.
+    private func openInvitedContest(code: String) async {
+        guard let token = auth.accessToken, let uid = auth.userID else {
+            print("[DeepLink] invite \(code) waiting for sign-in")
+            return   // retried once signed in (task id unchanged, re-runs on auth)
+        }
+        print("[DeepLink] opening invite \(code)")
+        DeepLinkRouter.shared.pendingInviteCode = nil
+        selectedTab = 1
+        guard let record = try? await SupabaseService.shared.fetchDFSPrivateContestByInviteCode(code: code, accessToken: token) else {
+            print("[DeepLink] No private contest for code \(code)")
+            return
+        }
+        let contest = record.toModel()
+        let owner = dfsViewModel(forTournamentID: contest.parentTournamentID)
+        await owner.loadPrivateContestMembers(contestID: contest.id)
+        let alreadyIn = (owner.privateContestMembers[contest.id] ?? []).contains { $0.userID.uuidString.lowercased() == uid.lowercased() }
+        if !alreadyIn {
+            _ = await owner.joinPrivateContestByCode(code)
+            await owner.loadPrivateContestMembers(contestID: contest.id)
+        } else if !owner.myPrivateContests.contains(where: { $0.id == contest.id }) {
+            owner.myPrivateContests.insert(contest, at: 0)
+        }
+        inviteContest = InvitedContest(contest: contest, viewModel: owner)
+    }
+
+    private func dfsViewModel(forTournamentID tid: String) -> DFSViewModel {
+        if tid.hasPrefix("nhl-") { return nhlDFSViewModel }
+        if tid.hasPrefix("ncaam-") { return ncaamDFSViewModel }
+        if tid.hasPrefix("wnba-") { return wnbaDFSViewModel }
+        if tid.hasPrefix("nascar-") { return nascarDFSViewModel }
+        if tid.hasPrefix("mlb-") { return mlbDFSViewModel }
+        if tid.hasPrefix("pga-") { return pgaDFSViewModel }
+        if tid.hasPrefix("epl-") { return eplDFSViewModel }
+        if tid.hasPrefix("ucl-") { return uclDFSViewModel }
+        if tid.hasPrefix("wc-")  { return wcDFSViewModel }
+        if tid.hasPrefix("ufc-") { return ufcDFSViewModel }
+        if tid.hasPrefix("nfl-") { return nflDFSViewModel }
+        if tid.hasPrefix("cfb-") { return cfbDFSViewModel }
+        return dfsViewModel
+    }
+
     func regradePastDFSContest(tournamentID tid: String, keepField: Bool = false) {
         let owner: DFSViewModel = {
             if tid.hasPrefix("nhl-") { return nhlDFSViewModel }

@@ -1195,6 +1195,7 @@ struct DFSPrivateContestEntryRecord: Codable, Identifiable {
     let lineupPlayerIDs: [String]
     let lineupTotalPoints: Double?
     let submittedAt: Date?
+    let lineupNumber: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -1204,6 +1205,7 @@ struct DFSPrivateContestEntryRecord: Codable, Identifiable {
         case lineupPlayerIDs = "lineup_player_ids"
         case lineupTotalPoints = "lineup_total_points"
         case submittedAt = "submitted_at"
+        case lineupNumber = "lineup_number"
     }
 
     func toModel() -> DFSPrivateContestEntry {
@@ -1214,7 +1216,8 @@ struct DFSPrivateContestEntryRecord: Codable, Identifiable {
             displayName: displayName ?? "Player",
             lineupPlayerIDs: lineupPlayerIDs,
             lineupTotalPoints: lineupTotalPoints ?? 0,
-            submittedAt: submittedAt ?? Date()
+            submittedAt: submittedAt ?? Date(),
+            lineupNumber: lineupNumber ?? 1
         )
     }
 }
@@ -4535,10 +4538,11 @@ nonisolated final class SupabaseService {
         displayName: String,
         lineupPlayerIDs: [String],
         lineupTotalPoints: Double,
+        lineupNumber: Int = 1,
         accessToken: String
     ) async throws {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_private_contest_entries"), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "on_conflict", value: "contest_id,user_id")]
+        components?.queryItems = [URLQueryItem(name: "on_conflict", value: "contest_id,user_id,lineup_number")]
         guard let url = components?.url else { throw URLError(.badURL) }
         struct Payload: Codable {
             let contestID: String
@@ -4546,17 +4550,20 @@ nonisolated final class SupabaseService {
             let displayName: String
             let lineupPlayerIDs: [String]
             let lineupTotalPoints: Double
+            let lineupNumber: Int
             enum CodingKeys: String, CodingKey {
                 case contestID = "contest_id"
                 case userID = "user_id"
                 case displayName = "display_name"
                 case lineupPlayerIDs = "lineup_player_ids"
                 case lineupTotalPoints = "lineup_total_points"
+                case lineupNumber = "lineup_number"
             }
         }
         try await requestNoResponse(url: url, method: "POST", body: Payload(
             contestID: contestID, userID: userID, displayName: displayName,
-            lineupPlayerIDs: lineupPlayerIDs, lineupTotalPoints: lineupTotalPoints
+            lineupPlayerIDs: lineupPlayerIDs, lineupTotalPoints: lineupTotalPoints,
+            lineupNumber: lineupNumber
         ), bearerToken: accessToken, preferUpsert: true)
     }
 

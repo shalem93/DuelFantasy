@@ -10618,6 +10618,8 @@ struct DFSPrivateContestEntry: Identifiable, Hashable, Codable {
     let lineupPlayerIDs: [String]
     let lineupTotalPoints: Double
     let submittedAt: Date
+    /// Multi-entry: a member may hold several lineups (#1, #2, …).
+    var lineupNumber: Int = 1
 }
 
 /// Computed leaderboard row for a private contest. Built from private entries

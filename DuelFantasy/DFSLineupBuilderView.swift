@@ -734,11 +734,12 @@ struct DFSLineupBuilderView: View {
                     // mentions the private contest rather than a public
                     // "Lineup #N" — the two flows store entries separately.
                     if let priv = viewModel.activePrivateContest {
+                        let n = viewModel.activePrivateContestLineupNumber
                         let hasExisting: Bool = {
                             guard let me = viewModel.userID.flatMap(UUID.init(uuidString:)) else { return false }
-                            return (viewModel.privateContestEntries[priv.id] ?? []).contains(where: { $0.userID == me })
+                            return (viewModel.privateContestEntries[priv.id] ?? []).contains(where: { $0.userID == me && $0.lineupNumber == n })
                         }()
-                        return hasExisting ? "Save Private Lineup" : "Submit Private Lineup"
+                        return hasExisting ? "Save Private Lineup #\(n)" : "Submit Private Lineup #\(n)"
                     }
                     if let editNum = viewModel.editingLineupNumber {
                         return "Save Lineup #\(editNum)"
