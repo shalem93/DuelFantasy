@@ -12,7 +12,7 @@ final class DeepLinkRouter {
     static let scheme = "duelfantasy"
     /// Set to a domain hosting apple-app-site-association to switch invites to
     /// tappable universal links (iMessage doesn't linkify custom schemes).
-    static let webBase: String? = nil
+    static let webBase: String? = "https://duelfantasy.com"
 
     /// A private-contest invite code waiting to be opened once the user is
     /// signed in and the DFS tab is up.
@@ -36,8 +36,13 @@ final class DeepLinkRouter {
                     .queryItems?.first(where: { $0.name == "code" })?.value
             }
         } else {
+            // Universal link: https://duelfantasy.com/join/<code> (also ?code=)
             let parts = url.pathComponents.filter { $0 != "/" }
             if parts.count >= 2, parts[0].lowercased() == "join" { code = parts[1] }
+            if code == nil {
+                code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "code" })?.value
+            }
         }
         if let code, !code.isEmpty {
             pendingInviteCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
