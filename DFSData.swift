@@ -2144,7 +2144,24 @@ actor RotoGrindersSalaryProvider {
 
     /// Fetch the master slate index for a sport on a date. Keys are RG
     /// slate IDs, values describe the slate (name, type, games, path).
+    /// RG's day file lists UPCOMING slates by their own dates, but the file
+    /// itself isn't always (re)published: Wed Sep 16 2026 carried only
+    /// FanDuel/Yahoo while Tuesday's still held Thursday's DET @ BUF
+    /// showdown and classic — the NFL tab went blank on "Waiting for salary
+    /// data". Walk back up to two days for a file with DraftKings slates.
     private func fetchSlateMaster(sport: String, date: Date, session: URLSession = .shared) async -> [String: RGSlateMasterEntry] {
+        for daysBack in 0...2 {
+            let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysBack, to: date) ?? date
+            let master = await fetchSlateMasterFile(sport: sport, date: day, session: session)
+            if !master.isEmpty {
+                if daysBack > 0 { print("[LineupHQ-Slate] \(sport): using the \(daysBack)-day-old master (today's has no DraftKings slates)") }
+                return master
+            }
+        }
+        return [:]
+    }
+
+    private func fetchSlateMasterFile(sport: String, date: Date, session: URLSession = .shared) async -> [String: RGSlateMasterEntry] {
         let path = Self.lineupHQSportPath(for: sport)
         let cal = Calendar(identifier: .gregorian)
         let dc = cal.dateComponents(in: TimeZone(identifier: "America/New_York")!, from: date)
