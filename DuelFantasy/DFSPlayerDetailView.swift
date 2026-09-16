@@ -50,6 +50,8 @@ struct DFSPlayerDetailView: View {
     private var isSoccer: Bool { player.id.hasPrefix("epl-") || player.id.hasPrefix("ucl-") || player.id.hasPrefix("wc-") }
     private var isFootball: Bool { player.id.hasPrefix("nfl-") || player.id.hasPrefix("cfb-") }
     private var isQB: Bool { player.position.uppercased() == "QB" }
+    private var isKicker: Bool { player.position.uppercased() == "K" }
+    private var isDST: Bool { player.position.uppercased() == "DST" || player.id.hasPrefix("nfl-def-") }
     private var isNASCAR: Bool { player.id.hasPrefix("nascar-") }
     private var isSoccerGK: Bool {
         isSoccer && player.position.uppercased() == "GK"
@@ -1357,7 +1359,29 @@ struct DFSPlayerDetailView: View {
             Text("Last \(gameLogs.count) Games Avg")
                 .font(.headline)
             HStack(spacing: 0) {
-                if isQB {
+                if isKicker {
+                    // Kicker fields: points=FGM, rebounds=FGA, assists=XPM, blocks=40–49, turnovers=50+
+                    let fgm = gameLogs.reduce(0.0) { $0 + Double($1.points) } / count
+                    let fga = gameLogs.reduce(0.0) { $0 + Double($1.rebounds) } / count
+                    let xpm = gameLogs.reduce(0.0) { $0 + Double($1.assists) } / count
+                    let long = gameLogs.reduce(0.0) { $0 + Double($1.blocks + $1.turnovers) } / count
+                    avgStat(label: "FGM", value: String(format: "%.1f", fgm))
+                    avgStat(label: "FGA", value: String(format: "%.1f", fga))
+                    avgStat(label: "40+", value: String(format: "%.1f", long))
+                    avgStat(label: "XP", value: String(format: "%.1f", xpm))
+                } else if isDST {
+                    // DST fields: steals=SACK, blocks=INT, turnovers=FR, fgm=TD, fta=PA
+                    let sacks = gameLogs.reduce(0.0) { $0 + Double($1.steals) } / count
+                    let ints = gameLogs.reduce(0.0) { $0 + Double($1.blocks) } / count
+                    let fr = gameLogs.reduce(0.0) { $0 + Double($1.turnovers) } / count
+                    let tds = gameLogs.reduce(0.0) { $0 + Double($1.fgm) } / count
+                    let pa = gameLogs.reduce(0.0) { $0 + Double($1.fta) } / count
+                    avgStat(label: "SACK", value: String(format: "%.1f", sacks))
+                    avgStat(label: "INT", value: String(format: "%.1f", ints))
+                    avgStat(label: "FR", value: String(format: "%.1f", fr))
+                    avgStat(label: "TD", value: String(format: "%.1f", tds))
+                    avgStat(label: "PA", value: String(format: "%.0f", pa))
+                } else if isQB {
                     avgStat(label: "PaYD", value: String(format: "%.0f", passYds))
                     avgStat(label: "PaTD", value: String(format: "%.1f", passTDs))
                     avgStat(label: "RuYD", value: String(format: "%.0f", rushYds))
@@ -1400,7 +1424,20 @@ struct DFSPlayerDetailView: View {
                     Text("DATE").frame(width: 40, alignment: .leading)
                     Text("OPP").frame(width: 52, alignment: .leading)
                     Spacer()
-                    if isQB {
+                    if isKicker {
+                        Text("FG").frame(width: 44, alignment: .trailing)
+                        Text("40+").frame(width: 32, alignment: .trailing)
+                        Text("50+").frame(width: 32, alignment: .trailing)
+                        Text("LNG").frame(width: 34, alignment: .trailing)
+                        Text("XP").frame(width: 44, alignment: .trailing)
+                    } else if isDST {
+                        Text("SACK").frame(width: 36, alignment: .trailing)
+                        Text("INT").frame(width: 28, alignment: .trailing)
+                        Text("FR").frame(width: 28, alignment: .trailing)
+                        Text("TD").frame(width: 28, alignment: .trailing)
+                        Text("SAF").frame(width: 30, alignment: .trailing)
+                        Text("PA").frame(width: 30, alignment: .trailing)
+                    } else if isQB {
                         Text("PaYD").frame(width: 40, alignment: .trailing)
                         Text("PaTD").frame(width: 34, alignment: .trailing)
                         Text("INT").frame(width: 26, alignment: .trailing)
@@ -1435,7 +1472,20 @@ struct DFSPlayerDetailView: View {
                             .lineLimit(1)
                             .frame(width: 52, alignment: .leading)
                         Spacer()
-                        if isQB {
+                        if isKicker {
+                            Text("\(log.points)/\(log.rebounds)").frame(width: 44, alignment: .trailing)
+                            Text("\(log.blocks)").frame(width: 32, alignment: .trailing)
+                            Text("\(log.turnovers)").frame(width: 32, alignment: .trailing)
+                            Text(log.fgm > 0 ? "\(log.fgm)" : "-").frame(width: 34, alignment: .trailing)
+                            Text("\(log.assists)/\(log.steals)").frame(width: 44, alignment: .trailing)
+                        } else if isDST {
+                            Text("\(log.steals)").frame(width: 36, alignment: .trailing)
+                            Text("\(log.blocks)").frame(width: 28, alignment: .trailing)
+                            Text("\(log.turnovers)").frame(width: 28, alignment: .trailing)
+                            Text("\(log.fgm)").frame(width: 28, alignment: .trailing)
+                            Text("\(log.fga)").frame(width: 30, alignment: .trailing)
+                            Text("\(log.fta)").frame(width: 30, alignment: .trailing)
+                        } else if isQB {
                             Text("\(log.points)").frame(width: 40, alignment: .trailing)
                             Text("\(log.rebounds)").frame(width: 34, alignment: .trailing)
                             Text("\(log.assists)").frame(width: 26, alignment: .trailing)

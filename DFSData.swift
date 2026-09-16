@@ -7255,6 +7255,13 @@ nonisolated struct ESPNPlayerGameLogProvider {
         // Two-way player SP entries have IDs like "mlb-12345-sp" — strip suffix for ESPN lookup
         let isTwoWaySP = playerID.hasSuffix("-sp")
         let cleanedID = isTwoWaySP ? String(playerID.dropLast(3)) : playerID
+        // Team defenses ("nfl-def-DET") have no athlete game log — build one
+        // from the team's completed games' box scores.
+        if cleanedID.hasPrefix("nfl-def-") {
+            let abbr = String(cleanedID.dropFirst("nfl-def-".count))
+            let year = season ?? Calendar.current.component(.year, from: Date())
+            return await fetchDSTGameLog(teamAbbr: abbr, season: year, limit: limit)
+        }
         let (espnID, sportPath) = Self.parsePlayerID(cleanedID)
         let isMLB = cleanedID.hasPrefix("mlb-")
         let isNHL = cleanedID.hasPrefix("nhl-")
@@ -7604,6 +7611,132 @@ nonisolated struct ESPNPlayerGameLogProvider {
     ///   points=passYds  rebounds=passTD  assists=INT
     ///   steals=rushYds  blocks=rushTD    turnovers=REC
     ///   fgm=recYds      fga=recTD        threePM=fumblesLost
+    private static let nflTeamIDs: [String: String] = [
+        "ARI": "22", "ATL": "1", "BAL": "33", "BUF": "2", "CAR": "29", "CHI": "3", "CIN": "4", "CLE": "5",
+        "DAL": "6", "DEN": "7", "DET": "8", "GB": "9", "HOU": "34", "IND": "11", "JAX": "30", "JAC": "30",
+        "KC": "12", "LAC": "24", "LAR": "14", "LA": "14", "LV": "13", "MIA": "15", "MIN": "16", "NE": "17",
+        "NO": "18", "NYG": "19", "NYJ": "20", "PHI": "21", "PIT": "23", "SF": "25", "SEA": "26", "TB": "27",
+        "TEN": "10", "WSH": "28", "WAS": "28"
+    ]
+
+    /// DK DST points from one completed game's box score: sack 1, INT 2,
+    /// fumble recovery 2, defensive TD 6, safety 2, plus the points-allowed
+    /// tier. Sacks / INTs / recoveries come from the OPPONENT's team stats
+    /// (their sacks taken, interceptions thrown, fumbles lost) — the same
+    /// events from the defense's side.
+    private func fetchDSTGameLog(teamAbbr: String, season: Int, limit: Int) async -> [DFSPlayerGameLog] {
+        guard let teamID = Self.nflTeamIDs[teamAbbr.uppercased()] else { return [] }
+        guard let listURL = URL(string: "https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/seasons/\(season)/types/2/teams/\(teamID)/events?limit=50"),
+              let (listData, _) = try? await session.data(from: listURL),
+              let listJSON = try? JSONSerialization.jsonObject(with: listData) as? [String: Any],
+              let items = listJSON["items"] as? [[String: Any]] else { return [] }
+        let eventIDs: [String] = items.compactMap { item in
+            guard let ref = item["$ref"] as? String,
+                  let idPart = ref.split(separator: "?").first?.split(separator: "/").last else { return nil }
+            return String(idPart)
+        }
+        guard !eventIDs.isEmpty else { return [] }
+
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime]
+        let displayFormatter = DateFormatter()
+        displayFormatter.dateFormat = "M/d"
+        let ours = teamAbbr.uppercased()
+
+        let rows: [DFSPlayerGameLog] = await withTaskGroup(of: DFSPlayerGameLog?.self) { group in
+            for eventID in eventIDs {
+                group.addTask { await self.dstGameLogRow(eventID: eventID, ours: ours, isoFormatter: isoFormatter, displayFormatter: displayFormatter) }
+            }
+            var acc: [DFSPlayerGameLog] = []
+            for await r in group { if let r { acc.append(r) } }
+            return acc
+        }
+        return Array(rows.sorted { $0.sortDate > $1.sortDate }.prefix(limit))
+    }
+
+    private func dstGameLogRow(eventID: String, ours: String, isoFormatter: ISO8601DateFormatter, displayFormatter: DateFormatter) async -> DFSPlayerGameLog? {
+        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=\(eventID)"),
+              let (data, response) = try? await session.data(from: url),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let header = json["header"] as? [String: Any],
+              let comp = (header["competitions"] as? [[String: Any]])?.first,
+              let competitors = comp["competitors"] as? [[String: Any]] else { return nil }
+        let statusType = (comp["status"] as? [String: Any])?["type"] as? [String: Any]
+        let state = (statusType?["state"] as? String) ?? "pre"
+        guard state == "post" else { return nil }
+
+        var oppAbbr = ""
+        var oppScore = 0
+        var weAreHome = false
+        for c in competitors {
+            let team = c["team"] as? [String: Any]
+            let abbr = (team?["abbreviation"] as? String ?? "").uppercased()
+            let score = Int((c["score"] as? String) ?? "") ?? 0
+            if abbr == ours {
+                weAreHome = (c["homeAway"] as? String) == "home"
+            } else {
+                oppAbbr = abbr
+                oppScore = score
+            }
+        }
+        guard !oppAbbr.isEmpty else { return nil }
+
+        var sacks = 0, ints = 0, fumRec = 0, defTD = 0
+        let box = json["boxscore"] as? [String: Any]
+        for t in (box?["teams"] as? [[String: Any]]) ?? [] {
+            let abbr = ((t["team"] as? [String: Any])?["abbreviation"] as? String ?? "").uppercased()
+            var stat: [String: String] = [:]
+            for s in (t["statistics"] as? [[String: Any]]) ?? [] {
+                if let n = s["name"] as? String, let v = s["displayValue"] as? String { stat[n] = v }
+            }
+            if abbr == ours {
+                defTD = Int(stat["defensiveTouchdowns"] ?? "") ?? 0
+            } else {
+                let sackPart = stat["sacksYardsLost"]?.split(separator: "-").first.map(String.init) ?? ""
+                sacks = Int(sackPart) ?? 0
+                ints = Int(stat["interceptions"] ?? "") ?? 0
+                fumRec = Int(stat["fumblesLost"] ?? "") ?? 0
+            }
+        }
+        var safeties = 0
+        for play in (json["scoringPlays"] as? [[String: Any]]) ?? [] {
+            let typeText = ((play["type"] as? [String: Any])?["text"] as? String ?? "").lowercased()
+            let teamAbbr = ((play["team"] as? [String: Any])?["abbreviation"] as? String ?? "").uppercased()
+            if typeText.contains("safety"), teamAbbr == ours { safeties += 1 }
+        }
+
+        var pts = Double(sacks) + Double(ints) * 2 + Double(fumRec) * 2
+        pts += Double(defTD) * 6 + Double(safeties) * 2
+        let paBonus: Double
+        switch oppScore {
+        case 0: paBonus = 10
+        case 1...6: paBonus = 7
+        case 7...13: paBonus = 4
+        case 14...20: paBonus = 1
+        case 21...27: paBonus = 0
+        case 28...34: paBonus = -1
+        default: paBonus = -4
+        }
+        pts += paBonus
+
+        let dateStr = (comp["date"] as? String) ?? (header["date"] as? String) ?? ""
+        let date = isoFormatter.date(from: dateStr) ?? ISO8601DateFormatter().date(from: dateStr) ?? .distantPast
+        let extras: [String: Int] = ["DST": 1, "SACK": sacks, "INT": ints, "FR": fumRec, "TD": defTD, "SAF": safeties, "PA": oppScore]
+        return DFSPlayerGameLog(
+            extraStats: extras,
+            id: eventID,
+            date: displayFormatter.string(from: date),
+            sortDate: date,
+            opponent: (weAreHome ? "vs " : "@ ") + oppAbbr,
+            minutes: "",
+            points: 0, rebounds: 0, assists: 0,
+            steals: sacks, blocks: ints, turnovers: fumRec,
+            fgm: defTD, fga: safeties, threePM: 0, threePA: 0, ftm: 0, fta: oppScore,
+            fantasyPoints: (pts * 10).rounded() / 10
+        )
+    }
+
     private func parseFootballGameLog(json: [String: Any], limit: Int) -> [DFSPlayerGameLog] {
         guard let names = json["names"] as? [String],
               let eventsMeta = json["events"] as? [String: Any] else { return [] }
@@ -7616,7 +7749,15 @@ nonisolated struct ESPNPlayerGameLogProvider {
                           let raw = event["stats"] as? [String] else { continue }
                     var line: [String: Double] = [:]
                     for (name, value) in zip(names, raw) {
-                        line[name] = Double(value.replacingOccurrences(of: ",", with: "")) ?? 0
+                        // Kicking columns are compound: name "fieldGoalsMade-fieldGoalAttempts",
+                        // value "3-3". Split both so each half lands under its own key.
+                        if name.contains("-"), value.contains("-") {
+                            let keys = name.split(separator: "-").map(String.init)
+                            let vals = value.split(separator: "-").map { Double($0) ?? 0 }
+                            for (k, v) in zip(keys, vals) { line[k] = v }
+                        } else {
+                            line[name] = Double(value.replacingOccurrences(of: ",", with: "")) ?? 0
+                        }
                     }
                     statsByEvent[eventID] = line
                 }
@@ -7637,6 +7778,33 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 ?? ISO8601DateFormatter().date(from: dateStr) ?? .distantPast
             let oppAbbr = ((meta["opponent"] as? [String: Any])?["abbreviation"] as? String) ?? "?"
             let atVs = (meta["atVs"] as? String) ?? "vs"
+
+            // Kicker log (DK: FG 0–39 +3, 40–49 +4, 50+ +5, XP +1).
+            if line["fieldGoalsMade"] != nil || line["extraPointsMade"] != nil {
+                let short = (line["fieldGoalsMade1_19"] ?? 0) + (line["fieldGoalsMade20_29"] ?? 0) + (line["fieldGoalsMade30_39"] ?? 0)
+                let mid = line["fieldGoalsMade40_49"] ?? 0
+                let long = line["fieldGoalsMade50"] ?? 0
+                let fgm = line["fieldGoalsMade"] ?? (short + mid + long)
+                let fga = line["fieldGoalAttempts"] ?? fgm
+                let xpm = line["extraPointsMade"] ?? 0
+                let xpa = line["extraPointAttempts"] ?? xpm
+                let kpts = short * 3 + mid * 4 + long * 5 + xpm * 1
+                logs.append(DFSPlayerGameLog(
+                    extraStats: ["K": 1, "FGM": Int(fgm), "FGA": Int(fga), "XPM": Int(xpm), "XPA": Int(xpa),
+                                 "FG40": Int(mid), "FG50": Int(long), "LONG": Int(line["longFieldGoalMade"] ?? 0)],
+                    id: eventID,
+                    date: displayFormatter.string(from: date),
+                    sortDate: date,
+                    opponent: "\(atVs == "@" ? "@" : "vs") \(oppAbbr)",
+                    minutes: "",
+                    points: Int(fgm), rebounds: Int(fga), assists: Int(xpm),
+                    steals: Int(xpa), blocks: Int(mid), turnovers: Int(long),
+                    fgm: Int(line["longFieldGoalMade"] ?? 0), fga: 0, threePM: 0,
+                    threePA: 0, ftm: 0, fta: 0,
+                    fantasyPoints: kpts
+                ))
+                continue
+            }
 
             let passYds = line["passingYards"] ?? 0
             let passTD = line["passingTouchdowns"] ?? 0
