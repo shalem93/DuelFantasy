@@ -280,7 +280,7 @@ nonisolated struct DFSBotGenerator: Sendable {
 
         let eligible = players.filter { p in
             let status = p.injuryStatus ?? ""
-            var isOut = status == "O" || status == "D" || status.hasPrefix("IL")
+            var isOut = status == "O" || status == "D" || status == "IR" || status.hasPrefix("IL")
             // NHL: GTD players frequently don't dress — exclude from bot pool
             if effectiveSport == "NHL" && status == "GTD" { isOut = true }
             // NHL: require minimum games played to filter AHL call-ups, healthy

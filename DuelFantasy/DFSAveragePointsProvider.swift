@@ -32,6 +32,39 @@ actor DFSAveragePointsProvider {
         return result
     }
 
+    /// DK's injury/availability flag per player, mapped to the app's codes
+    /// ("O", "IR", "D", "Q"). DK marks scratches on its board before lock —
+    /// ESPN and the salary feed carried nothing for two healthy-scratch
+    /// starters owned at 53% and 82% (SYR @ PITT, Sep 17 2026).
+    func statuses(sport: String, players: [DFSPlayer], games: [DFSSlateGame]) async -> [String: String] {
+        guard !players.isEmpty, !games.isEmpty else { return [:] }
+        guard let index = await index() else { return [:] }
+        let candidates = index.candidates(sport: sport, games: games)
+        var result: [String: String] = [:]
+        var coveredGames = Set<Int>()
+        for candidate in candidates {
+            guard !Task.isCancelled else { break }
+            let gameIDs = Set(candidate.games.map(\.gameId))
+            guard !gameIDs.isSubset(of: coveredGames) else { continue }
+            guard let pool = await pool(id: candidate.draftGroupId) else { continue }
+            let values = pool.statuses(for: players, games: games, sport: sport)
+            result.merge(values, uniquingKeysWith: { first, _ in first })
+            coveredGames.formUnion(gameIDs)
+        }
+        return result
+    }
+
+    nonisolated static func appStatus(fromDK raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespaces).uppercased(), !raw.isEmpty, raw != "NONE" else { return nil }
+        switch raw {
+        case "OUT", "O", "SUSP", "SUSPENDED", "NA": return "O"
+        case "IR", "PUP", "NFI": return "IR"
+        case "D", "DOUBTFUL": return "D"
+        case "Q", "QUESTIONABLE", "GTD", "DTD": return "Q"
+        default: return nil
+        }
+    }
+
     private func index() async -> Index? {
         if let (date, value) = indexCache, Date().timeIntervalSince(date) < lifetime { return value }
         guard let value: Index = await fetch("https://api.draftkings.com/draftgroups/v1/") else { return nil }
@@ -120,6 +153,43 @@ actor DFSAveragePointsProvider {
         let draftables: [Draftable]
         let draftStats: [StatDefinition]
 
+        func statuses(for players: [DFSPlayer], games: [DFSSlateGame], sport: String) -> [String: String] {
+            let byName = Dictionary(grouping: draftables, by: { DFSAveragePointsProvider.nameKey($0.displayName) })
+            let byGame = Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var result: [String: String] = [:]
+            for player in players {
+                let matches = matchedRows(for: player, byName: byName, byGame: byGame, sport: sport)
+                guard Set(matches.map(\.playerId)).count == 1,
+                      let status = matches.compactMap({ DFSAveragePointsProvider.appStatus(fromDK: $0.status) }).first else { continue }
+                result[player.id] = status
+            }
+            return result
+        }
+
+        private func matchedRows(for player: DFSPlayer, byName: [String: [Draftable]], byGame: [String: DFSSlateGame], sport: String) -> [Draftable] {
+            let name = DFSAveragePointsProvider.nameKey(player.name)
+            let nickname = player.name.split(separator: " ").last.map { DFSAveragePointsProvider.nameKey(String($0)) }
+            let rows = byName[name] ?? (player.position == "DST" ? nickname.flatMap { byName[$0] } : nil) ?? []
+            let teamSport = !["PGA", "UFC", "NASCAR"].contains(sport)
+            func candidateRows(requireTeam: Bool) -> [Draftable] {
+                rows.filter { row in
+                    guard DFSAveragePointsProvider.positionsMatch(player.position, row.position, sport: sport) else { return false }
+                    if teamSport, requireTeam {
+                        guard let team = row.teamAbbreviation,
+                              DFSAveragePointsProvider.teamKey(team) == DFSAveragePointsProvider.teamKey(player.team) else { return false }
+                    }
+                    guard let gameID = player.gameID, let game = byGame[gameID],
+                          let start = row.competition?.startTime.flatMap(DFSAveragePointsProvider.date) else { return false }
+                    return teamSport
+                        ? abs(start.timeIntervalSince(game.startTime)) < 600
+                        : DFSAveragePointsProvider.day(start) == DFSAveragePointsProvider.day(game.startTime)
+                }
+            }
+            var matches = candidateRows(requireTeam: true)
+            if matches.isEmpty, teamSport { matches = candidateRows(requireTeam: false) }
+            return matches
+        }
+
         func averages(for players: [DFSPlayer], games: [DFSSlateGame], sport: String) -> [String: Double] {
             // The numeric ID differs by sport (soccer 745, NFL 90). Read
             // the definition, so opponent rank or projections can't leak in.
@@ -177,6 +247,8 @@ actor DFSAveragePointsProvider {
         let teamAbbreviation: String?
         let competition: Competition?
         let draftStatAttributes: [StatValue]
+        /// DK's board status: "OUT", "IR", "Q", "D", "SUSP", or nil/"None".
+        let status: String?
     }
     nonisolated struct Competition: Decodable { let startTime: String? }
     nonisolated struct StatValue: Decodable {

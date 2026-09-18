@@ -2955,6 +2955,7 @@ final class DFSViewModel {
             // scoring that read `players` directly see a draftable 1B rather
             // than a second SP. See normalizeMLBTwoWayBatters.
             players = normalizeMLBTwoWayBatters(players)
+            await applyDKBoardStatuses(force: true)
             // PGA: collapse duplicate golfers by name at the display layer too.
             // Golfers are unique by name, so this is safe — and it catches dupes
             // regardless of how the slate was built/cached (the provider also
@@ -3592,6 +3593,48 @@ final class DFSViewModel {
     /// thread only runs the cheap per-batch `onBatch` (append + publish), so
     /// SwiftUI keeps painting while a 2000-bot field builds. Batches arrive in
     /// order; the returned array is every lineup generated.
+    @ObservationIgnored private var dkStatusesAppliedAt: Date = .distantPast
+
+    /// DK's own OUT / IR / Doubtful / Questionable flags, applied to the slate
+    /// pools so bots fade scratches and the builder shows the badge. ESPN and
+    /// the salary feed had nothing for two healthy-scratch starters that
+    /// ended up 53% and 82% owned (SYR @ PITT). Runs at slate load and, pre-
+    /// lock, every 10 minutes from refreshLive — late scratches land before
+    /// the field generates at lock.
+    func applyDKBoardStatuses(force: Bool = false) async {
+        guard force || Date().timeIntervalSince(dkStatusesAppliedAt) > 600 else { return }
+        dkStatusesAppliedAt = Date()
+        let games = slateGames
+        guard !games.isEmpty else { return }
+        let statuses = await DFSAveragePointsProvider.shared.statuses(sport: sport, players: players, games: games)
+        guard !statuses.isEmpty else { return }
+        var applied = 0
+        var updated = players
+        for i in updated.indices {
+            guard let st = statuses[updated[i].id], (updated[i].injuryStatus ?? "").isEmpty else { continue }
+            updated[i].injuryStatus = st
+            applied += 1
+        }
+        if applied > 0 { players = updated }
+        var sgApplied = 0
+        var sg = singleGamePlayers
+        for (gid, pool) in sg {
+            var p = pool
+            for i in p.indices where (p[i].injuryStatus ?? "").isEmpty {
+                if let st = statuses[p[i].id] { p[i].injuryStatus = st; sgApplied += 1 }
+            }
+            sg[gid] = p
+        }
+        if sgApplied > 0 { singleGamePlayers = sg }
+        if applied + sgApplied > 0 {
+            let named = statuses.compactMap { id, st -> String? in
+                guard let p = players.first(where: { $0.id == id }) else { return nil }
+                return "\(p.name) \(st)"
+            }
+            print("[DFS-\(sport)] DK board statuses applied: \(applied) main / \(sgApplied) showdown — \(named.prefix(12).joined(separator: ", "))")
+        }
+    }
+
     /// Simulator-only harness (DF_DEBUG_BOTSIM=1): draft a 2,000-bot field for
     /// the first single-game pool and print distinct-lineup and ownership
     /// stats, so diversity tuning can be measured instead of eyeballed.
@@ -4099,6 +4142,7 @@ final class DFSViewModel {
         // If there isn't one (mid-week PGA, pre-slate-load, etc.), the
         // self-heal above is the only work to do this cycle — bail here.
         guard var tournament else { return }
+        if Date() < lockTimeForTournament(tournament) { await applyDKBoardStatuses() }
 
         // Soccer and football can roll over as soon as today's games end.
         // Recover the entered contest by its own date BEFORE inspecting or
