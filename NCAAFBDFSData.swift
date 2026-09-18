@@ -1250,6 +1250,19 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             teamGames[player.team] = max(teamGames[player.team] ?? 0, cur.games)
             if let d = cur.lastGame, d > (teamLatest[player.team] ?? .distantPast) { teamLatest[player.team] = d }
         }
+        // "Active" for bots = played the team's latest completed game AND
+        // actually produces: a backup QB who threw two garbage-time passes
+        // has a 2026 log too, and DK prices backups high (Odom $9,000,
+        // Geriner $9,400, nine QBs at $6,000 on SYR @ PITT). This season's
+        // per-game average is the tell — real contributors average well
+        // above 2 FPTS; clipboard holders sit near zero.
+        let activeAvgFloor = 2.5
+        func producesThisSeason(_ p: DFSPlayer) -> Bool {
+            guard let cur = curByID[p.id], cur.games > 0 else { return false }
+            // First game of the season: no average yet — DK's price stands in.
+            if (teamGames[p.team] ?? 0) <= 1 { return true }
+            return cur.avgFPTS >= activeAvgFloor
+        }
         func playedLatest(_ p: DFSPlayer) -> Bool {
             guard let cur = curByID[p.id], cur.games > 0 else { return false }
             guard (teamGames[p.team] ?? 0) >= 2, let latest = teamLatest[p.team] else { return true }
@@ -1258,12 +1271,24 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         }
         // Safety valve: if the strict rule leaves a team with fewer than 9
         // contributors (a bots' showdown pool needs ~18 across two teams),
-        // fall back to "played any game this season" for that team.
+        // fall back to "played this season and produces" for that team.
+        // One quarterback per team: the one with the best season average.
+        // DK prices the backup like a starter (Odom $9,000 next to Angeli
+        // $10,400) and a package-role QB clears the production floor, but
+        // nobody rosters him in a real field.
+        var topQBByTeam: [String: String] = [:]
+        for p in players where p.position == "QB" {
+            guard let cur = curByID[p.id], cur.games > 0 else { continue }
+            if let existing = topQBByTeam[p.team], let e = curByID[existing], e.avgFPTS >= cur.avgFPTS { continue }
+            topQBByTeam[p.team] = p.id
+        }
         var strictCountByTeam: [String: Int] = [:]
-        for p in players where playedLatest(p) { strictCountByTeam[p.team, default: 0] += 1 }
+        for p in players where playedLatest(p) && producesThisSeason(p) { strictCountByTeam[p.team, default: 0] += 1 }
         func playedThisSeason(_ p: DFSPlayer) -> Bool {
+            guard producesThisSeason(p) else { return false }
+            if p.position == "QB", let top = topQBByTeam[p.team], top != p.id { return false }
             if (strictCountByTeam[p.team] ?? 0) >= 9 { return playedLatest(p) }
-            return (curByID[p.id]?.games ?? 0) > 0
+            return true
         }
 
         // Phase 2: last season for EVERY priced player. Projection rule 3
