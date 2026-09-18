@@ -11,6 +11,9 @@ struct Match: Identifiable {
     let awayScore: Int?
     let homeScore: Int?
     let options: [PickOption]
+    /// Season records ("2-0"), shown under the team names on the pick card.
+    var awayRecord: String? = nil
+    var homeRecord: String? = nil
 
     var isLive: Bool { state == "in" }
     var isFinal: Bool { state == "post" }
@@ -39,6 +42,8 @@ struct GameFixture {
     let homeWinPct: Double?
     let awayMoneyline: Double?
     let homeMoneyline: Double?
+    var awayRecord: String? = nil
+    var homeRecord: String? = nil
     /// Soccer 3-way draw price, when the odds source provides one.
     var drawMoneyline: Double? = nil
     /// Home-team point spread (e.g. -1.5) from ESPN's odds block.
@@ -329,7 +334,9 @@ struct CompositeMatchProvider: MatchProvider {
                     homeScore: fixture.homeScore,
                     options: quotes.map { quote in
                         PickOption(team: quote.team, gainRR: quote.gainRR, lossRR: quote.lossRR)
-                    }
+                    },
+                    awayRecord: fixture.awayRecord,
+                    homeRecord: fixture.homeRecord
                 )
             }
 
@@ -539,6 +546,8 @@ struct ESPNTodayGameProvider: GameProvider {
                                 homeWinPct: homeCompetitor.records?.compactMap({ $0.summary }).compactMap(parseWinPercentage(from:)).first,
                                 awayMoneyline: awayMoneyline,
                                 homeMoneyline: homeMoneyline,
+                                awayRecord: overallRecord(awayCompetitor.records),
+                                homeRecord: overallRecord(homeCompetitor.records),
                                 drawMoneyline: drawMoneyline,
                                 spreadHome: spreadHome,
                                 overUnder: overUnder
@@ -723,6 +732,14 @@ struct ESPNTodayGameProvider: GameProvider {
         }
         return updated
     }
+
+    private static func overallRecord(_ records: [ESPNRecord]?) -> String? {
+    guard let records, !records.isEmpty else { return nil }
+    // ESPN lists overall first ("2-0"), then home/away/conference splits.
+    let overall = records.first { ($0.name ?? "").lowercased() == "overall" || ($0.type ?? "").lowercased() == "total" } ?? records[0]
+    guard let summary = overall.summary, summary.contains("-") else { return nil }
+    return summary
+}
 
     private static func parseWinPercentage(from summary: String) -> Double? {
         let parts = summary.split(separator: "-").compactMap { Int($0) }
@@ -3040,6 +3057,8 @@ private struct ESPNCompetitor: Codable {
 
 private struct ESPNRecord: Codable {
     let summary: String?
+    let name: String?
+    let type: String?
 }
 
 private struct ESPNCompetitorTeam: Codable {

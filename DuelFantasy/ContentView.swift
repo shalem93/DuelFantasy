@@ -3329,6 +3329,11 @@ struct ContentView: View {
                     Text(match.awayTeam)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(match.isFinal ? .secondary : .primary)
+                    if let record = match.awayRecord {
+                        Text(record)
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                     // Probable starter (MLB only) — informs the pick.
                     if match.league == "MLB", !match.isFinal,
                        let probables = mlbProbablesByMatchID[match.id] {
@@ -3354,6 +3359,11 @@ struct ContentView: View {
                     Text(match.homeTeam)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(match.isFinal ? .secondary : .primary)
+                    if let record = match.homeRecord {
+                        Text(record)
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                     if match.league == "MLB", !match.isFinal,
                        let probables = mlbProbablesByMatchID[match.id] {
                         Text(probables.home ?? "TBD")
