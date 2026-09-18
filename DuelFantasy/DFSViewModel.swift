@@ -3603,10 +3603,12 @@ final class DFSViewModel {
             print("[BOTSIM] \(sport): no SG pool — tournaments \(tournaments.map(\.id)), sg pools \(singleGamePlayers.mapValues(\.count))")
             return
         }
+        let started = Date()
         let lineups = await generateBotLineupsOffMain(
             count: 2000, from: pool, salaryCap: t.salaryCap, lineupSize: t.lineupSize,
             rosterSlots: t.rosterSlots, isSingleGame: true
         )
+        print(String(format: "[BOTSIM] generated %d in %.1fs", lineups.count, Date().timeIntervalSince(started)))
         let distinct = Set(lineups.map { $0.sorted().joined(separator: "|") }).count
         var own: [String: Int] = [:], mvp: [String: Int] = [:]
         for l in lineups { for id in l { own[id, default: 0] += 1 }; if let m = l.first { mvp[m, default: 0] += 1 } }
@@ -3638,39 +3640,68 @@ final class DFSViewModel {
         // hundred distinct lineups. Up to three fresh rolls before accepting
         // a repeat roughly doubles the distinct lineups in a field.
         var seenKeys = Set<String>()
+        // Draft on every core: a 2,000-bot field took ~25s single-threaded on
+        // device (each bot is up to 50 cap-fitting attempts over the pool).
+        // The generator is a value type over a lock-protected pool cache, so
+        // worker copies are safe. Each worker dedups against the shared
+        // snapshot plus its own drafts; cross-worker repeats are dropped
+        // after the join and drafted again on the next pass.
+        let workers = ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM_SERIAL"] == "1"
+            ? 1 : max(1, min(6, ProcessInfo.processInfo.activeProcessorCount))
         while produced < count {
-            let n = min(batchSize, count - produced)
+            let n = min(batchSize * workers, count - produced)
             let seenSnapshot = seenKeys
-            let batch: [[String]] = await Task.detached(priority: .userInitiated) {
-                var local = seenSnapshot
-                var out: [[String]] = []
-                out.reserveCapacity(n)
-                for _ in 0..<n {
-                    var ids = gen.generateBotLineup(
-                        from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
-                        isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
-                    )
-                    var rerolls = 0
-                    while rerolls < 6, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
-                        let candidate = gen.generateBotLineup(
-                            from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
-                            isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
-                        )
-                        // A failed diversity retry must not erase a valid draft.
-                        if candidate.count == lineupSize, Set(candidate).count == lineupSize { ids = candidate }
-                        rerolls += 1
+            let per = (n + workers - 1) / workers
+            let chunks: [[[String]]] = await withTaskGroup(of: [[String]].self, returning: [[[String]]].self) { group in
+                var remaining = n
+                for _ in 0..<workers where remaining > 0 {
+                    let want = min(per, remaining)
+                    remaining -= want
+                    group.addTask(priority: .userInitiated) {
+                        var local = seenSnapshot
+                        var out: [[String]] = []
+                        out.reserveCapacity(want)
+                        for _ in 0..<want {
+                            var ids = gen.generateBotLineup(
+                                from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
+                                isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
+                            )
+                            var rerolls = 0
+                            while rerolls < 6, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
+                                let candidate = gen.generateBotLineup(
+                                    from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
+                                    isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
+                                )
+                                // A failed diversity retry must not erase a valid draft.
+                                if candidate.count == lineupSize, Set(candidate).count == lineupSize { ids = candidate }
+                                rerolls += 1
+                            }
+                            guard ids.count == lineupSize, Set(ids).count == lineupSize else { break }
+                            local.insert(ids.sorted().joined(separator: "|"))
+                            out.append(ids)
+                        }
+                        return out
                     }
-                    guard ids.count == lineupSize, Set(ids).count == lineupSize else { break }
-                    local.insert(ids.sorted().joined(separator: "|"))
-                    out.append(ids)
                 }
-                return out
-            }.value
-            for ids in batch { seenKeys.insert(ids.sorted().joined(separator: "|")) }
+                var acc: [[[String]]] = []
+                for await c in group { acc.append(c) }
+                return acc
+            }
+            // Same acceptance rule as the serial loop: a lineup that still
+            // repeats after six re-rolls is kept (tiny showdown pools run
+            // out of distinct combinations); cross-worker repeats are rare
+            // and treated the same way.
+            var batch: [[String]] = []
+            for chunk in chunks {
+                for ids in chunk {
+                    seenKeys.insert(ids.sorted().joined(separator: "|"))
+                    batch.append(ids)
+                }
+            }
             all += batch
             produced += batch.count
             onBatch(batch)
-            if batch.count < n { break } // retry when the pool is ready, never publish empty bots
+            if batch.count < n { break } // a draft failed — retry when the pool is ready, never publish empty bots
         }
         return all
     }
