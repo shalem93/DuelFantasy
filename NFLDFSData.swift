@@ -1421,6 +1421,8 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     // Carries: volume is the read raw yardage hides.
                     if stats.carries > 0 { ex["CAR"] = Int(stats.carries) }
                     if stats.returnTDs > 0 { ex["RETTD"] = Int(stats.returnTDs) }
+                    if stats.fgMade > 0 || stats.fgAtt > 0 { ex["FGM"] = Int(stats.fgMade); ex["FGA"] = Int(stats.fgAtt) }
+                    if stats.patMade > 0 || stats.patAtt > 0 { ex["XPM"] = Int(stats.patMade); ex["XPA"] = Int(stats.patAtt) }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,

@@ -681,7 +681,10 @@ nonisolated struct DFSBotGenerator: Sendable {
             // Top-5 ladder: with only the top-3 covered, the 2nd/3rd
             // priciest no-shows still hit 80-96% ownership on small
             // preseason pools.
-            let dropProbabilities: [Double] = [0.50, 0.38, 0.28, 0.20, 0.14]
+            // Six deep, a touch heavier: a CFB showdown's real pool is ~14
+            // contributors, and the previous ladder still let the top four
+            // land at 70–100% with six identical lineups tied at the top.
+            let dropProbabilities: [Double] = [0.50, 0.42, 0.34, 0.27, 0.21, 0.16]
             for (index, probability) in dropProbabilities.enumerated() where index < topBySalary.count {
                 if Double.random(in: 0...1) < probability {
                     sgExcludedIDs.insert(topBySalary[index].id)
@@ -834,6 +837,10 @@ nonisolated struct DFSBotGenerator: Sendable {
                 minSpendPct = Double.random(in: 0.92...0.99) // $46K-$49.5K of $50K
             case "NHL", "NBA", "NCAAM":
                 minSpendPct = Double.random(in: 0.94...0.99) // $47K-$49.5K of $50K
+            case "NFL", "CFB":
+                // Real showdown fields carry punt-heavy builds; a hard 90%
+                // floor forced every bot onto the same expensive core.
+                minSpendPct = Double.random(in: 0.80...0.98)
             default:
                 minSpendPct = Double.random(in: 0.90...0.98)
             }
@@ -1000,7 +1007,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // projections), and without jitter the sharp styles
                         // converged — a regen produced 60 identical lineups
                         // out of 2000.
-                        var salaryProj = max(Double(p.salary) / 1000.0, 0.5) * Double.random(in: 0.65...1.35)
+                        var salaryProj = max(Double(p.salary) / 1000.0, 0.5) * Double.random(in: 0.55...1.45)
                         // CFB in-season: blend DK's price with what the game
                         // log actually says — per-game average, discounted
                         // when the history is thin. A player with a full
@@ -1011,7 +1018,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                             let confidence: Double = gp >= 8 ? 1.0 : gp >= 5 ? 0.85 : gp >= 2 ? 0.7 : gp >= 1 ? 0.55 : 0.4
                             let statProj = max(p.projectedPoints, 0.5) * cfbStatScale * confidence
                             let salaryPart = max(Double(p.salary) / 1000.0, 0.5)
-                            salaryProj = (0.5 * salaryPart + 0.5 * statProj) * Double.random(in: 0.7...1.3)
+                            salaryProj = (0.5 * salaryPart + 0.5 * statProj) * Double.random(in: 0.6...1.4)
                         }
                         // PRESEASON weighting, mirroring how a sharp human
                         // reads August football:
@@ -1040,13 +1047,19 @@ nonisolated struct DFSBotGenerator: Sendable {
                                 }
                             }
                         }
+                        // Flatter than the old 2.2/2.0/1.5/1.2/0.7: on a
+                        // 14-contributor pool those exponents made every
+                        // sharp bot draft the same six players.
                         switch botStyle {
-                        case 0: w = pow(salaryProj, 2.2)                             // Sharp
-                        case 1: w = pow(salaryProj, 2.0)                             // Sharp
-                        case 2: w = pow(salaryProj, 1.5)                             // Solid
-                        case 3: w = pow(salaryProj, 1.2)                             // Mild lean
-                        default: w = pow(salaryProj, 0.7)                            // Casual
+                        case 0: w = pow(salaryProj, 1.6)                             // Sharp
+                        case 1: w = pow(salaryProj, 1.4)                             // Sharp
+                        case 2: w = pow(salaryProj, 1.1)                             // Solid
+                        case 3: w = pow(salaryProj, 0.9)                             // Mild lean
+                        default: w = pow(salaryProj, 0.6)                            // Casual
                         }
+                        // Captain: flatten further so the 1.5x slot spreads
+                        // across the top handful instead of one 99% MVP.
+                        if mvpPick { w = pow(w, 0.6) }
                     } else if isSingleGame {
                         // Sharper SG mix. The previous exponents (0.5, 0.8,
                         // 1.2, 0.6, 1.0) were so flat that every bot drafted
@@ -1090,7 +1103,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                             // Single-game: moderate steering to push bots toward 50K cap
                             // Lighter than main slate to preserve diversity in small pools
                             if salaryRatio >= 0.8 && salaryRatio <= 1.3 {
-                                w *= 2.0
+                                w *= (effectiveSport == "NFL" || effectiveSport == "CFB") ? 1.4 : 2.0
                             } else if salaryRatio < 0.5 {
                                 // MLB showdown needs cheap bats. `targetSalary`
                                 // is budgetLeft/slotsLeft, so after an MVP at

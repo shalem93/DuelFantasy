@@ -2909,6 +2909,7 @@ final class DFSViewModel {
             let previousID = tournament?.id
             tournaments = slate.tournaments
             singleGamePlayers = slate.singleGamePlayers
+            await debugBotDiversitySim()
             // If no active tournament selected, default to the first (main) tournament
             if activeTournamentID == nil {
                 activeTournamentID = slate.tournaments.first?.id
@@ -3591,6 +3592,35 @@ final class DFSViewModel {
     /// thread only runs the cheap per-batch `onBatch` (append + publish), so
     /// SwiftUI keeps painting while a 2000-bot field builds. Batches arrive in
     /// order; the returned array is every lineup generated.
+    /// Simulator-only harness (DF_DEBUG_BOTSIM=1): draft a 2,000-bot field for
+    /// the first single-game pool and print distinct-lineup and ownership
+    /// stats, so diversity tuning can be measured instead of eyeballed.
+    private func debugBotDiversitySim() async {
+        let env = ProcessInfo.processInfo.environment
+        guard env["DF_DEBUG_BOTSIM"] == "1", env["DF_DEBUG_SPORT"] == sport else { return }
+        guard let t = tournaments.first(where: { $0.isSingleGame && $0.entryCount >= 2000 }),
+              let gid = t.gameID, let pool = singleGamePlayers[gid], !pool.isEmpty else {
+            print("[BOTSIM] \(sport): no SG pool — tournaments \(tournaments.map(\.id)), sg pools \(singleGamePlayers.mapValues(\.count))")
+            return
+        }
+        let lineups = await generateBotLineupsOffMain(
+            count: 2000, from: pool, salaryCap: t.salaryCap, lineupSize: t.lineupSize,
+            rosterSlots: t.rosterSlots, isSingleGame: true
+        )
+        let distinct = Set(lineups.map { $0.sorted().joined(separator: "|") }).count
+        var own: [String: Int] = [:], mvp: [String: Int] = [:]
+        for l in lineups { for id in l { own[id, default: 0] += 1 }; if let m = l.first { mvp[m, default: 0] += 1 } }
+        let name = Dictionary(pool.map { ($0.id, "\($0.name) $\($0.salary)") }, uniquingKeysWith: { a, _ in a })
+        print("[BOTSIM] \(t.id): pool \(pool.count), \(lineups.count) lineups, \(distinct) distinct")
+        print("[BOTSIM] flags: playedRecently \(pool.filter(\.playedRecently).count), confirmed \(pool.filter(\.isConfirmedActive).count), proj>0 \(pool.filter { $0.projectedPoints > 0 }.count), injured \(pool.filter { ($0.injuryStatus ?? "").isEmpty == false }.count)")
+        for p in pool.sorted(by: { $0.salary > $1.salary }).prefix(30) {
+            print("[BOTSIM]   $\(p.salary) \(p.position) \(p.name) rec=\(p.playedRecently) conf=\(p.isConfirmedActive) proj=\(String(format: "%.1f", p.projectedPoints)) gp=\(p.gamesPlayed ?? -1) inj=\(p.injuryStatus ?? "-") own=\(String(format: "%.1f", Double(own[p.id] ?? 0) / 20.0))%")
+        }
+        for (id, c) in own.sorted(by: { $0.value > $1.value }).prefix(14) {
+            print(String(format: "[BOTSIM]   %5.1f%%  %@  (MVP %.1f%%)", Double(c) / 20.0, name[id] ?? id, Double(mvp[id] ?? 0) / 20.0))
+        }
+    }
+
     func generateBotLineupsOffMain(
         count: Int, from players: [DFSPlayer], salaryCap: Int, lineupSize: Int,
         rosterSlots: [String]? = nil, isSingleGame: Bool = false,
@@ -3621,7 +3651,7 @@ final class DFSViewModel {
                         isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken
                     )
                     var rerolls = 0
-                    while rerolls < 3, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
+                    while rerolls < 6, !ids.isEmpty, local.contains(ids.sorted().joined(separator: "|")) {
                         let candidate = gen.generateBotLineup(
                             from: players, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots,
                             isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settlementCacheToken

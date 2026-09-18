@@ -995,8 +995,15 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let log = (try? await provider.fetchGameLog(playerID: playerID, position: position, limit: 15, season: season)) ?? []
         let games = log.count
         let avg = games > 0 ? log.reduce(0.0) { $0 + $1.fantasyPoints } / Double(games) : 0
+        // Only COMPLETED games count toward recency. ESPN's log already lists
+        // tonight's in-progress game for anyone who has touched the ball, so
+        // mid-game the "team's latest game" became tonight and every player
+        // without a stat yet read as a DNP — a SYR @ PITT field regenerated
+        // during Q2 collapsed onto the ten players with a catch (21 distinct
+        // lineups of 2,000). A game that kicked off 5h+ ago is final.
+        let completedCutoff = Date().addingTimeInterval(-5 * 3600)
         let summary = GameLogSummaryCache.Summary(games: games, avgFPTS: avg, fetchedAt: Date(),
-                                                  lastGame: log.map(\.sortDate).max())
+                                                  lastGame: log.map(\.sortDate).filter { $0 < completedCutoff }.max())
         cache.set(key, summary, persist: !isCurrentSeason)
         return summary
     }
@@ -1243,11 +1250,20 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             teamGames[player.team] = max(teamGames[player.team] ?? 0, cur.games)
             if let d = cur.lastGame, d > (teamLatest[player.team] ?? .distantPast) { teamLatest[player.team] = d }
         }
-        func playedThisSeason(_ p: DFSPlayer) -> Bool {
+        func playedLatest(_ p: DFSPlayer) -> Bool {
             guard let cur = curByID[p.id], cur.games > 0 else { return false }
             guard (teamGames[p.team] ?? 0) >= 2, let latest = teamLatest[p.team] else { return true }
             guard let mine = cur.lastGame else { return true }
             return mine >= latest.addingTimeInterval(-36 * 3600)
+        }
+        // Safety valve: if the strict rule leaves a team with fewer than 9
+        // contributors (a bots' showdown pool needs ~18 across two teams),
+        // fall back to "played any game this season" for that team.
+        var strictCountByTeam: [String: Int] = [:]
+        for p in players where playedLatest(p) { strictCountByTeam[p.team, default: 0] += 1 }
+        func playedThisSeason(_ p: DFSPlayer) -> Bool {
+            if (strictCountByTeam[p.team] ?? 0) >= 9 { return playedLatest(p) }
+            return (curByID[p.id]?.games ?? 0) > 0
         }
 
         // Phase 2: last season for EVERY priced player. Projection rule 3
@@ -1800,6 +1816,8 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                     // hides (14 carries for 40 yds vs 4 for 40).
                     if stats.carries > 0 { ex["CAR"] = stats.carries }
                     if stats.returnTDs > 0 { ex["RETTD"] = stats.returnTDs }
+                    if stats.fgMade > 0 || stats.fgAttempted > 0 { ex["FGM"] = stats.fgMade; ex["FGA"] = stats.fgAttempted }
+                    if stats.patMade > 0 || stats.patAttempted > 0 { ex["XPM"] = stats.patMade; ex["XPA"] = stats.patAttempted }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,
