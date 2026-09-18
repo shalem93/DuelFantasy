@@ -2956,6 +2956,7 @@ final class DFSViewModel {
             // than a second SP. See normalizeMLBTwoWayBatters.
             players = normalizeMLBTwoWayBatters(players)
             await applyDKBoardStatuses(force: true)
+            await applyNewsStatusFlags(force: true)
             // PGA: collapse duplicate golfers by name at the display layer too.
             // Golfers are unique by name, so this is safe — and it catches dupes
             // regardless of how the slate was built/cached (the provider also
@@ -3593,6 +3594,135 @@ final class DFSViewModel {
     /// thread only runs the cheap per-batch `onBatch` (append + publish), so
     /// SwiftUI keeps painting while a 2000-bot field builds. Batches arrive in
     /// order; the returned array is every lineup generated.
+    @ObservationIgnored private var newsStatusesAppliedAt: Date = .distantPast
+    @ObservationIgnored private var newsVerdictCache: [String: (at: Date, status: String?)] = [:]
+
+    /// Football pregame scratch scan from ESPN's player news: college has no
+    /// injury report, so the only trace of a healthy scratch is a beat
+    /// writer's headline ("ruled out", "will not play", "questionable").
+    /// Runs pre-lock for the active tournament's games that lock within 6h,
+    /// top 12 salaries per game, 8 requests wide, cached 20 min per player.
+    /// Newest matching headline decides; an "expected to play" clears it.
+    func applyNewsStatusFlags(force: Bool = false) async {
+        guard sport == "NFL" || sport == "CFB" else { return }
+        let debugForce = ProcessInfo.processInfo.environment["DF_DEBUG_NEWS"] == "1"
+        guard force || debugForce || Date().timeIntervalSince(newsStatusesAppliedAt) > 1200 else { return }
+        newsStatusesAppliedAt = Date()
+        // A stale active id (yesterday's showdown) leaves `tournament` nil
+        // right after a slate load — scan the slate's first tournament then.
+        guard let tournament = tournament ?? tournaments.first else {
+            print("[DFS-\(sport)] News scan: no tournament to scope")
+            return
+        }
+        let lock = lockTimeForTournament(tournament)
+        guard debugForce || (lock > Date() && lock.timeIntervalSinceNow < 6 * 3600) else {
+            print("[DFS-\(sport)] News scan: \(tournament.id) locks \(Int(lock.timeIntervalSinceNow / 60)) min from now — outside the 6h window")
+            return
+        }
+        let scopeGames: [DFSSlateGame] = {
+            if tournament.isSingleGame, let gid = tournament.gameID { return slateGames.filter { $0.id == gid } }
+            if let ids = tournament.windowGameIDs { let set = Set(ids); return slateGames.filter { set.contains($0.id) } }
+            return slateGames
+        }()
+        guard !scopeGames.isEmpty else {
+            print("[DFS-\(sport)] News scan: no games in scope for \(tournament.id) (slateGames \(slateGames.count))")
+            return
+        }
+        let gameIDs = Set(scopeGames.map(\.id))
+        var targets: [DFSPlayer] = []
+        for gid in gameIDs {
+            let pool = (singleGamePlayers[gid] ?? players.filter { $0.gameID == gid })
+                .filter { !["DST", "K"].contains($0.position) }
+                .sorted { $0.salary > $1.salary }
+                .prefix(12)
+            targets.append(contentsOf: pool)
+        }
+        guard !targets.isEmpty else {
+            print("[DFS-\(sport)] News scan: no targets (games \(gameIDs.count), sg pools \(singleGamePlayers.count), players \(players.count))")
+            return
+        }
+        let provider = ESPNPlayerGameLogProvider(session: .shared)
+        var verdicts: [String: String?] = [:]
+        var toFetch: [DFSPlayer] = []
+        for p in targets {
+            if let hit = newsVerdictCache[p.id], Date().timeIntervalSince(hit.at) < 1200 { verdicts[p.id] = hit.status } else { toFetch.append(p) }
+        }
+        for chunk in stride(from: 0, to: toFetch.count, by: 8).map({ Array(toFetch[$0..<min($0 + 8, toFetch.count)]) }) {
+            let results: [(String, String?)] = await withTaskGroup(of: (String, String?).self) { group in
+                for p in chunk {
+                    group.addTask {
+                        let news = (try? await provider.fetchNews(playerID: p.id, playerName: p.name, limit: 6)) ?? []
+                        if debugForce, let top = news.first {
+                            print("[DFS-News] \(p.name) [\(p.injuryStatus ?? "-")]: \(news.count) articles; newest \(top.publishedAt.map { "\(Int(-$0.timeIntervalSinceNow / 3600))h" } ?? "?") — \(top.headline.prefix(90))")
+                        } else if debugForce {
+                            print("[DFS-News] \(p.name) [\(p.injuryStatus ?? "-")]: 0 articles")
+                        }
+                        return (p.id, Self.newsScratchVerdict(news, playerName: p.name))
+                    }
+                }
+                var acc: [(String, String?)] = []
+                for await r in group { acc.append(r) }
+                return acc
+            }
+            for (id, v) in results { verdicts[id] = v; newsVerdictCache[id] = (Date(), v) }
+            if Task.isCancelled { return }
+        }
+        let flagged = verdicts.compactMapValues { $0 }
+        print("[DFS-\(sport)] News scan: \(targets.count) players across \(gameIDs.count) game(s), \(toFetch.count) fetched, \(flagged.count) flagged")
+        guard !flagged.isEmpty else { return }
+        func upgrade(_ current: String?, _ new: String) -> String? {
+            let cur = current ?? ""
+            if cur == "O" || cur == "IR" { return nil }
+            if new == "O" { return "O" }
+            return cur.isEmpty ? new : nil
+        }
+        var applied: [String] = []
+        var updated = players
+        for i in updated.indices {
+            guard let v = flagged[updated[i].id], let st = upgrade(updated[i].injuryStatus, v) else { continue }
+            updated[i].injuryStatus = st
+            applied.append("\(updated[i].name) \(st)")
+        }
+        if !applied.isEmpty { players = updated }
+        var sg = singleGamePlayers
+        var sgTouched = false
+        for (gid, pool) in sg where gameIDs.contains(gid) {
+            var p = pool
+            for i in p.indices {
+                guard let v = flagged[p[i].id], let st = upgrade(p[i].injuryStatus, v) else { continue }
+                p[i].injuryStatus = st; sgTouched = true
+            }
+            sg[gid] = p
+        }
+        if sgTouched { singleGamePlayers = sg }
+        if !applied.isEmpty || sgTouched {
+            print("[DFS-\(sport)] News scratch flags: \(applied.joined(separator: ", "))")
+        }
+    }
+
+    /// "O" / "Q" / nil from a player's recent headlines. Newest article that
+    /// says anything about availability decides; older than 5 days ignored.
+    nonisolated static func newsScratchVerdict(_ news: [ESPNPlayerNews], playerName: String) -> String? {
+        let cutoff = Date().addingTimeInterval(-5 * 24 * 3600)
+        let outPhrases = ["ruled out", "will not play", "won't play", "will miss", "out for the season", "season-ending",
+                          "out indefinitely", "not expected to play", "will sit", "did not travel", "didn't travel",
+                          "suspended", "has been ruled out", "is out for", "out for saturday", "out for the game",
+                          "inactive", "sidelined", "will be out", "to miss"]
+        let qPhrases = ["questionable", "game-time decision", "game time decision", "doubtful", "day-to-day",
+                        "day to day", "uncertain", "limited in practice", "banged up", "nursing"]
+        let clearPhrases = ["expected to play", "will play", "cleared to play", "has been cleared", "good to go",
+                            "will start", "set to return", "returns to practice", "full participant", "upgraded to probable"]
+        let sorted = news.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+        for item in sorted {
+            if let d = item.publishedAt, d < cutoff { continue }
+            let text = (item.headline + " " + (item.description ?? "")).lowercased()
+            if clearPhrases.contains(where: { text.contains($0) }) { return nil }
+            if outPhrases.contains(where: { text.contains($0) }) { return "O" }
+            if qPhrases.contains(where: { text.contains($0) }) { return "Q" }
+        }
+        return nil
+    }
+
     @ObservationIgnored private var dkStatusesAppliedAt: Date = .distantPast
 
     /// DK's own OUT / IR / Doubtful / Questionable flags, applied to the slate
@@ -4142,7 +4272,10 @@ final class DFSViewModel {
         // If there isn't one (mid-week PGA, pre-slate-load, etc.), the
         // self-heal above is the only work to do this cycle — bail here.
         guard var tournament else { return }
-        if Date() < lockTimeForTournament(tournament) { await applyDKBoardStatuses() }
+        if Date() < lockTimeForTournament(tournament) {
+            await applyDKBoardStatuses()
+            await applyNewsStatusFlags()
+        }
 
         // Soccer and football can roll over as soon as today's games end.
         // Recover the entered contest by its own date BEFORE inspecting or

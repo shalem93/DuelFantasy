@@ -7907,7 +7907,8 @@ nonisolated struct ESPNPlayerGameLogProvider {
             results.append(ESPNPlayerNews(
                 headline: headline,
                 description: description,
-                published: formatNewsDate(published)
+                published: formatNewsDate(published),
+                publishedAt: ISO8601DateFormatter().date(from: published)
             ))
 
             if results.count >= limit { break }
@@ -9419,6 +9420,8 @@ struct ESPNPlayerNews: Identifiable {
     let headline: String
     let description: String?
     let published: String
+    /// Raw publish time, for recency checks (the `published` string is display-formatted).
+    var publishedAt: Date? = nil
 }
 
 // MARK: - Live Scoring

@@ -684,7 +684,19 @@ nonisolated struct DFSBotGenerator: Sendable {
             // Six deep, a touch heavier: a CFB showdown's real pool is ~14
             // contributors, and the previous ladder still let the top four
             // land at 70–100% with six identical lineups tied at the top.
-            let dropProbabilities: [Double] = [0.50, 0.42, 0.34, 0.27, 0.21, 0.16]
+            // College: no injury report exists, so a healthy scratch is
+            // undetectable — nobody should clear ~45% of a college
+            // showdown field. NFL keeps the lighter ladder.
+            // College showdown pools are ~16 real contributors for 6 slots
+            // (37% average ownership by arithmetic). A steep 8-deep ladder
+            // just moved the chalk to ranks 9–11 (68%); a gentle 12-deep
+            // fade keeps everyone between ~25% and ~50%.
+            let dropProbabilities: [Double] = effectiveSport == "CFB"
+                ? [0.50, 0.46, 0.42, 0.38, 0.34, 0.30, 0.27, 0.24, 0.22, 0.20, 0.18, 0.16]
+                : [0.50, 0.42, 0.34, 0.27, 0.21, 0.16]
+            if ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM"] == "1", Int.random(in: 0..<1500) == 0 {
+                print("[BOTSIM] ladder(\(effectiveSport)) pool \(botPool.count) ladderPool \(ladderPool.count): \(topBySalary.prefix(8).map { "\($0.name) $\($0.salary)" }.joined(separator: ", "))")
+            }
             for (index, probability) in dropProbabilities.enumerated() where index < topBySalary.count {
                 if Double.random(in: 0...1) < probability {
                     sgExcludedIDs.insert(topBySalary[index].id)
@@ -725,6 +737,12 @@ nonisolated struct DFSBotGenerator: Sendable {
                 } else {
                     maxExclude = 0
                 }
+            } else if (effectiveSport == "NFL" || effectiveSport == "CFB") && botPool.count <= 18 {
+                // Football showdown on a thin pool: the salary ladder above
+                // already fades the chalk; a second random exclusion made
+                // most drafts fail the cap fit and fall into the greedy
+                // fallback, which ignored every exclusion.
+                maxExclude = 0
             } else {
                 maxExclude = min(2, botPool.count - lineupSize - 1)
             }
@@ -839,8 +857,10 @@ nonisolated struct DFSBotGenerator: Sendable {
                 minSpendPct = Double.random(in: 0.94...0.99) // $47K-$49.5K of $50K
             case "NFL", "CFB":
                 // Real showdown fields carry punt-heavy builds; a hard 90%
-                // floor forced every bot onto the same expensive core.
-                minSpendPct = Double.random(in: 0.80...0.98)
+                // floor forced every bot onto the same expensive core. On a
+                // thin pool (≤18) go lower still so drafts complete inside
+                // the exclusion-filtered pool instead of falling back.
+                minSpendPct = botPool.count <= 18 ? Double.random(in: 0.72...0.95) : Double.random(in: 0.80...0.98)
             default:
                 minSpendPct = Double.random(in: 0.90...0.98)
             }
@@ -1305,6 +1325,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let requiredPos = slots[idx]
                     let upgradeCandidates = upgradePool.filter { candidate in
                         !usedIDs.contains(candidate.id)
+                        && !sgExcludedIDs.contains(candidate.id)
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1427,6 +1448,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let maxRawSalaryIncrease = isMVPSlot ? Int(Double(slack) / 1.5) : slack
                     let upgradeCandidates = upgradePool.filter { candidate in
                         !fb_usedIDs.contains(candidate.id)
+                        && !sgExcludedIDs.contains(candidate.id)
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1458,7 +1480,8 @@ nonisolated struct DFSBotGenerator: Sendable {
             }
             while fallback.count < lineupSize {
                 let requiredPos = slots[fallback.count]
-                var pick = cheapestFit(eligible, pos: requiredPos) ?? cheapestFit(players, pos: requiredPos)
+                let eligibleKept = eligible.filter { !sgExcludedIDs.contains($0.id) }
+                var pick = cheapestFit(eligibleKept, pos: requiredPos) ?? cheapestFit(eligible, pos: requiredPos) ?? cheapestFit(players, pos: requiredPos)
                 // Non-soccer/football last resort: any unused player (their slot
                 // rules are already permissive via playerMatchesSlot). Soccer and
                 // football keep the position exact — if no QB/keeper/etc. exists
@@ -1510,6 +1533,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let requiredPos = slots[idx]
                     let candidates = eligible.filter { c in
                         !safetyUsedIDs.contains(c.id)
+                        && !sgExcludedIDs.contains(c.id)
                         && c.salary > cheapPlayer.salary
                         && c.salary <= maxNewSalary
                         && (requiredPos == nil || self.playerMatchesSlot(c, slot: requiredPos!, isSingleGame: isSingleGame))
