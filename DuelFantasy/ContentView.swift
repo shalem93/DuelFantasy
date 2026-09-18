@@ -336,7 +336,7 @@ struct ContentView: View {
     @State private var loadingPropsFor: Set<String> = []
     @State private var isLoadingMatches: Bool = false
     @State private var matchesError: String?
-    @State private var selectedLeagueFilter: String? = nil
+    @State private var selectedLeagueFilter: String? = ProcessInfo.processInfo.environment["DF_DEBUG_LEAGUE"]
     @State private var lastGlobalSettlement: Date = .distantPast
     /// Throttle for the Profile tab's heavy re-sync (its .task refires on
     /// every tab visit).

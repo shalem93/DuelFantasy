@@ -612,7 +612,8 @@ struct ESPNTodayGameProvider: GameProvider {
                     startsAt: fixture.startsAt, state: fixture.state, statusDetail: fixture.statusDetail,
                     awayScore: fixture.awayScore, homeScore: fixture.homeScore,
                     awayWinPct: fixture.awayWinPct, homeWinPct: fixture.homeWinPct,
-                    awayMoneyline: cached.away, homeMoneyline: cached.home
+                    awayMoneyline: cached.away, homeMoneyline: cached.home,
+                    awayRecord: fixture.awayRecord, homeRecord: fixture.homeRecord
                 )
             } else {
                 stillNeedsOdds.append((index, fixture))
@@ -721,6 +722,7 @@ struct ESPNTodayGameProvider: GameProvider {
                 awayWinPct: f.awayWinPct, homeWinPct: f.homeWinPct,
                 awayMoneyline: f.awayMoneyline ?? fetch.awayML,
                 homeMoneyline: f.homeMoneyline ?? fetch.homeML,
+                awayRecord: f.awayRecord, homeRecord: f.homeRecord,
                 drawMoneyline: f.drawMoneyline ?? fetch.drawML,
                 spreadHome: f.spreadHome ?? fetch.spreadHome,
                 overUnder: f.overUnder ?? fetch.overUnder,
