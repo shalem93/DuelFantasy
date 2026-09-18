@@ -1261,6 +1261,11 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             guard let cur = curByID[p.id], cur.games > 0 else { return false }
             // First game of the season: no average yet — DK's price stands in.
             if (teamGames[p.team] ?? 0) <= 1 { return true }
+            // Punt-priced skill players who've touched the ball are real
+            // showdown plays (a $1,400 WR with a catch a game); the floor is
+            // for backups DK prices like starters, not for the bottom of
+            // the board. QBs never punt-qualify.
+            if p.salary <= 2600, p.position != "QB", cur.avgFPTS >= 0.5 { return true }
             return cur.avgFPTS >= activeAvgFloor
         }
         func playedLatest(_ p: DFSPlayer) -> Bool {
