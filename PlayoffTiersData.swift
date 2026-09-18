@@ -1230,6 +1230,17 @@ extension JSONDecoder {
 
 extension PlayoffTiersTournament {
     /// Generate a tournament ID based on the current NBA season
+    /// NBA postseason runs mid-April to late June. Entries make sense from
+    /// mid-March (play-in picture) through the Finals; outside that window
+    /// no tournament is created and the launcher card stays hidden.
+    static func isPostseasonWindow(_ date: Date = Date()) -> Bool {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let c = cal.dateComponents([.month, .day], from: date)
+        let mmdd = (c.month ?? 1) * 100 + (c.day ?? 1)
+        return mmdd >= 315 && mmdd <= 630
+    }
+
     static func currentSeasonID() -> String {
         let calendar = Calendar.current
         let year = calendar.component(.year, from: Date())

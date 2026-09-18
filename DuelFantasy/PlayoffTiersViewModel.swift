@@ -166,8 +166,10 @@ final class PlayoffTiersViewModel {
 
             // Try to load existing tournament from Supabase
             var loadedTournament: PlayoffTiersTournament?
+            var fetchFailed = false
             if let token = accessToken {
-                if let record = try? await SupabaseService.shared.fetchPlayoffTiersTournament(
+                do {
+                if let record = try await SupabaseService.shared.fetchPlayoffTiersTournament(
                     tournamentID: tournamentID, accessToken: token
                 ) {
                     loadedTournament = PlayoffTiersTournament(
@@ -181,6 +183,13 @@ final class PlayoffTiersViewModel {
                         isSettled: record.isSettled ?? false,
                         createdAt: record.createdAt ?? Date()
                     )
+                }
+                } catch {
+                    // Unknown server state: never fall through to "create a
+                    // fresh open tournament" — that resurrected a settled
+                    // postseason as an OPEN card in September.
+                    fetchFailed = true
+                    print("[PlayoffTiers] tournament fetch failed: \(error.localizedDescription)")
                 }
             }
 
@@ -212,6 +221,10 @@ final class PlayoffTiersViewModel {
                     )
                 }
                 tournament = existing
+            } else if fetchFailed || !PlayoffTiersTournament.isPostseasonWindow() {
+                // No server row we can trust, or it's the offseason: nothing
+                // to enter. The hub hides the card when `tournament` is nil.
+                tournament = nil
             } else {
                 // Create new tournament
                 let newTournament = PlayoffTiersTournament(

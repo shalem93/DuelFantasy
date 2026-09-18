@@ -730,7 +730,7 @@ struct FantasyHubView: View {
     /// launcher. Participants still reach a live entry via ACTIVE CONTESTS and
     /// a finished one via PAST RESULTS.
     private var showPlayoffTiersGameTypeCard: Bool {
-        playoffTiersViewModel.tournament?.status == "open"
+        playoffTiersViewModel.tournament?.status == "open" && PlayoffTiersTournament.isPostseasonWindow()
     }
 
     /// Golf Major Tiers: majors run April–July, then a ~7-month offseason —
