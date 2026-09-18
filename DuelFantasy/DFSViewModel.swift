@@ -2957,6 +2957,10 @@ final class DFSViewModel {
             players = normalizeMLBTwoWayBatters(players)
             await applyDKBoardStatuses(force: true)
             await applyNewsStatusFlags(force: true)
+            if let tid = ProcessInfo.processInfo.environment["DF_DEBUG_REGRADE_TID"], tid.hasPrefix(sport.lowercased() + "-") {
+                print("[DEBUG] regrading \(tid)")
+                await adminRegradeContest(tournamentID: tid)
+            }
             // PGA: collapse duplicate golfers by name at the display layer too.
             // Golfers are unique by name, so this is safe — and it catches dupes
             // regardless of how the slate was built/cached (the provider also
@@ -3883,18 +3887,110 @@ final class DFSViewModel {
     /// freshly salary-implied (hindsight-blind) projection roll of the pool,
     /// with the duplicate-lineup re-roll. Returns each lineup with the salary
     /// map of the pool it drafted from (what the result rows record).
+    /// Pregame "active" set for a settlement regen, from ESPN game logs dated
+    /// before the contest's first kickoff: played the team's latest completed
+    /// game before lock, averages ≥ 2.5 FPTS (punt-priced skill players need
+    /// only a touch), one QB per team (best average). nil when logs can't be
+    /// fetched, so callers fall back to "everyone active".
+    private func pregameActiveIDs(
+        basePlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)],
+        contestGames: [DFSSlateGame], sport: String, tournamentID: String
+    ) async -> Set<String>? {
+        // Settlement game objects often carry no real kickoff (year 1). The
+        // contest id's date is authoritative: cut off at noon ET that day so
+        // the contest's own game never counts as "before lock".
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let idDate: Date? = {
+            guard let key = tournamentID.components(separatedBy: "-").first(where: { $0.count == 8 && Int($0) != nil }),
+                  let y = Int(key.prefix(4)), let m = Int(key.dropFirst(4).prefix(2)), let d = Int(key.suffix(2)) else { return nil }
+            return cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))
+        }()
+        let gameStart = contestGames.map(\.startTime).filter { $0 > Date(timeIntervalSince1970: 946_684_800) }.min()
+        guard let lock = idDate ?? gameStart else { return nil }
+        let season = cal.component(.year, from: lock)
+        let candidates = basePlayers.filter { $0.salary >= 1000 && !["DST", "K"].contains($0.position) }
+            .sorted { $0.salary > $1.salary }.prefix(48)
+        guard !candidates.isEmpty else { return nil }
+        let provider = ESPNPlayerGameLogProvider(session: .shared)
+        struct Summary { let games: Int; let avg: Double; let last: Date? }
+        var byID: [String: Summary] = [:]
+        var fetched = 0
+        for chunk in stride(from: 0, to: candidates.count, by: 8).map({ Array(candidates[$0..<min($0 + 8, candidates.count)]) }) {
+            let results: [(String, Summary?)] = await withTaskGroup(of: (String, Summary?).self) { group in
+                for p in chunk {
+                    group.addTask {
+                        guard let logs = try? await provider.fetchGameLog(playerID: p.id, position: p.position, limit: 15, season: season) else { return (p.id, nil) }
+                        let before = logs.filter { $0.sortDate < lock.addingTimeInterval(-3600) }
+                        let avg = before.isEmpty ? 0 : before.reduce(0.0) { $0 + $1.fantasyPoints } / Double(before.count)
+                        return (p.id, Summary(games: before.count, avg: avg, last: before.map(\.sortDate).max()))
+                    }
+                }
+                var acc: [(String, Summary?)] = []
+                for await r in group { acc.append(r) }
+                return acc
+            }
+            for (id, s) in results { if let s { byID[id] = s; fetched += 1 } }
+        }
+        guard fetched > 0 else { return nil }
+        var teamGames: [String: Int] = [:], teamLatest: [String: Date] = [:]
+        for p in candidates {
+            guard let s = byID[p.id], s.games > 0 else { continue }
+            teamGames[p.team] = max(teamGames[p.team] ?? 0, s.games)
+            if let d = s.last, d > (teamLatest[p.team] ?? .distantPast) { teamLatest[p.team] = d }
+        }
+        func produces(_ p: (id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)) -> Bool {
+            guard let s = byID[p.id], s.games > 0 else { return false }
+            if (teamGames[p.team] ?? 0) <= 1 { return true }
+            if p.salary <= 2600, p.position != "QB", s.avg >= 0.5 { return true }
+            return s.avg >= 2.5
+        }
+        func playedLatest(_ p: (id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)) -> Bool {
+            guard let s = byID[p.id], s.games > 0 else { return false }
+            guard (teamGames[p.team] ?? 0) >= 2, let latest = teamLatest[p.team], let mine = s.last else { return true }
+            return mine >= latest.addingTimeInterval(-36 * 3600)
+        }
+        var topQB: [String: String] = [:]
+        for p in candidates where p.position == "QB" {
+            guard let s = byID[p.id], s.games > 0 else { continue }
+            if let e = topQB[p.team], let es = byID[e], es.avg >= s.avg { continue }
+            topQB[p.team] = p.id
+        }
+        var strictByTeam: [String: Int] = [:]
+        for p in candidates where playedLatest(p) && produces(p) { strictByTeam[p.team, default: 0] += 1 }
+        var active = Set<String>()
+        for p in candidates {
+            guard produces(p) else { continue }
+            if p.position == "QB", let t = topQB[p.team], t != p.id { continue }
+            if (strictByTeam[p.team] ?? 0) >= 9, !playedLatest(p) { continue }
+            active.insert(p.id)
+        }
+        print("[DFS-\(sport)] Settlement regen pregame gate: \(active.count) active of \(candidates.count) checked (\(fetched) logs); lock \(lock) season \(season)")
+        return active
+    }
+
     private func generateSettlementBotsOffMain(
         count: Int,
         basePlayers: [(id: String, name: String, salary: Int, actualPoints: Double, position: String, hasRealSalary: Bool, nflDepthRank: Int?, team: String)],
         battingOrders: [String: Int],
         salaryCap: Int, lineupSize: Int, rosterSlots: [String]?, isSingleGame: Bool,
         sportOverride: String, avgPoints: Double,
-        contestGames: [DFSSlateGame], seenLineupKeys: Set<String>
+        contestGames: [DFSSlateGame], seenLineupKeys: Set<String>,
+        tournamentID: String = ""
     ) async -> [(ids: [String], salaries: [String: Int])] {
         guard count > 0 else { return [] }
         let gen = DFSBotGenerator(sport: sportOverride, activeTournamentID: nil, poolRevision: poolRevision,
                                   slateGames: contestGames, startedGameIDs: Set(contestGames.map(\.id)),
                                   poolsCache: DFSBotGenPoolsCache())
+        // Football regen: the live slate stamps playedRecently from game logs
+        // (played the team's latest game, produces, top QB per team). This
+        // path only had id/salary/position, so the CFB gate rejected everyone,
+        // the pool collapsed to "anyone priced", and a regrade put a DNP
+        // backup at 82%. Rebuild the same pregame gate from game logs dated
+        // BEFORE the contest locked — still outcome-blind.
+        let activeIDs: Set<String>? = (sportOverride == "CFB" || sportOverride == "NFL")
+            ? await pregameActiveIDs(basePlayers: basePlayers, contestGames: contestGames, sport: sportOverride, tournamentID: tournamentID)
+            : nil
         return await Task.detached(priority: .userInitiated) {
             var seen = seenLineupKeys
             var out: [(ids: [String], salaries: [String: Int])] = []
@@ -3926,6 +4022,9 @@ final class DFSViewModel {
                     )
                     player.isConfirmedActive = p.hasRealSalary
                     player.nflDepthRank = p.nflDepthRank
+                    // No log data at all → treat everyone as active rather
+                    // than nobody (the collapse case).
+                    player.playedRecently = activeIDs?.contains(p.id) ?? true
                     return player
                 }
                 var ids = gen.generateBotLineup(from: pool, salaryCap: salaryCap, lineupSize: lineupSize, rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride, settlementCacheToken: settleToken)
@@ -3941,6 +4040,16 @@ final class DFSViewModel {
                 seen.insert(ids.sorted().joined(separator: "|"))
                 let salaries = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
                 out.append((ids: ids, salaries: salaries))
+            }
+            if ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM"] == "1" {
+                var own: [String: Int] = [:]
+                for l in out { for id in l.ids { own[id, default: 0] += 1 } }
+                let names = Dictionary(basePlayers.map { ($0.id, "\($0.name) $\($0.salary)") }, uniquingKeysWith: { a, _ in a })
+                let distinct = Set(out.map { $0.ids.sorted().joined(separator: "|") }).count
+                print("[BOTSIM] settlement regen \(sportOverride): \(out.count) lineups, \(distinct) distinct")
+                for (id, c) in own.sorted(by: { $0.value > $1.value }).prefix(14) {
+                    print(String(format: "[BOTSIM]   %5.1f%%  %@", Double(c) / Double(max(out.count, 1)) * 100, names[id] ?? id))
+                }
             }
             return out
         }.value
@@ -10080,7 +10189,8 @@ final class DFSViewModel {
                     count: botsNeeded, basePlayers: baseBotPlayers, battingOrders: battingOrders,
                     salaryCap: salaryCap, lineupSize: botLineupSize, rosterSlots: botRosterSlots,
                     isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
-                    avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
+                    avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys,
+                    tournamentID: tournamentID
                 )
                 guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
                     print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
@@ -10127,7 +10237,8 @@ final class DFSViewModel {
                 count: botsToGenerate, basePlayers: baseBotPlayers, battingOrders: battingOrders,
                 salaryCap: salaryCap, lineupSize: botLineupSize, rosterSlots: botRosterSlots,
                 isSingleGame: isSingleGame, sportOverride: sportPrefix.uppercased(),
-                avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys
+                avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys,
+                tournamentID: tournamentID
             )
             guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
                 print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
