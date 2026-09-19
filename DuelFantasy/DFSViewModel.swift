@@ -2910,6 +2910,7 @@ final class DFSViewModel {
             tournaments = slate.tournaments
             singleGamePlayers = slate.singleGamePlayers
             await debugBotDiversitySim()
+            await debugGameLogDump()
             // If no active tournament selected, default to the first (main) tournament
             if activeTournamentID == nil {
                 activeTournamentID = slate.tournaments.first?.id
@@ -3767,6 +3768,18 @@ final class DFSViewModel {
             }
             print("[DFS-\(sport)] DK board statuses applied: \(applied) main / \(sgApplied) showdown — \(named.prefix(12).joined(separator: ", "))")
         }
+    }
+
+    /// Simulator-only harness (DF_DEBUG_GAMELOG=<playerID>|<position>): print
+    /// the parsed game log so scoring can be checked against ESPN's raw rows.
+    func debugGameLogDump() async {
+        guard let spec = ProcessInfo.processInfo.environment["DF_DEBUG_GAMELOG"] else { return }
+        let parts = spec.split(separator: "|").map(String.init)
+        guard let pid = parts.first else { return }
+        let pos = parts.count > 1 ? parts[1] : ""
+        let logs = (try? await ESPNPlayerGameLogProvider(session: .shared).fetchGameLog(playerID: pid, position: pos, limit: 5)) ?? []
+        print("[GAMELOG-DBG] \(pid) \(pos): \(logs.count) rows")
+        for l in logs { print("[GAMELOG-DBG]   \(l.date) \(l.opponent) IP/AB=\(l.minutes) a=\(l.points) b=\(l.rebounds) c=\(l.assists) d=\(l.steals) e=\(l.blocks) -> \(String(format: "%.1f", l.fantasyPoints))") }
     }
 
     /// Simulator-only harness (DF_DEBUG_BOTSIM=1): draft a 2,000-bot field for

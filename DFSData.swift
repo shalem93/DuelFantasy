@@ -3253,6 +3253,8 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
                                 var walks: Double = 0, stolenBases: Double = 0, hbp: Double = 0
                                 var inningsPitched: Double = 0, strikeouts: Double = 0
                                 var earnedRuns: Double = 0, wins: Double = 0
+                                var hitsAllowed: Double = 0, walksAllowed: Double = 0
+                                var completeGames: Double = 0, shutouts: Double = 0, noHitters: Double = 0
                                 var isPitcher = false
 
                                 for section in statistics {
@@ -3275,6 +3277,11 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
                                         case "strikeouts": strikeouts = value
                                         case "earnedRuns": earnedRuns = value
                                         case "wins": wins = value
+                                        case "opponentHits", "hitsAllowed": hitsAllowed = value
+                                        case "opponentWalks", "walksAllowed": walksAllowed = value
+                                        case "completeGames": completeGames = value
+                                        case "shutouts": shutouts = value
+                                        case "noHitters": noHitters = value
                                         default: break
                                         }
                                     }
@@ -3283,13 +3290,18 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
                                 guard gamesPlayed > 0 else { continue }
 
                                 let fppg: Double
+                                // DraftKings MLB scoring (matches the game-log parser).
                                 if isPitcher && inningsPitched > 0 {
-                                    let totalFP = inningsPitched * 3.0 + strikeouts * 3.0 + wins * 6.0 - earnedRuns * 3.0
+                                    // Pitchers' `walks` in ESPN season stats are walks ISSUED.
+                                    let bbAllowed = walksAllowed > 0 ? walksAllowed : walks
+                                    let totalFP = inningsPitched * 2.25 + strikeouts * 2.0 + wins * 4.0 - earnedRuns * 2.0
+                                        - hitsAllowed * 0.6 - bbAllowed * 0.6
+                                        + completeGames * 2.5 + shutouts * 2.5 + noHitters * 5.0
                                     fppg = totalFP / gamesPlayed
                                 } else {
                                     let singles = hits - doubles - triples - homeRuns
-                                    let totalFP = singles * 3.0 + doubles * 6.0 + triples * 9.0 + homeRuns * 12.0
-                                        + rbis * 3.0 + runs * 3.0 + walks * 3.0 + stolenBases * 6.0 + hbp * 3.0
+                                    let totalFP = singles * 3.0 + doubles * 5.0 + triples * 8.0 + homeRuns * 10.0
+                                        + rbis * 2.0 + runs * 2.0 + walks * 2.0 + stolenBases * 5.0 + hbp * 2.0
                                     fppg = totalFP / gamesPlayed
                                 }
                                 if isTwoWayRepeat {
@@ -8880,9 +8892,23 @@ nonisolated struct ESPNPlayerGameLogProvider {
         let eventMeta = json["events"] as? [String: [String: Any]] ?? [:]
 
         // Build label -> index map
+        // ESPN's common-v3 gamelog sends stat NAMES ("innings", "strikeouts",
+        // "wins-losses"), not the display abbreviations this parser was
+        // written against ("IP", "K", "Dec") — every pitcher row read 0 IP
+        // / 0 K and averaged 0.0. Index both spellings.
+        let aliases: [String: String] = [
+            "INNINGS": "IP", "INNINGSPITCHED": "IP", "HITS": "H", "RUNS": "R", "EARNEDRUNS": "ER",
+            "HOMERUNS": "HR", "WALKS": "BB", "STRIKEOUTS": "K", "PITCHES": "P",
+            "BATTERSFACED": "TBF", "AVGGAMESCORE": "GSC", "WINS-LOSSES": "DEC",
+            "SAVES-BLOWNSAVES-HOLDS": "REL",
+            "ATBATS": "AB", "DOUBLES": "2B", "TRIPLES": "3B", "RBIS": "RBI",
+            "HITBYPITCH": "HBP", "STOLENBASES": "SB", "CAUGHTSTEALING": "CS"
+        ]
         var labelIndex: [String: Int] = [:]
         for (index, label) in labels.enumerated() {
-            labelIndex[label.uppercased()] = index
+            let key = label.uppercased()
+            labelIndex[key] = index
+            if let short = aliases[key] { labelIndex[short] = index }
         }
 
         var gameLogs: [DFSPlayerGameLog] = []
@@ -9073,9 +9099,19 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 let partialOuts = ipParts.count > 1 ? (Double(ipParts[1]) ?? 0) / 3.0 : 0
                 let ipValue = fullInnings + partialOuts
 
-                // FanDuel-style MLB pitching fantasy scoring
-                let fantasy = ipValue * 3.0 + Double(k) * 3.0 - Double(er) * 3.0
-                    + (dec.contains("W") ? 6.0 : 0.0)
+                // DraftKings MLB pitching: IP 2.25, K 2, W 4, ER -2, H -0.6,
+                // BB -0.6, HBP -0.6 (not in the log), CG +2.5, CGSO +2.5,
+                // no-hitter +5. A complete game is 9+ innings pitched.
+                let isWin = dec.hasPrefix("W")
+                let isCompleteGame = ipValue >= 9.0
+                var fantasy = ipValue * 2.25 + Double(k) * 2.0 - Double(er) * 2.0
+                    - Double(h) * 0.6 - Double(bb) * 0.6
+                    + (isWin ? 4.0 : 0.0)
+                if isCompleteGame {
+                    fantasy += 2.5
+                    if r == 0 { fantasy += 2.5 }
+                    if h == 0 { fantasy += 5.0 }
+                }
 
                 // Encode W/L/- from Dec field into assists (1=W, -1=L, 0=other)
                 let decValue: Int = dec.contains("W") ? 1 : (dec.contains("L") ? -1 : 0)
@@ -9114,20 +9150,23 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 let r = intStat("R")
                 let bb = intStat("BB")
                 let hbp = intStat("HBP")
-                let so = intStat("SO")
+                // Batting logs name it "strikeouts" (aliased to K), the old
+                // parser read "SO" — accept both.
+                let so = labelIndex["SO"] != nil ? intStat("SO") : intStat("K")
                 let sb = intStat("SB")
 
-                // FanDuel-style MLB batting fantasy scoring
+                // DraftKings MLB batting: 1B 3, 2B 5, 3B 8, HR 10, RBI 2,
+                // R 2, BB 2, HBP 2, SB 5.
                 let singles = h - doubles - triples - hr
                 let fantasy = Double(singles) * 3.0
-                    + Double(doubles) * 6.0
-                    + Double(triples) * 9.0
-                    + Double(hr) * 12.0
-                    + Double(rbi) * 3.0
-                    + Double(r) * 3.0
-                    + Double(bb) * 3.0
-                    + Double(hbp) * 3.0
-                    + Double(sb) * 6.0
+                    + Double(doubles) * 5.0
+                    + Double(triples) * 8.0
+                    + Double(hr) * 10.0
+                    + Double(rbi) * 2.0
+                    + Double(r) * 2.0
+                    + Double(bb) * 2.0
+                    + Double(hbp) * 2.0
+                    + Double(sb) * 5.0
 
                 gameLogs.append(DFSPlayerGameLog(
                     id: eventID,
