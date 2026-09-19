@@ -2177,12 +2177,22 @@ struct DFSPastStandingsView: View {
             inspectedPlayer = DFSPlayer(
                 id: playerID,
                 name: resolvePlayerName(storedName: fullName, playerID: playerID),
-                team: stats?.team ?? "",
+                team: viewModel.teamForPastPlayer(playerID) ?? "",
                 position: position,
                 salary: salaryForPlayer(playerID, in: record) ?? 0,
                 projectedPoints: 0,
                 gameID: stats?.gameID
             )
+            if viewModel.teamForPastPlayer(playerID) == nil {
+                Task {
+                    await viewModel.resolvePastPlayerTeamIfNeeded(playerID)
+                    if let team = viewModel.teamForPastPlayer(playerID), var p = inspectedPlayer, p.id == playerID, p.team.isEmpty {
+                        p = DFSPlayer(id: p.id, name: p.name, team: team, position: p.position, salary: p.salary,
+                                      projectedPoints: p.projectedPoints, gameID: p.gameID, injuryStatus: p.injuryStatus)
+                        inspectedPlayer = p
+                    }
+                }
+            }
         } label: {
             Text(display)
         }

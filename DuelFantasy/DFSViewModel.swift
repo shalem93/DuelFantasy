@@ -494,6 +494,20 @@ final class DFSViewModel {
     /// otherwise show a shimmer placeholder. Prevents the "raw IDs / 1 entry /
     /// locked in placeholder" intermediate states.
     func isTournamentReady(_ tid: String) -> Bool {
+        let ready = isTournamentReadyImpl(tid)
+        if ProcessInfo.processInfo.environment["DF_DEBUG_OPENTIME"] == "1" {
+            let fc = activeTournamentID == tid ? fieldEntries.count : (liveContestCache[tid]?.fieldEntries.count ?? -1)
+            let poolOK = tournaments.first(where: { $0.id == tid }).map { t -> Bool in
+                if t.isSingleGame, let gid = t.gameID { return !(singleGamePlayers[gid] ?? []).isEmpty || players.contains { $0.gameID == gid } }
+                return !players.isEmpty
+            } ?? false
+            let userIn = fieldEntries.contains { $0.isCurrentUser || $0.realUserID == userID }
+            print(String(format: "[OPEN-DBG] t=%.1f ready=%d field=%d pool=%d userIn=%d lb=%d active=%@", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 10000), ready ? 1 : 0, fc, poolOK ? 1 : 0, userIn ? 1 : 0, leaderboardEntries.count, activeTournamentID == tid ? "y" : "n"))
+        }
+        return ready
+    }
+
+    private func isTournamentReadyImpl(_ tid: String) -> Bool {
         guard let t = tournaments.first(where: { $0.id == tid }) else { return false }
 
         // 1. Player pool loaded
@@ -2911,6 +2925,7 @@ final class DFSViewModel {
             singleGamePlayers = slate.singleGamePlayers
             await debugBotDiversitySim()
             await debugGameLogDump()
+            await debugOpenContest()
             // If no active tournament selected, default to the first (main) tournament
             if activeTournamentID == nil {
                 activeTournamentID = slate.tournaments.first?.id
@@ -3770,6 +3785,21 @@ final class DFSViewModel {
         }
     }
 
+    /// Simulator-only harness (DF_DEBUG_OPEN_TID=<tid>): replay exactly what
+    /// tapping a live contest card does — selectTournament, then the live
+    /// view's .task (loadSlateIfNeeded + refreshLive) — and time the gate.
+    func debugOpenContest() async {
+        guard let tid = ProcessInfo.processInfo.environment["DF_DEBUG_OPEN_TID"], tid.hasPrefix(sport.lowercased() + "-") else { return }
+        let t0 = Date()
+        print(String(format: "[OPEN-DBG] === open %@ (pre-cache: %@)", tid, liveContestCache[tid] == nil ? "none" : "\(liveContestCache[tid]!.fieldEntries.count) entries"))
+        selectTournament(tid, lineupNumber: 1)
+        print(String(format: "[OPEN-DBG] after select +%.2fs ready=%d", Date().timeIntervalSince(t0), isTournamentReady(tid) ? 1 : 0))
+        await loadSlateIfNeeded()
+        print(String(format: "[OPEN-DBG] after loadSlateIfNeeded +%.2fs ready=%d", Date().timeIntervalSince(t0), isTournamentReady(tid) ? 1 : 0))
+        await refreshLive()
+        print(String(format: "[OPEN-DBG] after refreshLive +%.2fs ready=%d", Date().timeIntervalSince(t0), isTournamentReady(tid) ? 1 : 0))
+    }
+
     /// Simulator-only harness (DF_DEBUG_GAMELOG=<playerID>|<position>): print
     /// the parsed game log so scoring can be checked against ESPN's raw rows.
     func debugGameLogDump() async {
@@ -4214,6 +4244,10 @@ final class DFSViewModel {
 
     func refreshLive() async {
         PerfBreadcrumb.set("dfs.refreshLive \(sport)")
+        let dbgOpen = ProcessInfo.processInfo.environment["DF_DEBUG_OPENTIME"] == "1"
+        let dbgStart = Date()
+        if dbgOpen { print(String(format: "[OPEN-DBG] refreshLive START t=%.1f field=%d gen=%d", dbgStart.timeIntervalSince1970.truncatingRemainder(dividingBy: 10000), fieldEntries.count, fieldGenerated ? 1 : 0)) }
+        defer { if dbgOpen { print(String(format: "[OPEN-DBG] refreshLive END +%.1fs field=%d lb=%d", Date().timeIntervalSince(dbgStart), fieldEntries.count, leaderboardEntries.count)) } }
         // A late-swap edit sheet is open: this refresh re-parses every box
         // score, recomputes full 2000-entry leaderboards, and runs the bot
         // late-swap optimizer — all on the main actor. Landing mid-scroll
@@ -4431,6 +4465,30 @@ final class DFSViewModel {
         // is valid without a slate — bail until one loads.
         if sport == "PGA", slateGames.isEmpty {
             print("[DFS-PGA] refreshLive: no slate loaded — skipping scoring/bot generation for \(tournament.id)")
+            return
+        }
+        // Every sport: with the slate not yet loaded the pool is a handful of
+        // stubs resolved from the user's own entry. Validating 1,999 saved
+        // bots against a 6-player pool rejected all of them, and the MLB
+        // showdown "repair" carve-out then rebuilt the whole field from
+        // scratch — 7 batches × ~2s on the main actor, the entire 13s
+        // cold-open shimmer (MIL @ BAL, measured). Adopt the saved field
+        // untouched via refreshRemoteEntries and come back when the slate
+        // exists; the view renders the field immediately from that.
+        // `activePlayers` isn't the right signal here — it can hold stubs
+        // resolved from the saved field itself (450 "players" on MIL @ BAL
+        // with no slate). No slate games means no pool to validate against.
+        if slateGames.isEmpty {
+            await refreshRemoteEntries()
+            if fieldEntries.count >= 25 {
+                let stubSnapshot = DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: false)
+                let entries = fieldEntries, sg = tournament.isSingleGame
+                let byID = Dictionary(activePlayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                leaderboardEntries = await Task.detached(priority: .userInitiated) {
+                    DFSEngine.computeLeaderboard(fieldEntries: entries, playersByID: byID, scoreSnapshot: stubSnapshot, isSingleGame: sg)
+                }.value
+            }
+            print("[DFS-\(sport)] refreshLive: slate not loaded yet (pool \(activePlayers.count)) — showing saved field, deferring validation/scoring for \(tournament.id)")
             return
         }
 
@@ -4988,7 +5046,12 @@ final class DFSViewModel {
                 // slate — see computePool(for:).
                 let slatePlayerIDs: Set<String> = Set(activePlayers.map(\.id))
                 // Check for incomplete lineups, over-cap lineups, and wrong-game players
-                let validBots = trimmedBots.filter { bot in
+                // ONE pass: the old `invalidBots = trimmedBots.filter { !validBots.contains(where:) }`
+                // compared every bot against every valid bot by player-ID
+                // array (2,000 × 2,000 on the main actor) — the entire 12s
+                // cold-open shimmer on MIL @ BAL, measured. Decide validity
+                // once per bot and partition by index.
+                func botIsValid(_ bot: BotFieldEntry) -> Bool {
                     guard bot.playerIDs.count == tournament.lineupSize else { return false }
                     // All player IDs must exist in today's slate. Catches
                     // catastrophic cross-contamination where one sport's
@@ -5014,7 +5077,12 @@ final class DFSViewModel {
                     }
                     return true
                 }
-                let invalidBots = trimmedBots.filter { bot in !validBots.contains(where: { $0.name == bot.name && $0.playerIDs == bot.playerIDs }) }
+                var validBots: [BotFieldEntry] = []
+                var invalidBots: [BotFieldEntry] = []
+                validBots.reserveCapacity(trimmedBots.count)
+                for bot in trimmedBots {
+                    if botIsValid(bot) { validBots.append(bot) } else { invalidBots.append(bot) }
+                }
                 if !invalidBots.isEmpty {
                     let wrongSizeCount = invalidBots.filter { $0.playerIDs.count != tournament.lineupSize }.count
                     let wrongGameCount = invalidBots.filter { bot in
@@ -5465,6 +5533,29 @@ final class DFSViewModel {
         // PGA tournaments take 4 days (Thu-Sun); daily slates are done within 1 day.
         let definitelyOverDays = sport == "PGA" ? 3.5 : 2.0
         let tournamentDefinitelyOver = Date().timeIntervalSince(lockTime) > definitelyOverDays * 24 * 3600
+
+        // Render the field NOW, before the box-score fetch. On a cold open the
+        // leaderboard was only computed after the snapshot landed, so the
+        // live view sat in shimmer for the whole fetch (12.4s of a 12.9s open
+        // on MIL @ BAL, measured). Ranking the field against whatever points
+        // are already in memory (the hub's earlier pass usually scored this
+        // slate) takes milliseconds; the fetch below refines it.
+        if leaderboardEntries.count < fieldEntries.count, fieldEntries.count >= 25 {
+            let instantSnapshot = DFSScoreSnapshot(
+                playerFantasyPoints: livePointsBelongToSlate(ofParentTournamentID: tournament.id) ? livePlayerPoints : [:],
+                playerLiveStats: [:], gameLiveInfo: liveGameInfo, allGamesFinal: false
+            )
+            let instantEntries = fieldEntries
+            let instantPlayers = playersByID
+            let instantSG = tournament.isSingleGame
+            leaderboardEntries = await Task.detached(priority: .userInitiated) {
+                DFSEngine.computeLeaderboard(
+                    fieldEntries: instantEntries, playersByID: instantPlayers,
+                    scoreSnapshot: instantSnapshot, isSingleGame: instantSG
+                )
+            }.value
+            if ProcessInfo.processInfo.environment["DF_DEBUG_OPENTIME"] == "1" { print(String(format: "[OPEN-DBG]   instant leaderboard (%d rows) +%.2fs", leaderboardEntries.count, Date().timeIntervalSince(dbgStart))) }
+        }
         
         let snapshot: DFSScoreSnapshot
         var scoringGamesUsed: [DFSSlateGame] = []
@@ -5472,8 +5563,15 @@ final class DFSViewModel {
             let scoringGames: [DFSSlateGame]
             if sport == "NFL" || sport == "CFB" {
                 scoringGames = SoccerContestScope.games(for: tournament, in: slateGames)
+            } else if isSoccer {
+                scoringGames = SoccerContestScope.slateGames(for: tournament, in: slateGames)
+            } else if tournament.isSingleGame, let gid = tournament.gameID,
+                      let only = slateGames.first(where: { $0.id == gid }) {
+                // A showdown scores ONE game; fetching the full 15-game MLB
+                // slate for it was the bulk of the cold-open wait.
+                scoringGames = [only]
             } else {
-                scoringGames = isSoccer ? SoccerContestScope.slateGames(for: tournament, in: slateGames) : slateGames
+                scoringGames = slateGames
             }
             scoringGamesUsed = scoringGames
             let fetched = try await scoringProvider.fetchScoreSnapshot(for: scoringGames)
@@ -7202,6 +7300,52 @@ final class DFSViewModel {
     /// live pool is gone once a contest settles, so settled rows (soccer
     /// DEF/MID/FWD, football RB/WR/TE) read their badge from here.
     var pastTournamentPlayerPositions: [String: String] = [:]
+    /// Team abbreviation per player id for past contests. A DNP has no
+    /// box-score row (and so no `team` on its stats), which left the player
+    /// sheet header reading "• RB" with no team. Filled from the slate pool
+    /// when present, else one cached ESPN athlete fetch.
+    var pastTournamentPlayerTeams: [String: String] = [:]
+
+    func teamForPastPlayer(_ playerID: String) -> String? {
+        if let t = pastTournamentPlayerTeams[playerID], !t.isEmpty { return t }
+        if let t = pastTournamentPlayerStats[playerID]?.team, !t.isEmpty { return t }
+        if let p = players.first(where: { $0.id == playerID }), !p.team.isEmpty { return p.team }
+        for pool in singleGamePlayers.values { if let p = pool.first(where: { $0.id == playerID }), !p.team.isEmpty { return p.team } }
+        return nil
+    }
+
+    /// Resolve and cache a missing team via ESPN's athlete record. Cheap
+    /// (one small request), only runs for ids with no team anywhere else.
+    func resolvePastPlayerTeamIfNeeded(_ playerID: String) async {
+        guard teamForPastPlayer(playerID) == nil else { return }
+        let parts = playerID.split(separator: "-")
+        guard parts.count >= 2, let sportKey = parts.first, let espnID = parts.last else { return }
+        let (sportPath, leaguePath): (String, String) = {
+            switch String(sportKey) {
+            case "cfb": return ("football", "college-football")
+            case "nfl": return ("football", "nfl")
+            case "mlb": return ("baseball", "mlb")
+            case "nhl": return ("hockey", "nhl")
+            case "nba": return ("basketball", "nba")
+            case "wnba": return ("basketball", "wnba")
+            case "ncaam": return ("basketball", "mens-college-basketball")
+            default: return ("", "")
+            }
+        }()
+        guard !sportPath.isEmpty,
+              let url = URL(string: "https://sports.core.api.espn.com/v2/sports/\(sportPath)/leagues/\(leaguePath)/athletes/\(espnID)?lang=en&region=us"),
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        // Team is a $ref; the abbreviation lives one hop away. Fetch it.
+        guard let teamRef = (json["team"] as? [String: Any])?["$ref"] as? String,
+              let teamURL = URL(string: teamRef.replacingOccurrences(of: "http://", with: "https://")),
+              let (tdata, tresp) = try? await URLSession.shared.data(from: teamURL),
+              let thttp = tresp as? HTTPURLResponse, (200..<300).contains(thttp.statusCode),
+              let tjson = try? JSONSerialization.jsonObject(with: tdata) as? [String: Any],
+              let abbr = tjson["abbreviation"] as? String, !abbr.isEmpty else { return }
+        pastTournamentPlayerTeams[playerID] = abbr
+    }
     private var pastTournamentStatsTarget: String? = nil
     private var pastTournamentStatsLoaded: String? = nil  // tournament ID for which stats were loaded
 
