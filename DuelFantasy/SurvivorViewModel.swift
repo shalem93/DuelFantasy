@@ -226,6 +226,20 @@ final class SurvivorViewModel {
         if currentWeek != 1 { await ensureGames(forWeek: currentWeek) }
         await advancePastCompletedWeek()
         await reloadEntries()
+        // Load picks for every pool I'm in, so the lobby's alive count and
+        // ALIVE / OUT badge use the same computed grading the pool view
+        // does. Before this, the lobby read the server-persisted status,
+        // which only updates when someone opens that pool — every pool said
+        // "alive" until you tapped in. Also powers the "Wk N: TEAM" badge.
+        if let token = accessToken, let uid = userID {
+            let myPools = entriesByPool.filter { $0.value.contains { $0.userID == uid } }.map(\.key)
+            await withTaskGroup(of: (String, [SurvivorPickRecord]?).self) { group in
+                for poolID in myPools where picksByPool[poolID] == nil {
+                    group.addTask { (poolID, try? await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token)) }
+                }
+                for await (poolID, picks) in group { if let picks { picksByPool[poolID] = picks } }
+            }
+        }
         hasLoadedLobby = true
     }
 

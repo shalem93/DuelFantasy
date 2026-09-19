@@ -315,6 +315,11 @@ final class DFSViewModel {
     var searchText: String = ""
     var sortOrder: PlayerSortOrder = .salary
     var showLineupBuilder: Bool = false
+    /// What the builder's average is measuring. DK's FPPG is the SEASON
+    /// average; the game-log fallback is the last 15. The player sheet says
+    /// "Last N Games Avg", and the two disagreeing under one "AVG" label
+    /// read as a bug (De Cuyper 15.8 vs 11.7 — both right).
+    var averagePointsLabel: String = "AVG"
     var averagePlayerPoints: [String: Double] = [:] {
         didSet { filteredPlayersCache = nil }
     }
@@ -334,6 +339,7 @@ final class DFSViewModel {
         var values = await provider.averages(sport: sport, players: pool,
                                              games: slateGames.filter { gameIDs.contains($0.id) })
         guard !Task.isCancelled, context == averagePointsContextKey else { return }
+        averagePointsLabel = values.isEmpty ? "L15 AVG" : "SZN AVG"
         averagePlayerPoints = values
 
         // DK drops a draft group from its index the moment it locks, so a

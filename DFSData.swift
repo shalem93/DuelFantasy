@@ -2676,7 +2676,16 @@ actor RotoGrindersSalaryProvider {
         homeHashtag: String,
         startTime: Date? = nil
     ) async -> [LineupHQSlatePlayer] {
-        let master = await fetchSlateMaster(sport: sport, date: Date())
+        // Slate-day rule (4 AM ET), not the raw clock: a 1pm Friday game
+        // opened after midnight read Thursday's file and found no showdown,
+        // so WNBA showdowns fell back to classic×1.33 estimates (Thomas
+        // $14,600 vs DK's $12,400; $5,900 floor vs $2,000 — captain
+        // impossible by arithmetic). Prefer the game's own day when known.
+        let day = startTime.map { $0.addingTimeInterval(-4 * 3600) } ?? Self.slateDayDate()
+        var master = await fetchSlateMaster(sport: sport, date: day)
+        if master.isEmpty, let prev = Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: day) {
+            master = await fetchSlateMaster(sport: sport, date: prev)
+        }
         guard !master.isEmpty else {
             print("[LineupHQ-Slate] fetchShowdownPlayersForGame: master empty for \(sport.uppercased())")
             return []

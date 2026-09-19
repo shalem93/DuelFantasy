@@ -119,13 +119,29 @@ struct SurvivorLobbyView: View {
 
             if let mine {
                 let elim = viewModel.displayedElimination(poolID: poolID, entry: mine)
-                Text(elim == nil ? "ALIVE" : "OUT W\(elim ?? 0)")
-                    .font(.caption2.weight(.heavy))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background((elim == nil ? Color.green : Color.red).opacity(0.15))
-                    .foregroundStyle(elim == nil ? .green : .red)
-                    .clipShape(Capsule())
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(elim == nil ? "ALIVE" : "OUT W\(elim ?? 0)")
+                        .font(.caption2.weight(.heavy))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background((elim == nil ? Color.green : Color.red).opacity(0.15))
+                        .foregroundStyle(elim == nil ? .green : .red)
+                        .clipShape(Capsule())
+                    // This week's pick, like ESPN's lobby: "Wk 2: DET" or a
+                    // red "No pick" nudge while still alive and unlocked.
+                    if elim == nil, viewModel.seasonStarted {
+                        let week = viewModel.currentWeek
+                        if let pick = viewModel.myPick(poolID: poolID, week: week) {
+                            Text("Wk \(week): \(pick.teamAbbr)")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        } else if viewModel.picksByPool[poolID] != nil {
+                            Text("Wk \(week): No pick")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
             } else if viewModel.registrationOpen {
                 Text("JOIN")
                     .font(.caption2.weight(.heavy))
