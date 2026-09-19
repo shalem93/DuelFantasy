@@ -739,6 +739,8 @@ struct DFSLiveContestView: View {
     @State private var leaderboardPageSize: Int = 25
     @State private var showPlayerSearch: Bool = false
     @State private var playerSearchText: String = ""
+    /// Standings filter: only real users who are accepted friends (plus me).
+    @State private var showFriendsOnly: Bool = false
 
     /// Entries to display: top N plus any user entries pinned at bottom if outside that range.
     /// Pre-lock, only the user's own rows are returned — bots are hidden so the
@@ -750,6 +752,16 @@ struct DFSLiveContestView: View {
         }()
         if !isLocked {
             return viewModel.leaderboardEntries.filter { $0.isCurrentUser }
+        }
+        if showFriendsOnly {
+            // Friends' lineups in a public field: real-user rows whose id is
+            // an accepted friend, plus mine, keeping their true field ranks.
+            let friends = DFSViewModel.acceptedFriendIDs
+            let friendFieldIDs: Set<UUID> = Set(viewModel.fieldEntries.compactMap { fe in
+                guard fe.isRealUser, let id = fe.realUserID?.lowercased(), friends.contains(id) else { return nil }
+                return fe.id
+            })
+            return viewModel.leaderboardEntries.filter { $0.isCurrentUser || friendFieldIDs.contains($0.id) }
         }
         let all = viewModel.leaderboardEntries
         let topSlice = Array(all.prefix(leaderboardPageSize))
@@ -896,6 +908,17 @@ struct DFSLiveContestView: View {
                         .foregroundStyle(.secondary)
                 }
                 Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showFriendsOnly.toggle() }
+                } label: {
+                    Image(systemName: showFriendsOnly ? "person.2.fill" : "person.2")
+                        .font(.subheadline)
+                        .foregroundStyle(showFriendsOnly ? .white : brandPurple)
+                        .padding(5)
+                        .background(showFriendsOnly ? brandPurple : Color.clear)
+                        .clipShape(Circle())
+                }
+                .accessibilityLabel(showFriendsOnly ? "Showing friends only" : "Show friends only")
+                Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showPlayerSearch.toggle()
                         if !showPlayerSearch { playerSearchText = "" }
@@ -905,6 +928,11 @@ struct DFSLiveContestView: View {
                         .font(.subheadline)
                         .foregroundStyle(brandPurple)
                 }
+            }
+            if showFriendsOnly, visibleLeaderboardEntries.count <= 1 {
+                Text(DFSViewModel.acceptedFriendIDs.isEmpty ? "Add friends from a profile to see their lineups here." : "None of your friends entered this contest.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             if showPlayerSearch {

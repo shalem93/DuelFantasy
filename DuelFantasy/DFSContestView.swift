@@ -1891,6 +1891,15 @@ struct DFSContestView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
+                        // Invites across EVERY sport, not just the selected pill:
+                        // each sport's view model keeps its own list, so an EPL
+                        // invite was invisible unless the EPL pill was selected.
+                        let invitesAll: [(DFSViewModel, DFSTournamentInviteRecord)] = allViewModels.flatMap { vm in
+                            vm.pendingInvites.map { (vm, $0) }
+                        }
+                        if !invitesAll.isEmpty {
+                            crossSportInvitesSection(invitesAll)
+                        }
                         Text("Active Contests")
                             .font(.headline)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2282,6 +2291,65 @@ struct DFSContestView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
+        .background(Color(.systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
+        .padding(.horizontal, 16)
+    }
+
+    private var allViewModels: [DFSViewModel] {
+        [viewModel, nhlViewModel, mlbViewModel, pgaViewModel, eplViewModel, uclViewModel, wcViewModel,
+         ufcViewModel, nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel, nascarViewModel]
+    }
+
+    private func crossSportInvitesSection(_ invites: [(DFSViewModel, DFSTournamentInviteRecord)]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "envelope.fill").foregroundStyle(.red)
+                Text("Invites").font(.headline)
+                Spacer()
+                Text("\(invites.count)")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(.red).foregroundStyle(.white).clipShape(Capsule())
+            }
+            ForEach(invites, id: \.1.id) { vm, invite in
+                let title = vm.tournaments.first(where: { $0.id == invite.tournamentID })?.title
+                    ?? invite.tournamentID.replacingOccurrences(of: "-", with: " ").uppercased()
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.remoteProfileNames[invite.inviterID] ?? "Friend")
+                            .font(.subheadline.weight(.medium))
+                        Text("\(vm.sport) · \(title)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Button {
+                        Task {
+                            await vm.acceptInvite(invite)
+                            if let sport = DFSSport(rawValue: vm.sport) { selectedSport = sport }
+                            if vm.tournaments.contains(where: { $0.id == invite.tournamentID }) {
+                                vm.selectTournament(invite.tournamentID)
+                                vm.editingLineupNumber = nil
+                                vm.showLineupBuilder = true
+                            }
+                        }
+                    } label: {
+                        Text("Join")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(brandPurple).foregroundStyle(.white).clipShape(Capsule())
+                    }
+                    Button { Task { await vm.declineInvite(invite) } } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(10)
+                .background(Color.red.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(12)
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 6, y: 3)

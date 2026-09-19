@@ -343,6 +343,12 @@ struct ContentView: View {
     @State private var lastProfileHeavySync: Date = .distantPast
 
     @State private var dfsViewModel = DFSViewModel()
+    /// Red count on the DFS tab, like Mail: pending tournament invites across every sport.
+    private var pendingDFSInviteCount: Int {
+        [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel, eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
+         ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel]
+            .reduce(0) { $0 + $1.pendingInvites.count }
+    }
     /// Private contest opened from an invite deep link (duelfantasy://join?code=X).
     @State private var inviteContest: InvitedContest?
     private struct InvitedContest: Identifiable {
@@ -701,6 +707,7 @@ struct ContentView: View {
                 .tabItem {
                     Label("DFS", systemImage: "person.3")
                 }
+                .badge(pendingDFSInviteCount)
                 .tag(1)
 
             FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel)

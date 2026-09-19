@@ -396,6 +396,23 @@ final class DFSViewModel {
 
     // MARK: - Tournament Invites
     var pendingInvites: [DFSTournamentInviteRecord] = []
+    /// Accepted friends' user ids (lowercased). Powers the standings
+    /// "Friends" filter. Loaded once per session; static so all 13 sport
+    /// view models share it without 13 fetches.
+    @ObservationIgnored nonisolated(unsafe) static var acceptedFriendIDs: Set<String> = []
+    @ObservationIgnored nonisolated(unsafe) static var acceptedFriendIDsLoadedAt: Date = .distantPast
+    func loadAcceptedFriendIDsIfNeeded() async {
+        guard let uid = userID, let token = accessToken,
+              Date().timeIntervalSince(Self.acceptedFriendIDsLoadedAt) > 300 else { return }
+        Self.acceptedFriendIDsLoadedAt = Date()
+        let rows = (try? await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: token)) ?? []
+        var ids = Set<String>()
+        for f in rows where f.status == "accepted" {
+            let other = f.requesterID.lowercased() == uid.lowercased() ? f.addresseeID : f.requesterID
+            ids.insert(other.lowercased())
+        }
+        Self.acceptedFriendIDs = ids
+    }
     var showInviteFriends: Bool = false
     var inviteTournamentID: String? = nil
 
@@ -7224,6 +7241,7 @@ final class DFSViewModel {
 
     func loadPendingInvites() async {
         guard let userID, let token = accessToken else { return }
+        await loadAcceptedFriendIDsIfNeeded()
         do {
             let invites = try await SupabaseService.shared.fetchPendingInvites(userID: userID, accessToken: token)
             // Filter out invites for tournaments that have already locked
