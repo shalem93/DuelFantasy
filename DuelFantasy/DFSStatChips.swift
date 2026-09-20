@@ -89,6 +89,15 @@ enum DFSStatChipBuilder {
         if let ret = stats.extraStats?["RETTD"], ret > 0 {
             chips.append(DFSStatChip(value: "\(ret)", label: "RET TD"))
         }
+        // DK yardage bonuses, +3 each at 300 pass / 100 rush / 100 rec. The
+        // fields are the same ones the chips above read (points = pass yds,
+        // rebounds = rush yds, fta = rec yds), so this stays in step with the
+        // scorer without another stat to persist.
+        var bonuses: [String] = []
+        if stats.points >= 300 { bonuses.append("300 PASS") }
+        if stats.rebounds >= 100 { bonuses.append("100 RUSH") }
+        if stats.fta >= 100 { bonuses.append("100 REC") }
+        for b in bonuses { chips.append(DFSStatChip(value: "+3", label: b)) }
         if stats.turnovers > 0 {
             // extraStats carries the INT/FUML split; older persisted stats
             // only have the combined turnovers count — fall back to "TO".
