@@ -3722,9 +3722,9 @@ final class DFSViewModel {
         print("[DFS-\(sport)] News scan: \(targets.count) players across \(gameIDs.count) game(s), \(toFetch.count) fetched, \(flagged.count) flagged")
         guard !flagged.isEmpty else { return }
         func upgrade(_ current: String?, _ new: String) -> String? {
+            // A headline is the weakest signal we have: it only fills a blank.
+            // ESPN's designation (or DK's board) wins whenever one exists.
             let cur = current ?? ""
-            if cur == "O" || cur == "IR" { return nil }
-            if new == "O" { return "O" }
             return cur.isEmpty ? new : nil
         }
         var applied: [String] = []
@@ -3763,13 +3763,23 @@ final class DFSViewModel {
                         "day to day", "uncertain", "limited in practice", "banged up", "nursing"]
         let clearPhrases = ["expected to play", "will play", "cleared to play", "has been cleared", "good to go",
                             "will start", "set to return", "returns to practice", "full participant", "upgraded to probable"]
+        // ESPN's per-player feed is matched on LAST name, so a "Caleb Williams"
+        // story lands in Kyren Williams' feed and "without Caleb Williams"
+        // flagged Kyren OUT (Sep 21 2026). A verdict needs the player's FULL
+        // name in the same headline/sentence as the availability phrase.
+        let fullLower = playerName.lowercased()
         let sorted = news.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
         for item in sorted {
             if let d = item.publishedAt, d < cutoff { continue }
             let text = (item.headline + " " + (item.description ?? "")).lowercased()
-            if clearPhrases.contains(where: { text.contains($0) }) { return nil }
-            if outPhrases.contains(where: { text.contains($0) }) { return "O" }
-            if qPhrases.contains(where: { text.contains($0) }) { return "Q" }
+            guard text.contains(fullLower) else { continue }
+            // Judge only the sentence(s) that name him, so another player's
+            // status in the same article can't bleed over.
+            let sentences = text.split(whereSeparator: { ".!?\n".contains($0) }).map(String.init).filter { $0.contains(fullLower) }
+            let scope = sentences.isEmpty ? text : sentences.joined(separator: " ")
+            if clearPhrases.contains(where: { scope.contains($0) }) { return nil }
+            if outPhrases.contains(where: { scope.contains($0) }) { return "O" }
+            if qPhrases.contains(where: { scope.contains($0) }) { return "Q" }
         }
         return nil
     }
