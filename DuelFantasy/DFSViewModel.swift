@@ -3176,6 +3176,12 @@ final class DFSViewModel {
             await syncTournamentBackend()
         } catch {
             print("[DFS-\(sport)] Slate load failed: \((error as NSError).domain) \((error as NSError).code) — \(error.localizedDescription)")
+            // A regrade scores from the contest's own stored data and needs
+            // no slate — let the harness drive it on days with nothing priced.
+            if let tid = ProcessInfo.processInfo.environment["DF_DEBUG_REGRADE_TID"], tid.hasPrefix(sport.lowercased() + "-") {
+                print("[DEBUG] regrading \(tid) (no slate)")
+                await adminRegradeContest(tournamentID: tid)
+            }
             // Only show error if we don't already have a tournament loaded
             if tournament == nil {
                 // Our own providers throw curated, user-presentable messages
@@ -3857,6 +3863,9 @@ final class DFSViewModel {
         for l in lineups { for id in l { own[id, default: 0] += 1 }; if let m = l.first { mvp[m, default: 0] += 1 } }
         let name = Dictionary(pool.map { ($0.id, "\($0.name) $\($0.salary)") }, uniquingKeysWith: { a, _ in a })
         print("[BOTSIM] \(t.id): pool \(pool.count), \(lineups.count) lineups, \(distinct) distinct")
+        for p in pool where p.position == "K" {
+            print(String(format: "[BOTSIM]   K %@ $%d rec=%d own=%.1f%%", p.name, p.salary, p.playedRecently ? 1 : 0, Double(own[p.id] ?? 0) / 20.0))
+        }
         print("[BOTSIM] flags: playedRecently \(pool.filter(\.playedRecently).count), confirmed \(pool.filter(\.isConfirmedActive).count), proj>0 \(pool.filter { $0.projectedPoints > 0 }.count), injured \(pool.filter { ($0.injuryStatus ?? "").isEmpty == false }.count)")
         for p in pool.sorted(by: { $0.salary > $1.salary }).prefix(30) {
             print("[BOTSIM]   $\(p.salary) \(p.position) \(p.name) rec=\(p.playedRecently) conf=\(p.isConfirmedActive) proj=\(String(format: "%.1f", p.projectedPoints)) gp=\(p.gamesPlayed ?? -1) inj=\(p.injuryStatus ?? "-") own=\(String(format: "%.1f", Double(own[p.id] ?? 0) / 20.0))%")
@@ -3975,7 +3984,11 @@ final class DFSViewModel {
         let gameStart = contestGames.map(\.startTime).filter { $0 > Date(timeIntervalSince1970: 946_684_800) }.min()
         guard let lock = idDate ?? gameStart else { return nil }
         let season = cal.component(.year, from: lock)
-        let candidates = basePlayers.filter { $0.salary >= 1000 && !["DST", "K"].contains($0.position) }
+        // Kickers are gated like everyone else: ESPN's CFB game log carries a
+        // kicking category and the parser scores it, so a starting K clears
+        // the production floor on his own. Skipping them here left every
+        // regenerated field with kickers at 0% owned.
+        let candidates = basePlayers.filter { $0.salary >= 1000 && $0.position != "DST" }
             .sorted { $0.salary > $1.salary }.prefix(48)
         guard !candidates.isEmpty else { return nil }
         let provider = ESPNPlayerGameLogProvider(session: .shared)
