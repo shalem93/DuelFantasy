@@ -637,7 +637,7 @@ struct DFSLineupBuilderView: View {
                         Text("$\(viewModel.formatSalary(player.salary))")
                             .font(.subheadline.weight(.medium).monospacedDigit())
                             .foregroundStyle(.primary)
-                        Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") \(viewModel.averagePointsLabel)")
+                        Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") AVG")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(brandPurple)
                             .accessibilityLabel(viewModel.averagePlayerPoints[player.id].map {
