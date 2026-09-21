@@ -790,10 +790,12 @@ final class BestBallViewModel {
     /// settle and 3+ weeks before tip-off, made no sense.
     static func isSportOpenForNewLeagues(_ sport: String) -> Bool {
         guard isSportJoinable(sport) else { return false }
-        if sport == "NBA" {
+        // NBA/NHL open for drafting from Sep 15 — rosters are set, camps
+        // are on, and the user asked to draft ahead of tip-off / puck drop.
+        if sport == "NBA" || sport == "NHL" {
             let calendar = Calendar(identifier: .gregorian)
             let year = calendar.component(.year, from: Date())
-            let opens = calendar.date(from: DateComponents(year: year, month: 10, day: 1)) ?? Date()
+            let opens = calendar.date(from: DateComponents(year: year, month: 9, day: 15)) ?? Date()
             return Date() >= opens
         }
         return true

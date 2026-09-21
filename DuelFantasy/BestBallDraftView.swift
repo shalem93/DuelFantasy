@@ -472,6 +472,7 @@ struct BestBallDraftView: View {
                                         case "NFL": return 17
                                         case "CFB": return 12
                                         case "NBA": return 82
+                                        case "NHL": return 82
                                         case "MLB": return 162
                                         case "EPL": return 38
                                         default: return 17
@@ -773,6 +774,7 @@ struct BestBallDraftView: View {
                 switch sport {
                 case "NFL", "CFB": return ["QB", "RB", "FB", "WR", "TE", "K"]
                 case "NBA": return ["PG", "SG", "SF", "PF", "C"]
+                case "NHL": return ["C", "W", "D", "G"]
                 case "MLB": return ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]
                 case "EPL": return ["GK", "DEF", "MID", "FWD"]
                 default:    return []
@@ -1038,6 +1040,7 @@ struct BestBallDraftView: View {
         guard let league = viewModel.currentLeague else { return [] }
         switch league.sport {
         case "NBA": return ["PG", "SG", "SF", "PF", "C"]
+        case "NHL": return ["C", "W", "D", "G"]
         case "MLB":
             if league.isDingersOnly {
                 return ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]

@@ -1587,7 +1587,7 @@ select pg_notify('pgrst', 'reload schema');
 -- ============================================================
 alter table public.bestball_leagues drop constraint if exists bestball_leagues_sport_check;
 alter table public.bestball_leagues add constraint bestball_leagues_sport_check
-  check (sport in ('NBA', 'MLB', 'NFL', 'CFB', 'EPL'));
+  check (sport in ('NBA', 'MLB', 'NFL', 'CFB', 'EPL', 'NHL'));
 
 select pg_notify('pgrst', 'reload schema');
 

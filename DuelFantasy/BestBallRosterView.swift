@@ -88,6 +88,7 @@ struct BestBallRosterView: View {
         switch sport {
         case "NFL", "CFB": order = ["QB", "RB", "FB", "WR", "TE", "K"]
         case "NBA": order = ["PG", "SG", "SF", "PF", "C"]
+        case "NHL": order = ["C", "W", "D", "G"]
         case "MLB": order = ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]
         case "EPL": order = ["GK", "DEF", "MID", "FWD"]
         default:    order = []

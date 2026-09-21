@@ -602,6 +602,7 @@ struct BestBallLeagueDetailView: View {
     private func sportIcon(_ sport: String) -> String {
         switch sport {
         case "NBA": return "basketball"
+        case "NHL": return "hockey.puck"
         case "MLB": return "baseball"
         case "NFL", "CFB": return "football"
         case "EPL": return "soccerball"
@@ -1318,6 +1319,7 @@ private struct BestBallRankingsSheet: View {
         case "NFL": return 17
         case "CFB": return 12
         case "NBA": return 82
+        case "NHL": return 82
         case "MLB": return 162
         case "EPL": return 38
         default: return 17

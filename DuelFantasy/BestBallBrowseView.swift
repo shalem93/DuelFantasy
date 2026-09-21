@@ -54,7 +54,7 @@ struct BestBallBrowseView: View {
     // a Best Ball drafted mid-season plays against a half-burned schedule.
     // NBA re-enters the list automatically ahead of its October tip-off,
     // MLB drops out after Opening Day, NFL/CFB run up to kickoff week.
-    private let allSports = ["NFL", "CFB", "EPL", "MLB", "NBA"]
+    private let allSports = ["NFL", "CFB", "EPL", "MLB", "NBA", "NHL"]
     private var sports: [String] {
         allSports.filter { BestBallViewModel.isSportOpenForNewLeagues($0) }
     }
@@ -90,6 +90,13 @@ struct BestBallBrowseView: View {
                 tagline: "Nightly buckets",
                 seasonNote: "Tips off October · 24 wks",
                 gradient: [Color(red: 0.30, green: 0.08, blue: 0.35), Color(red: 0.55, green: 0.18, blue: 0.55)]
+            )
+        case "NHL":
+            return SportOption(
+                name: "NHL", icon: "hockey.puck.fill",
+                tagline: "Goals, shots, saves",
+                seasonNote: "Drops the puck late Sept · 26 wks",
+                gradient: [Color(red: 0.05, green: 0.20, blue: 0.35), Color(red: 0.10, green: 0.45, blue: 0.65)]
             )
         case "EPL":
             return SportOption(
@@ -807,6 +814,7 @@ struct BestBallBrowseView: View {
                             switch newLeagueSport {
                             case "MLB": return newScoringMode == .dingersOnly ? newBatterSlots : newPitcherSlots + newBatterSlots
                             case "NBA": return newNbaPG + newNbaSG + newNbaSF + newNbaPF + newNbaC + newNbaFLEX
+                            case "NHL": return 9
                             case "EPL": return newEplStarters
                             default: return newNflQB + newNflRB + newNflWR + newNflTE + newNflFLEX + newNflSFLEX
                             }

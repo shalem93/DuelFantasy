@@ -120,7 +120,7 @@ struct BestBallPlayer: Identifiable, Hashable {
     let id: String
     let name: String
     let team: String
-    let position: String
+    var position: String
     let projectedPoints: Double
     let sport: String
     let lastSeasonHR: Int
@@ -511,6 +511,16 @@ struct BestBallPositionRequirement {
 enum BestBallLineupConfig {
     static func requirements(for sport: String, pitcherSlots: Int = 2, batterSlots: Int = 6, scoringMode: BestBallScoringMode = .normal, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0, eplGK: Int = 1, eplDEF: Int = 3, eplMID: Int = 4, eplFWD: Int = 2, eplFLEX: Int = 1) -> (starters: Int, constraints: [BestBallPositionRequirement]) {
         switch sport {
+        case "NHL":
+            // NHL reuses the NBA slot columns: PG→C, SG→W, SF→D, PF→G.
+            let total = pitcherSlots + batterSlots
+            return (total, [
+                BestBallPositionRequirement(label: "C", count: 2, eligible: ["C"]),
+                BestBallPositionRequirement(label: "W", count: 2, eligible: ["W"]),
+                BestBallPositionRequirement(label: "D", count: 2, eligible: ["D"]),
+                BestBallPositionRequirement(label: "G", count: 1, eligible: ["G"]),
+                BestBallPositionRequirement(label: "FLEX", count: max(0, total - 7), eligible: ["C", "W", "D"]),
+            ])
         case "NBA":
             // For NBA, total starters = pitcherSlots + batterSlots (reused as generic starters)
             let total = pitcherSlots + batterSlots
@@ -604,6 +614,7 @@ enum BestBallLineupConfig {
     static func draftMinimums(for sport: String, pitcherSlots: Int = 2, batterSlots: Int = 6, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, eplGK: Int = 1, eplDEF: Int = 3, eplMID: Int = 4, eplFWD: Int = 2) -> [String: Int] {
         switch sport {
         case "NBA": return ["PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1]
+        case "NHL": return ["C": 2, "W": 2, "D": 2, "G": 1]
         case "EPL":
             var mins: [String: Int] = [:]
             if eplGK > 0 { mins["GK"] = eplGK }
@@ -627,6 +638,7 @@ enum BestBallLineupConfig {
     static func statLabels(for sport: String, isPitcher: Bool = false) -> [String] {
         switch sport {
         case "NBA": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
+        case "NHL": return ["G", "A", "SOG", "BS", "SV", "GA"]
         case "MLB" where isPitcher: return ["IP", "K", "ER", "W", "SV"]
         case "MLB": return ["H", "AB", "HR", "RBI", "R", "BB", "K", "SB"]
         case "NFL", "CFB": return ["PYDS", "PTD", "INT", "CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD", "RETTD"]
@@ -698,6 +710,14 @@ enum BestBallLineupConfig {
             return """
             NBA Fantasy Points:
             PTS ×1.0 · REB ×1.2 · AST ×1.5 · STL ×3.0 · BLK ×3.0 · TO ×−1.0
+            """
+        case "NHL":
+            return """
+            NHL Skater Points:
+            G ×8.5 · A ×5 · SOG ×1.5 · BLK ×1.3 · SH pt +2 · Hat trick +3
+
+            NHL Goalie Points:
+            W ×6 · SV ×0.7 · GA ×−3.5 · Shutout +4 · OT loss +2
             """
         case "MLB" where scoringMode == .dingersOnly:
             return """
@@ -968,6 +988,21 @@ nonisolated enum BestBallScoringEngine {
 
     nonisolated static func nbaFantasyPoints(pts: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
         Double(pts) * 1.0 + Double(reb) * 1.2 + Double(ast) * 1.5 + Double(stl) * 3.0 + Double(blk) * 3.0 - Double(tov) * 1.0
+    }
+
+    /// DraftKings NHL. Skaters: G 8.5, A 5, SOG 1.5, BLK 1.3, SH point +2,
+    /// hat trick +3. Goalies: W 6, SV 0.7, GA -3.5, shutout +4, OT loss +2.
+    nonisolated static func nhlSkaterPoints(goals: Int, assists: Int, sog: Int, blocks: Int, shPoints: Int = 0) -> Double {
+        var pts = Double(goals) * 8.5 + Double(assists) * 5.0 + Double(sog) * 1.5 + Double(blocks) * 1.3 + Double(shPoints) * 2.0
+        if goals >= 3 { pts += 3.0 }
+        return pts
+    }
+    nonisolated static func nhlGoaliePoints(win: Bool, saves: Int, goalsAgainst: Int, shutout: Bool, otLoss: Bool = false) -> Double {
+        var pts = Double(saves) * 0.7 - Double(goalsAgainst) * 3.5
+        if win { pts += 6.0 }
+        if shutout { pts += 4.0 }
+        if otLoss { pts += 2.0 }
+        return pts
     }
 
     nonisolated static func mlbHitterPoints(singles: Int, doubles: Int, triples: Int, hr: Int, rbi: Int, runs: Int, bb: Int, sb: Int, k: Int) -> Double {
@@ -1387,6 +1422,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
     @concurrent func fetchPlayers(sport: String, cfbPool: String? = nil) async throws -> [BestBallPlayer] {
         switch sport {
         case "NBA": return try await fetchSportPlayers(sport: "basketball", league: "nba", sportName: "NBA", teamLimit: 30)
+        case "NHL": return try await fetchSportPlayers(sport: "hockey", league: "nhl", sportName: "NHL", teamLimit: 32)
         case "MLB": return try await fetchSportPlayers(sport: "baseball", league: "mlb", sportName: "MLB", teamLimit: 30)
         case "NFL": return try await fetchSportPlayers(sport: "football", league: "nfl", sportName: "NFL", teamLimit: 32)
         case "CFB": return try await fetchSportPlayers(sport: "football", league: "college-football", sportName: "CFB", teamLimit: 140, cfbPool: cfbPool)
@@ -1449,6 +1485,14 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
 
         // NFL: attach real market ADP (PPR + 2QB superflex boards). The
         // draft board and bots order by ADP; projections are the fallback.
+        if sportName == "NHL" {
+            // ESPN lists LW/RW/F; Best Ball rosters W. Keep C, D, G as-is.
+            return players.map { p in
+                var q = p
+                if ["LW", "RW", "F"].contains(p.position.uppercased()) { q.position = "W" }
+                return q
+            }
+        }
         if sportName == "NFL" {
             if cache.nflADPBoard == nil {
                 cache.nflADPBoard = await FFCADPProvider.fetchBoard()
@@ -2915,6 +2959,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
     private func espnPaths(for sport: String) -> (String, String) {
         switch sport {
         case "NBA": return ("basketball", "nba")
+        case "NHL": return ("hockey", "nhl")
         case "MLB": return ("baseball", "mlb")
         case "NFL": return ("football", "nfl")
         case "CFB": return ("football", "college-football")
@@ -3211,6 +3256,21 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 ast: Int(lookup["AST"] ?? 0), stl: Int(lookup["STL"] ?? 0),
                 blk: Int(lookup["BLK"] ?? 0), tov: Int(lookup["TO"] ?? 0)
             )
+        case "NHL":
+            // A goalie row carries SA/SV/GA; a skater row carries G/A/S/BS.
+            if lookup["SV"] != nil || lookup["SA"] != nil {
+                let ga = Int(lookup["GA"] ?? 0), sv = Int(lookup["SV"] ?? 0)
+                // W/L/OTL isn't a box-score column; treat a full-game 0 GA as a shutout.
+                return BestBallScoringEngine.nhlGoaliePoints(win: false, saves: sv, goalsAgainst: ga, shutout: ga == 0 && sv >= 15)
+            }
+            return BestBallScoringEngine.nhlSkaterPoints(
+                goals: Int(lookup["G"] ?? 0), assists: Int(lookup["A"] ?? 0),
+                // ESPN sends both S (all attempts) and SOG (on goal); DK scores
+                // shots ON GOAL, so SOG wins. Verified on a 2025-26 final: a
+                // forward with S=20 / SOG=0 would have been paid for 20 misses.
+                sog: Int(lookup["SOG"] ?? lookup["S"] ?? 0), blocks: Int(lookup["BS"] ?? lookup["BLK"] ?? 0),
+                shPoints: Int(lookup["SHG"] ?? 0) + Int(lookup["SHA"] ?? 0)
+            )
         case "MLB":
             let h = Int(lookup["H"] ?? 0)
             let doubles = Int(lookup["2B"] ?? 0)
@@ -3308,6 +3368,7 @@ enum BestBallSeasonHelper {
     static func totalWeeks(for sport: String) -> Int {
         switch sport {
         case "NBA": return 24
+        case "NHL": return 26
         case "MLB": return 26
         case "NFL": return 18
         case "CFB": return 13   // Yahoo-style: Week 1 (Labor Day weekend) → rivalry week; Week 0 and conference championships excluded
@@ -3334,7 +3395,7 @@ enum BestBallSeasonHelper {
                 return "\(year - 1)-\(String(year).suffix(2))"
             }
             return "\(year)-\(String(year + 1).suffix(2))"
-        case "NBA":
+        case "NBA", "NHL":
             // Oct–Jun: same logic as before. Jul–Sep is off-season →
             // upcoming season starts in Oct of current year.
             if month >= 7 {
@@ -3440,6 +3501,11 @@ enum BestBallSeasonHelper {
             // NBA runs Oct→Apr. If before July, the season started last October.
             let startYear = month < 7 ? year - 1 : year
             return mondayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 10, day: 22)) ?? Date(), calendar: calendar)
+        case "NHL":
+            // 2026-27 regular season opens Mon Sep 28 (ESPN season 2027). Before
+            // July the running season began the previous autumn.
+            let startYear = month < 7 ? year - 1 : year
+            return mondayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 9, day: 28)) ?? Date(), calendar: calendar)
         case "MLB":
             // MLB runs late Mar→Sep. 2026 Opening Day is Wed March 25.
             // Use the actual date without rounding so all opening week games are included.

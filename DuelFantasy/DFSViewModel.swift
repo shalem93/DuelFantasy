@@ -2949,6 +2949,7 @@ final class DFSViewModel {
             await debugBotDiversitySim()
             await debugGameLogDump()
             await debugOpenContest()
+            await debugBestBallSportProbe()
             // If no active tournament selected, default to the first (main) tournament
             if activeTournamentID == nil {
                 activeTournamentID = slate.tournaments.first?.id
@@ -3182,6 +3183,7 @@ final class DFSViewModel {
                 print("[DEBUG] regrading \(tid) (no slate)")
                 await adminRegradeContest(tournamentID: tid)
             }
+            await debugBestBallSportProbe()
             // Only show error if we don't already have a tournament loaded
             if tournament == nil {
                 // Our own providers throw curated, user-presentable messages
@@ -3811,6 +3813,32 @@ final class DFSViewModel {
                 return "\(p.name) \(st)"
             }
             print("[DFS-\(sport)] DK board statuses applied: \(applied) main / \(sgApplied) showdown — \(named.prefix(12).joined(separator: ", "))")
+        }
+    }
+
+    /// Simulator-only harness (DF_DEBUG_BBSPORT=<sport>): pull the Best Ball
+    /// player pool and one final box score's stat labels for that sport.
+    func debugBestBallSportProbe() async {
+        guard let sp = ProcessInfo.processInfo.environment["DF_DEBUG_BBSPORT"], sport == "NHL", sp == "NHL" else { return }
+        let players = (try? await ESPNBestBallPlayerProvider().fetchPlayers(sport: sp, cfbPool: nil)) ?? []
+        var byPos: [String: Int] = [:]
+        for p in players { byPos[p.position, default: 0] += 1 }
+        print("[BB-PROBE] \(sp) pool: \(players.count) players, positions \(byPos)")
+        guard let u = URL(string: "https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/seasons/2026/types/2/events?limit=1"),
+              let (d, _) = try? await URLSession.shared.data(from: u),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let ref = ((j["items"] as? [[String: Any]])?.first?["$ref"] as? String),
+              let eid = ref.split(separator: "?").first?.split(separator: "/").last,
+              let su = URL(string: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary?event=\(eid)"),
+              let (sd, _) = try? await URLSession.shared.data(from: su),
+              let sj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
+              let box = sj["boxscore"] as? [String: Any], let teams = box["players"] as? [[String: Any]] else {
+            print("[BB-PROBE] NHL box score unreadable"); return
+        }
+        for cat in (teams.first?["statistics"] as? [[String: Any]]) ?? [] {
+            let sample = ((cat["athletes"] as? [[String: Any]])?.first?["stats"] as? [String]) ?? []
+            let labels = (cat["labels"] as? [String]) ?? []
+            print("[BB-PROBE] cat \(cat["name"] ?? "?") labels=\(labels.joined(separator: ",")) sample=\(sample.joined(separator: ","))")
         }
     }
 
