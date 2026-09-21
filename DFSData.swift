@@ -5963,14 +5963,15 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                     guard gamesPlayed > 0 else { continue }
 
                     var fppg: Double
+                    // DraftKings NHL (user rule: DK everywhere, no FanDuel values).
                     if isGoalie {
-                        // Goalie: W*12 + SO*8 + SV*0.8 + GA*(-4)
-                        let totalFP = wins * 12.0 + shutouts * 8.0 + saves * 0.8 - goalsAgainst * 4.0
+                        // W 6 · SV 0.7 · GA −3.5 · SO +4
+                        let totalFP = wins * 6.0 + shutouts * 4.0 + saves * 0.7 - goalsAgainst * 3.5
                         fppg = totalFP / gamesPlayed
                     } else {
-                        // Skater: G*12 + A*8 + SOG*1.6 + BLK*1.6 + PPG*0.5 + PPA*0.5 + SHG*2 + SHA*2
-                        let totalFP = goals * 12.0 + assists * 8.0 + shots * 1.6 + blockedShots * 1.6
-                            + ppGoals * 0.5 + ppAssists * 0.5 + shGoals * 2.0 + shAssists * 2.0
+                        // G 8.5 · A 5 · SOG 1.5 · BLK 1.3 · SH point +2 (PP points carry no bonus on DK)
+                        let totalFP = goals * 8.5 + assists * 5.0 + shots * 1.5 + blockedShots * 1.3
+                            + shGoals * 2.0 + shAssists * 2.0
                         fppg = totalFP / gamesPlayed
                     }
                     // Penalize players with very few games — likely AHL call-ups
@@ -6529,7 +6530,7 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let so = soColumn > 0 ? soColumn : (ga == 0 && gameFinal ? 1 : 0)
 
                         // FanDuel Goalie: W*12 + SO*8 + SV*0.8 + GA*(-4)
-                        fantasy = Double(w) * 12.0 + Double(so) * 8.0 + Double(sv) * 0.8 - Double(ga) * 4.0
+                        fantasy = Double(w) * 6.0 + Double(so) * 4.0 + Double(sv) * 0.7 - Double(ga) * 3.5
 
                         // Map into DFSPlayerLiveStats: points=SV, rebounds=GA, assists=W, steals=SO
                         // minutes="G" marks this player as a goalie for display purposes
@@ -6549,7 +6550,9 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         // PP and SH bonuses from PPG/PPA/SHG/SHA columns
                         let g = intStat(["G", "GOALS"])
                         let a = intStat(["A", "ASSISTS"])
-                        let sog = intStat(["SOG", "S", "SHOTS"])
+                        // ESPN's box score has both S (all attempts, misses included)
+                        // and SOG; DK pays shots ON GOAL only.
+                        let sog = intStat(["SOG", "SHOTS"])
                         let blk = intStat(["BLK", "BS", "BLOCKEDSHOTS"])
                         let ppg = intStat(["PPG", "PPGOALS", "POWERPLAYGOALS"])
                         let ppa = intStat(["PPA", "PPASSISTS", "POWERPLAYASSISTS"])
@@ -6557,10 +6560,10 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let sha = intStat(["SHA", "SHASSISTS", "SHORTHANDEDASSISTS"])
 
                         // FanDuel Skater: G*12 + A*8 + SOG*1.6 + BLK*1.6 + PPG*0.5 + PPA*0.5 + SHG*2 + SHA*2
-                        fantasy = Double(g) * 12.0 + Double(a) * 8.0
-                            + Double(sog) * 1.6 + Double(blk) * 1.6
-                            + Double(ppg) * 0.5 + Double(ppa) * 0.5
+                        fantasy = Double(g) * 8.5 + Double(a) * 5.0
+                            + Double(sog) * 1.5 + Double(blk) * 1.3
                             + Double(shg) * 2.0 + Double(sha) * 2.0
+                            + (g >= 3 ? 3.0 : 0.0)
 
                         // Map into DFSPlayerLiveStats: points=G, rebounds=A, assists=SOG, steals=BLK
                         let stats = DFSPlayerLiveStats(
@@ -9314,8 +9317,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 let estimatedSaves = max(0, 30 - goalsAgainst)
 
                 // FanDuel Goalie: W*12 + SO*8 + SV*0.8 + GA*(-4)
-                let fantasy = (isWin ? 12.0 : 0.0) + (isShutout ? 8.0 : 0.0)
-                    + Double(estimatedSaves) * 0.8 - Double(goalsAgainst) * 4.0
+                // DraftKings goalie: W 6 · SV 0.7 · GA −3.5 · SO +4
+                let fantasy = (isWin ? 6.0 : 0.0) + (isShutout ? 4.0 : 0.0)
+                    + Double(estimatedSaves) * 0.7 - Double(goalsAgainst) * 3.5
 
                 gameLogs.append(DFSPlayerGameLog(
                     id: eventID,
@@ -9344,11 +9348,13 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 // BLK is not available in the NHL gamelog API — use 0
                 let blk = 0
 
-                // FanDuel Skater: G*12 + A*8 + SOG*1.6 + BLK*1.6 + PPG*0.5 + PPA*0.5 + SHG*2 + SHA*2
-                let fantasy = Double(g) * 12.0 + Double(a) * 8.0
-                    + Double(sog) * 1.6 + Double(blk) * 1.6
-                    + Double(ppg) * 0.5 + Double(ppa) * 0.5
+                // DraftKings skater: G 8.5 · A 5 · SOG 1.5 · BLK 1.3 · SH point +2 · hat trick +3.
+                // (In the gamelog endpoint "S" IS shots on goal — unlike the box score,
+                // there is no separate SOG column here. PP points carry no DK bonus.)
+                let fantasy = Double(g) * 8.5 + Double(a) * 5.0
+                    + Double(sog) * 1.5 + Double(blk) * 1.3
                     + Double(shg) * 2.0 + Double(sha) * 2.0
+                    + (g >= 3 ? 3.0 : 0.0)
 
                 gameLogs.append(DFSPlayerGameLog(
                     id: eventID,
