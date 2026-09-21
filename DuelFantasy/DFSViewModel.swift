@@ -3835,10 +3835,26 @@ final class DFSViewModel {
               let box = sj["boxscore"] as? [String: Any], let teams = box["players"] as? [[String: Any]] else {
             print("[BB-PROBE] NHL box score unreadable"); return
         }
-        for cat in (teams.first?["statistics"] as? [[String: Any]]) ?? [] {
-            let sample = ((cat["athletes"] as? [[String: Any]])?.first?["stats"] as? [String]) ?? []
-            let labels = (cat["labels"] as? [String]) ?? []
-            print("[BB-PROBE] cat \(cat["name"] ?? "?") labels=\(labels.joined(separator: ",")) sample=\(sample.joined(separator: ","))")
+        // Winning-goalie rule, checked against the header: name, team, TOI, and the final score.
+        let winID = BestBallScoringEngine.nhlWinningGoalieID(summary: sj)
+        if let header = sj["header"] as? [String: Any], let comp = (header["competitions"] as? [[String: Any]])?.first {
+            let line = ((comp["competitors"] as? [[String: Any]]) ?? []).map { c -> String in
+                let t = c["team"] as? [String: Any]
+                return "\(t?["abbreviation"] ?? "?")=\(c["score"] ?? "?")\((c["winner"] as? Bool) == true ? "(W)" : "")"
+            }.joined(separator: " ")
+            print("[BB-PROBE] final: \(line) state=\(((comp["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] ?? "?")")
+        }
+        for team in teams {
+            let abbr = (team["team"] as? [String: Any])?["abbreviation"] ?? "?"
+            for cat in (team["statistics"] as? [[String: Any]]) ?? [] where ((cat["name"] as? String) ?? "").lowercased().contains("goal") {
+                let labels = (cat["labels"] as? [String]) ?? []
+                for a in (cat["athletes"] as? [[String: Any]]) ?? [] {
+                    let info = a["athlete"] as? [String: Any]; let id = info?["id"] as? String ?? "?"
+                    let st = (a["stats"] as? [String]) ?? []
+                    let toi = labels.firstIndex(of: "TOI").flatMap { $0 < st.count ? st[$0] : nil } ?? "?"
+                    print("[BB-PROBE] goalie \(abbr) \(info?["displayName"] ?? id) id=\(id) TOI=\(toi)\(id == winID ? "  <== WIN +6" : "")")
+                }
+            }
         }
     }
 

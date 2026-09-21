@@ -997,6 +997,45 @@ nonisolated enum BestBallScoringEngine {
         if goals >= 3 { pts += 3.0 }
         return pts
     }
+    /// ESPN athlete id of the WINNING team's goalie of record in a final NHL
+    /// summary — the goalie in the winner's goaltending block with the most
+    /// ice time. A goalie W isn't a box-score column; this is how DK's +6
+    /// gets credited. nil while the game is live or the payload is short.
+    nonisolated static func nhlWinningGoalieID(summary json: [String: Any]) -> String? {
+        guard let header = json["header"] as? [String: Any],
+              let comp = (header["competitions"] as? [[String: Any]])?.first,
+              let competitors = comp["competitors"] as? [[String: Any]] else { return nil }
+        let state = (((comp["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String) ?? "pre"
+        guard state == "post" else { return nil }
+        guard let winner = competitors.first(where: { ($0["winner"] as? Bool) == true }),
+              let winnerTeamID = (winner["team"] as? [String: Any])?["id"] as? String ?? ((winner["team"] as? [String: Any])?["id"] as? Int).map({ String($0) }),
+              let box = json["boxscore"] as? [String: Any],
+              let groups = box["players"] as? [[String: Any]] else { return nil }
+        func seconds(_ toi: String) -> Int {
+            let parts = toi.split(separator: ":").compactMap { Int($0) }
+            return parts.count == 2 ? parts[0] * 60 + parts[1] : 0
+        }
+        for group in groups {
+            let teamID = (group["team"] as? [String: Any])?["id"] as? String ?? ((group["team"] as? [String: Any])?["id"] as? Int).map({ String($0) })
+            guard teamID == winnerTeamID else { continue }
+            var best: (id: String, toi: Int)?
+            for stat in (group["statistics"] as? [[String: Any]]) ?? [] {
+                let name = ((stat["type"] as? String) ?? (stat["name"] as? String) ?? "").lowercased()
+                guard name.contains("goal"), let labels = stat["labels"] as? [String],
+                      let toiIdx = labels.firstIndex(of: "TOI") else { continue }
+                for athlete in (stat["athletes"] as? [[String: Any]]) ?? [] {
+                    guard let info = athlete["athlete"] as? [String: Any],
+                          let id = info["id"] as? String ?? (info["id"] as? Int).map({ String($0) }),
+                          let stats = athlete["stats"] as? [String], toiIdx < stats.count else { continue }
+                    let t = seconds(stats[toiIdx])
+                    if best == nil || t > best!.toi { best = (id, t) }
+                }
+            }
+            return best?.id
+        }
+        return nil
+    }
+
     nonisolated static func nhlGoaliePoints(win: Bool, saves: Int, goalsAgainst: Int, shutout: Bool, otLoss: Bool = false) -> Double {
         var pts = Double(saves) * 0.7 - Double(goalsAgainst) * 3.5
         if win { pts += 6.0 }
@@ -2646,6 +2685,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
 
                 guard let boxscore = json["boxscore"] as? [String: Any],
                       let playerGroups = boxscore["players"] as? [[String: Any]] else { continue }
+                // NHL: the winning goalie of record gets DK's +6. Computed once
+                // per game from the header (nil until the game is final).
+                let winningGoalieID: String? = sport == "NHL" ? BestBallScoringEngine.nhlWinningGoalieID(summary: json) : nil
 
                 for group in playerGroups {
                     guard let statistics = group["statistics"] as? [[String: Any]] else { continue }
@@ -2665,7 +2707,11 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 lookup[label] = Double(stats[i]) ?? 0
                             }
 
-                            let fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                            var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                            if winningGoalieID == athleteID, lookup["SV"] != nil || lookup["SA"] != nil {
+                                fpts += 6.0
+                                lookup["W"] = 1
+                            }
                             totalPoints[fullID, default: 0] += fpts
 
                             // Merge stat lines (accumulate across games)

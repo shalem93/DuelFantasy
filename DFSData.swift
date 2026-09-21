@@ -6477,6 +6477,9 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         }
 
         var results: [(String, Double, DFSPlayerLiveStats)] = []
+        // Goalie W (DK +6): not a box-score column. The winning team's goalie
+        // of record, from the header, once the game is final.
+        let winningGoalieID = BestBallScoringEngine.nhlWinningGoalieID(summary: payload)
 
         for teamBlock in playersArr {
             guard let statistics = teamBlock["statistics"] as? [[String: Any]] else { continue }
@@ -6524,7 +6527,7 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         // Goalie stats: SV (saves), GA (goals against), W (wins), SO (shutouts)
                         let sv = intStat(["SV", "SAVES"])
                         let ga = intStat(["GA", "GOALSAGAINST"])
-                        let w = intStat(["W", "WINS"])
+                        let w = (winningGoalieID != nil && winningGoalieID == athleteID) ? 1 : intStat(["W", "WINS"])
                         // Shutout: ESPN may not have a direct column — infer from GA==0 and game final
                         let soColumn = intStat(["SO", "SHUTOUTS"])
                         let so = soColumn > 0 ? soColumn : (ga == 0 && gameFinal ? 1 : 0)
