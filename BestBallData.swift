@@ -1576,12 +1576,40 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
         // NFL: attach real market ADP (PPR + 2QB superflex boards). The
         // draft board and bots order by ADP; projections are the fallback.
         if sportName == "NHL" {
-            // ESPN lists LW/RW/F; Best Ball rosters W. Keep C, D, G as-is.
-            return players.map { p in
-                var q = p
-                if ["LW", "RW", "F"].contains(p.position.uppercased()) { q.position = "W" }
+            // Real per-game fantasy points from each team's season stat
+            // feed. ESPN's NHL leaders board carries only 9 categories and
+            // `computeSeasonProjection` has no NHL case, so every NHL
+            // player used to fall through to the team-rating fallback
+            // (2.0-15.2 by roster placement + a name hash) — the board
+            // showed a backup goalie above McDavid, and the PROJ column
+            // (per-game x 82) sat at ~1,246 for a quarter of the league.
+            let realProjections = await fetchNHLSeasonProjections(teamList: teamList)
+            let mapped = players.map { p -> BestBallPlayer in
+                // ESPN lists LW/RW/F; Best Ball rosters W. Keep C, D, G as-is.
+                let position = ["LW", "RW", "F"].contains(p.position.uppercased()) ? "W" : p.position
+                let espnID = String(p.id.dropFirst("nhl-".count))
+                guard let projected = realProjections[espnID] else {
+                    // No usable season line (rookie, callup, <10 games).
+                    // The generic fallback is a 2.0-15.2 team-rating scale
+                    // that would now outrank real producers, so compress it
+                    // beneath everyone who actually has a season on record.
+                    var q = BestBallPlayer(
+                        id: p.id, name: p.name, team: p.team, position: position,
+                        projectedPoints: p.projectedPoints * 0.1,
+                        sport: p.sport, lastSeasonHR: p.lastSeasonHR
+                    )
+                    q.adpPPR = p.adpPPR
+                    q.adp2QB = p.adp2QB
+                    return q
+                }
+                var q = BestBallPlayer(
+                    id: p.id, name: p.name, team: p.team, position: position,
+                    projectedPoints: projected, sport: p.sport, lastSeasonHR: p.lastSeasonHR
+                )
+                q.avgPointsPerMatch = projected
                 return q
             }
+            return mapped.sorted { $0.projectedPoints > $1.projectedPoints }
         }
         if sportName == "NFL" {
             if cache.nflADPBoard == nil {
@@ -2331,6 +2359,84 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
 
     /// Fetches per-team stat leaders from ESPN and computes a 0-1 performance rating for each athlete.
     /// Used as fallback for players who don't appear in league-wide leaders.
+    /// Per-game DK fantasy points for every NHL player with a real season
+    /// line, keyed by ESPN athlete id. Source is the same per-team
+    /// `athletes/statistics` feed the rating fallback already fetches —
+    /// that code only read each athlete's *placement* in the list and threw
+    /// the actual stat line away.
+    ///
+    /// Called with no season parameter so ESPN answers with the most recent
+    /// regular season that has data (during the off-season that's the one
+    /// just completed). Blocked shots aren't carried in this feed, so
+    /// defensemen project a touch light; everything else matches the live
+    /// scorer (G 8.5 / A 5 / SOG 1.5 / SH point 2; W 6 / SV 0.7 / GA -3.5 /
+    /// SO 4 / OTL 2).
+    private func fetchNHLSeasonProjections(teamList: [BBTeamRef]) async -> [String: Double] {
+        var out: [String: Double] = [:]
+        await withTaskGroup(of: [String: Double].self) { group in
+            for team in teamList {
+                group.addTask {
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/teams/\(team.id)/athletes/statistics"),
+                          let (data, response) = try? await self.session.data(from: url),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let results = json["results"] as? [[String: Any]] else { return [:] }
+                    var teamOut: [String: Double] = [:]
+                    for group in results {
+                        let isGoalieGroup = (group["name"] as? String) == "goalkeeping"
+                        for entry in (group["leaders"] as? [[String: Any]]) ?? [] {
+                            guard let athlete = entry["athlete"] as? [String: Any],
+                                  let athleteID = athlete["id"] as? String ?? (athlete["id"] as? Int).map({ String($0) })
+                            else { continue }
+                            // Flatten every category's stats into one name->value map.
+                            var stat: [String: Double] = [:]
+                            for sub in (entry["statistics"] as? [[String: Any]]) ?? [] {
+                                for item in (sub["stats"] as? [[String: Any]]) ?? [] {
+                                    guard let name = item["name"] as? String,
+                                          let value = item["value"] as? Double else { continue }
+                                    stat[name] = value
+                                }
+                            }
+                            let games = stat["games"] ?? 0
+                            // Under ~10 games the rate is noise (a call-up's
+                            // three hot nights would outrank a 30-goal man).
+                            guard games >= 10 else { continue }
+                            let seasonPoints: Double
+                            if isGoalieGroup || stat["saves"] != nil {
+                                seasonPoints = (stat["wins"] ?? 0) * 6.0
+                                    + (stat["saves"] ?? 0) * 0.7
+                                    - (stat["goalsAgainst"] ?? 0) * 3.5
+                                    + (stat["shutouts"] ?? 0) * 4.0
+                                    + (stat["overtimeLosses"] ?? 0) * 2.0
+                            } else {
+                                let shPoints = (stat["shortHandedGoals"] ?? 0) + (stat["shortHandedAssists"] ?? 0)
+                                seasonPoints = (stat["goals"] ?? 0) * 8.5
+                                    + (stat["assists"] ?? 0) * 5.0
+                                    + (stat["shotsTotal"] ?? 0) * 1.5
+                                    + shPoints * 2.0
+                            }
+                            guard seasonPoints > 0 else { continue }
+                            // Season TOTAL spread over a full 82, not the
+                            // per-game rate. Every NHL goalie who dresses
+                            // scores ~13/game (saves carry it), so a rate
+                            // board floated seven third-string goalies with
+                            // a dozen starts above every real forward.
+                            // Availability is part of a best-ball player's
+                            // value — there are no waivers to replace him.
+                            teamOut[athleteID] = seasonPoints / 82.0
+                        }
+                    }
+                    return teamOut
+                }
+            }
+            for await teamOut in group {
+                out.merge(teamOut) { a, _ in a }
+            }
+        }
+        print("[BestBall] NHL projections: real season lines for \(out.count) players across \(teamList.count) teams")
+        return out
+    }
+
     private func fetchTeamPerformanceRatings(sport: String, league: String, teamID: String) async throws -> [String: Double] {
         if let cached = cache.teamRatings[teamID] { return cached }
 

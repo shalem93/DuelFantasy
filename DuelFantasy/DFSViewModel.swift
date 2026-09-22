@@ -3834,6 +3834,12 @@ final class DFSViewModel {
         var byPos: [String: Int] = [:]
         for p in players { byPos[p.position, default: 0] += 1 }
         print("[BB-PROBE] \(sp) pool: \(players.count) players, positions \(byPos)")
+        // Board order as the draft view receives it — the provider returns
+        // the pool already ranked, so this is row 1 down.
+        for p in players.prefix(12) {
+            print(String(format: "[BB-PROBE]   %5.1f/gm  %6.0f season  %@ (%@ %@)",
+                         p.projectedPoints, p.projectedPoints * 82, p.name, p.position, p.team))
+        }
         guard let u = URL(string: "https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/seasons/2026/types/2/events?limit=1"),
               let (d, _) = try? await URLSession.shared.data(from: u),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],

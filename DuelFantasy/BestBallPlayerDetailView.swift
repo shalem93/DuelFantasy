@@ -52,7 +52,10 @@ struct BestBallPlayerDetailSheet: View {
         let month = Calendar.current.component(.month, from: now)
         switch sport {
         case "NFL", "CFB": return month <= 2 ? year - 1 : year
+        // NBA/NHL seasons are keyed by the year they END, and both roll
+        // over in the autumn (Oct/Sep respectively).
         case "NBA": return month >= 10 ? year + 1 : year
+        case "NHL": return month >= 9 ? year + 1 : year
         case "EPL": return month >= 7 ? year : year - 1   // labeled by August start year
         default: return year
         }
@@ -125,9 +128,20 @@ struct BestBallPlayerDetailSheet: View {
                 let provider = ESPNPlayerGameLogProvider()
                 var loaded: [Int: [DFSPlayerGameLog]] = [:]
                 for season in seasons {
+                    // A 40-game cap silently truncated an 82-game NHL/NBA
+                    // season to its last few months, which read as "the log
+                    // is only showing part of the year".
+                    let logLimit: Int = {
+                        switch sport {
+                        case "NBA", "NHL": return 90
+                        case "MLB": return 170
+                        case "NFL", "CFB": return 25
+                        default: return 45
+                        }
+                    }()
                     let logs = (try? await provider.fetchGameLog(
                         playerID: player.playerID, position: player.position,
-                        limit: 40, season: season
+                        limit: logLimit, season: season
                     )) ?? []
                     loaded[season] = logs
                 }
@@ -345,8 +359,8 @@ struct BestBallPlayerDetailSheet: View {
     }
 
     private func seasonLabel(_ season: Int) -> String {
-        // NBA seasons span two calendar years; label as "2025-26".
-        if sport == "NBA" {
+        // NBA/NHL seasons span two calendar years; label as "2025-26".
+        if sport == "NBA" || sport == "NHL" {
             return "\(season - 1)-\(String(season).suffix(2))"
         }
         // EPL also spans two years but is keyed by its August start year.

@@ -12,8 +12,12 @@ struct BestBallDraftView: View {
     @State private var listMode: DraftListMode = .available
     /// Tappable column sort. nil = the board's default order.
     private enum DraftSortColumn { case adp, avg, proj }
+    /// Preselected on appear so the board opens ranked (and the header
+    /// shows which column is driving it) instead of in roster-fetch
+    /// order — an NHL draft used to open on every Florida player.
     @State private var sortColumn: DraftSortColumn? = nil
     @State private var sortAscending = false
+    @State private var didPresetSort = false
     @State private var showTeamPicker = false
     @State private var teamPickerSearch = ""
     @FocusState private var searchFocused: Bool
@@ -93,6 +97,15 @@ struct BestBallDraftView: View {
             // leagues keep the continuous clock from the VM.
             viewModel.restartPickClockIfSolo()
             startTimer()
+            // Open the board on the ranking column, not roster order.
+            // NFL boards are built on market ADP; every other sport
+            // ranks on projection.
+            presetSortIfNeeded()
+        }
+        .onChange(of: viewModel.currentLeague?.id) { _, _ in
+            // The league can still be loading when the board first appears;
+            // the sport decides which column ranks it.
+            presetSortIfNeeded()
         }
         .onDisappear {
             viewModel.stopDraftPolling()
@@ -732,6 +745,21 @@ struct BestBallDraftView: View {
     }
 
     /// Tappable sort header: first tap sorts best-first, second flips,
+    /// Open the board on the column it is actually ranked by, so the
+    /// first screen is a ranking rather than roster-fetch order and the
+    /// header shows which column is driving it.
+    private func presetSortIfNeeded() {
+        guard !didPresetSort, let sport = viewModel.currentLeague?.sport else { return }
+        didPresetSort = true
+        if sport == "NFL" {
+            sortColumn = .adp
+            sortAscending = true       // low ADP = best
+        } else {
+            sortColumn = .proj
+            sortAscending = false      // high projection = best
+        }
+    }
+
     /// third returns to the board's default order.
     private func sortableHeader(_ title: String, column: DraftSortColumn, width: CGFloat) -> some View {
         Button {
