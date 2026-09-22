@@ -1079,7 +1079,13 @@ nonisolated struct DFSBotGenerator: Sendable {
                         }
                         // Captain: flatten further so the 1.5x slot spreads
                         // across the top handful instead of one 99% MVP.
-                        if mvpPick { w = pow(w, 0.6) }
+                        if mvpPick {
+                            w = pow(w, 0.6)
+                            // A kicker captain is a real but rare showdown
+                            // play; salary-only weighting made one the
+                            // field's 2nd-most common MVP (11%).
+                            if p.position == "K" { w *= 0.3 }
+                        }
                     } else if isSingleGame {
                         // Sharper SG mix. The previous exponents (0.5, 0.8,
                         // 1.2, 0.6, 1.0) were so flat that every bot drafted
@@ -1326,6 +1332,10 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let upgradeCandidates = upgradePool.filter { candidate in
                         !usedIDs.contains(candidate.id)
                         && !sgExcludedIDs.contains(candidate.id)
+                        // Cap-fit upgrades made kickers the MVP in ~10% of showdown
+                        // lineups ($5K x 1.5 fills slack neatly). Kicker captains
+                        // come only from the weighted draft.
+                        && !(isMVPSlot && candidate.position == "K")
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1449,6 +1459,10 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let upgradeCandidates = upgradePool.filter { candidate in
                         !fb_usedIDs.contains(candidate.id)
                         && !sgExcludedIDs.contains(candidate.id)
+                        // Cap-fit upgrades made kickers the MVP in ~10% of showdown
+                        // lineups ($5K x 1.5 fills slack neatly). Kicker captains
+                        // come only from the weighted draft.
+                        && !(isMVPSlot && candidate.position == "K")
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1534,6 +1548,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let candidates = eligible.filter { c in
                         !safetyUsedIDs.contains(c.id)
                         && !sgExcludedIDs.contains(c.id)
+                        && !(isMVPSlot && c.position == "K")
                         && c.salary > cheapPlayer.salary
                         && c.salary <= maxNewSalary
                         && (requiredPos == nil || self.playerMatchesSlot(c, slot: requiredPos!, isSingleGame: isSingleGame))

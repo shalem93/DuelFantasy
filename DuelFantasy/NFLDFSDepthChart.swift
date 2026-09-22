@@ -72,9 +72,13 @@ nonisolated enum NFLDFSBotPolicy {
 
     /// A salary listing does not establish a playing role. Unknown depth
     /// stays out of bot drafts until the provider has a usable chart.
+    /// Kickers are the exception alongside DST: the depth chart only ranks
+    /// QB/RB/WR/TE, the slate keeps one priced kicker per team, and a
+    /// healthy priced kicker is that team's kicker. Without this, every
+    /// regular-season showdown field drafted kickers at exactly 0%.
     static func isEligible(_ player: DFSPlayer) -> Bool {
         guard !isUnavailable(player.injuryStatus ?? "") else { return false }
-        if player.position == "DST" { return true }
+        if player.position == "DST" || player.position == "K" { return true }
         guard let rank = player.nflDepthRank, rank > 0 else { return false }
         switch player.position {
         case "QB": return rank == 1
@@ -89,6 +93,9 @@ nonisolated enum NFLDFSBotPolicy {
         case ("RB", 2): return 0.6
         case ("TE", 2): return 0.3
         case ("WR", 3): return 0.75
+        // Kickers draft off salary like everyone else but real showdown
+        // fields keep them under the skill players (and rarely captain).
+        case ("K", _): return 0.5
         default: return 1
         }
     }

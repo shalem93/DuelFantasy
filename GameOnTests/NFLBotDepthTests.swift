@@ -46,6 +46,11 @@ struct NFLBotDepthTests {
         #expect(NFLDFSBotPolicy.isEligible(player("starter", rank: 1)))
     }
 
+    @Test func pricedKickersAreEligibleWithoutADepthRank() {
+        #expect(NFLDFSBotPolicy.isEligible(player("kicker", position: "K", salary: 4800)))
+        #expect(!NFLDFSBotPolicy.isEligible(player("hurt-kicker", position: "K", salary: 4800, injury: "O")))
+    }
+
     private var pool: [DFSPlayer] {
         ["NE", "SEA"].flatMap { team in
             [player("\(team)-starter", team: team, salary: 8800, rank: 1),
