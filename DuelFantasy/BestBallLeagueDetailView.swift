@@ -647,6 +647,18 @@ private struct CommishSettingsSheet: View {
     @State private var editEplMID: Int
     @State private var editEplFWD: Int
     @State private var editEplFLEX: Int
+    // NBA lineup; NHL reuses the same stored columns (C→PG, W→SG, D→SF, G→PF).
+    @State private var editNbaPG: Int
+    @State private var editNbaSG: Int
+    @State private var editNbaSF: Int
+    @State private var editNbaPF: Int
+    @State private var editNbaC: Int
+    @State private var editNbaFLEX: Int
+    @State private var editNhlC: Int
+    @State private var editNhlW: Int
+    @State private var editNhlD: Int
+    @State private var editNhlG: Int
+    @State private var editNhlFLEX: Int
     @State private var editEntryFee: Int
     @State private var editPickTimer: Int
     @State private var editCfbPool: String
@@ -659,6 +671,9 @@ private struct CommishSettingsSheet: View {
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
+
+    private var editNbaStarters: Int { editNbaPG + editNbaSG + editNbaSF + editNbaPF + editNbaC + editNbaFLEX }
+    private var editNhlStarters: Int { editNhlC + editNhlW + editNhlD + editNhlG + editNhlFLEX }
 
     /// True only when this user created the league AND no other human
     /// has joined — the "solo open league" state. Once someone else
@@ -692,6 +707,21 @@ private struct CommishSettingsSheet: View {
         _editEplMID = State(initialValue: league.eplMidStarters ?? 4)
         _editEplFWD = State(initialValue: league.eplFwdStarters ?? 2)
         _editEplFLEX = State(initialValue: league.eplFlexStarters ?? 1)
+        // Pre-config leagues: NBA was 1 of each + (starters − 5) FLEX,
+        // NHL was 2C/2W/2D/1G + (starters − 7) FLEX.
+        let legacyStarters = league.pitcherSlots + league.batterSlots
+        let configured = league.nbaPgStarters != nil
+        _editNbaPG = State(initialValue: league.sport == "NBA" ? (league.nbaPgStarters ?? 1) : 1)
+        _editNbaSG = State(initialValue: league.sport == "NBA" ? (league.nbaSgStarters ?? 1) : 1)
+        _editNbaSF = State(initialValue: league.sport == "NBA" ? (league.nbaSfStarters ?? 1) : 1)
+        _editNbaPF = State(initialValue: league.sport == "NBA" ? (league.nbaPfStarters ?? 1) : 1)
+        _editNbaC = State(initialValue: league.sport == "NBA" ? (league.nbaCStarters ?? 1) : 1)
+        _editNbaFLEX = State(initialValue: league.sport == "NBA" ? (league.nbaFlexStarters ?? max(0, legacyStarters - 5)) : 3)
+        _editNhlC = State(initialValue: league.sport == "NHL" && configured ? (league.nbaPgStarters ?? 2) : 2)
+        _editNhlW = State(initialValue: league.sport == "NHL" && configured ? (league.nbaSgStarters ?? 2) : 2)
+        _editNhlD = State(initialValue: league.sport == "NHL" && configured ? (league.nbaSfStarters ?? 2) : 2)
+        _editNhlG = State(initialValue: league.sport == "NHL" && configured ? (league.nbaPfStarters ?? 1) : 1)
+        _editNhlFLEX = State(initialValue: league.sport == "NHL" ? (configured ? (league.nbaFlexStarters ?? 2) : max(0, legacyStarters - 7)) : 2)
         _editEntryFee = State(initialValue: league.entryFee)
         _editPickTimer = State(initialValue: league.pickTimerSeconds)
         _editCfbPool = State(initialValue: league.cfbPool ?? "all")
@@ -758,6 +788,8 @@ private struct CommishSettingsSheet: View {
                                     if league.sport == "EPL" {
                                         return editEplGK + editEplDEF + editEplMID + editEplFWD + editEplFLEX
                                     }
+                                    if league.sport == "NBA" { return editNbaStarters }
+                                    if league.sport == "NHL" { return editNhlStarters }
                                     return editPitcherSlots + editBatterSlots
                                 }()
                                 Stepper("\(editRosterSize)", value: $editRosterSize, in: minRoster...20)
@@ -982,6 +1014,68 @@ private struct CommishSettingsSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                    } else if league.sport == "NBA" {
+                        settingsCard(title: "Starting Lineup") {
+                            let isEditable = league.status == "open"
+                            nflLineupConfigStepper(label: "PG",   value: $editNbaPG,   range: 0...3, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "SG",   value: $editNbaSG,   range: 0...3, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "SF",   value: $editNbaSF,   range: 0...3, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "PF",   value: $editNbaPF,   range: 0...3, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "C",    value: $editNbaC,    range: 0...2, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "FLEX", value: $editNbaFLEX, range: 0...5, editable: isEditable)
+                            Divider()
+                            HStack {
+                                Text("Total Starters")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text("\(editNbaStarters)")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(brandPurple)
+                            }
+                            Text("FLEX takes any position.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if !isEditable {
+                                Text("Lineup is locked once the draft begins.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if league.sport == "NHL" {
+                        settingsCard(title: "Starting Lineup") {
+                            let isEditable = league.status == "open"
+                            nflLineupConfigStepper(label: "C",    value: $editNhlC,    range: 0...4, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "W",    value: $editNhlW,    range: 0...4, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "D",    value: $editNhlD,    range: 0...4, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "G",    value: $editNhlG,    range: 0...2, editable: isEditable)
+                            Divider()
+                            nflLineupConfigStepper(label: "FLEX", value: $editNhlFLEX, range: 0...4, editable: isEditable)
+                            Divider()
+                            HStack {
+                                Text("Total Starters")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text("\(editNhlStarters)")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(brandPurple)
+                            }
+                            Text("FLEX takes any skater (C/W/D).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if !isEditable {
+                                Text("Lineup is locked once the draft begins.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
 
                     if league.sport == "CFB" {
@@ -1095,7 +1189,15 @@ private struct CommishSettingsSheet: View {
                                     effectiveRoster = max(effectiveRoster, starters)
                                 } else if league.sport == "EPL" {
                                     effectiveRoster = max(effectiveRoster, editEplGK + editEplDEF + editEplMID + editEplFWD + editEplFLEX)
+                                } else if league.sport == "NBA" {
+                                    effectiveRoster = max(effectiveRoster, editNbaStarters)
+                                } else if league.sport == "NHL" {
+                                    effectiveRoster = max(effectiveRoster, editNhlStarters)
                                 }
+                                // Lineup shape is pre-draft only (rosters are drafted
+                                // against it). NHL persists on the nba_* columns.
+                                let lineupEditable = league.status == "open"
+                                let isNBA = league.sport == "NBA", isNHL = league.sport == "NHL"
                                 await viewModel.updateLeagueSettings(
                                     leagueID: leagueID,
                                     title: editTitle.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1110,6 +1212,12 @@ private struct CommishSettingsSheet: View {
                                     nflTE: editNflTE,
                                     nflFLEX: editNflFLEX,
                                     nflSFLEX: editNflSFLEX,
+                                    nbaPG: lineupEditable ? (isNBA ? editNbaPG : isNHL ? editNhlC : nil) : nil,
+                                    nbaSG: lineupEditable ? (isNBA ? editNbaSG : isNHL ? editNhlW : nil) : nil,
+                                    nbaSF: lineupEditable ? (isNBA ? editNbaSF : isNHL ? editNhlD : nil) : nil,
+                                    nbaPF: lineupEditable ? (isNBA ? editNbaPF : isNHL ? editNhlG : nil) : nil,
+                                    nbaC: lineupEditable ? (isNBA ? editNbaC : isNHL ? 0 : nil) : nil,
+                                    nbaFLEX: lineupEditable ? (isNBA ? editNbaFLEX : isNHL ? editNhlFLEX : nil) : nil,
                                     eplGK: league.sport == "EPL" ? editEplGK : nil,
                                     eplDEF: league.sport == "EPL" ? editEplDEF : nil,
                                     eplMID: league.sport == "EPL" ? editEplMID : nil,

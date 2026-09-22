@@ -28,6 +28,12 @@ struct BestBallBrowseView: View {
     @State private var newNbaPF: Int = 1
     @State private var newNbaC: Int = 1
     @State private var newNbaFLEX: Int = 3
+    // NHL lineup (persisted on the nba_* columns: C→PG, W→SG, D→SF, G→PF).
+    @State private var newNhlC: Int = 2
+    @State private var newNhlW: Int = 2
+    @State private var newNhlD: Int = 2
+    @State private var newNhlG: Int = 1
+    @State private var newNhlFLEX: Int = 2
     /// CFB player pool: "all" FBS or "power" (P4 + Notre Dame).
     @State private var newCfbPool: String = "all"
     @State private var newPickTimer: Int = 30
@@ -217,6 +223,26 @@ struct BestBallBrowseView: View {
     private func floorRosterSizeForEPL() {
         if newLeagueRosterSize < newEplStarters {
             newLeagueRosterSize = newEplStarters
+        }
+    }
+
+    private var newNhlStarters: Int {
+        newNhlC + newNhlW + newNhlD + newNhlG + newNhlFLEX
+    }
+
+    private var newNbaStarters: Int {
+        newNbaPG + newNbaSG + newNbaSF + newNbaPF + newNbaC + newNbaFLEX
+    }
+
+    private func floorRosterSizeForNHL() {
+        if newLeagueRosterSize < newNhlStarters {
+            newLeagueRosterSize = newNhlStarters
+        }
+    }
+
+    private func floorRosterSizeForNBA() {
+        if newLeagueRosterSize < newNbaStarters {
+            newLeagueRosterSize = newNbaStarters
         }
     }
 
@@ -666,6 +692,8 @@ struct BestBallBrowseView: View {
                                 return newNflQB + newNflRB + newNflWR + newNflTE + newNflFLEX + newNflSFLEX
                             }
                             if newLeagueSport == "EPL" { return newEplStarters }
+                            if newLeagueSport == "NBA" { return newNbaStarters }
+                            if newLeagueSport == "NHL" { return newNhlStarters }
                             return newPitcherSlots + newBatterSlots
                         }()
                         Stepper("Roster Size: \(newLeagueRosterSize)", value: $newLeagueRosterSize, in: minRoster...20)
@@ -736,19 +764,49 @@ struct BestBallBrowseView: View {
                 } else if newLeagueSport == "NBA" {
                     Section("Starting Lineup") {
                         Stepper("PG: \(newNbaPG)", value: $newNbaPG, in: 0...3)
+                            .onChange(of: newNbaPG) { _, _ in floorRosterSizeForNBA() }
                         Stepper("SG: \(newNbaSG)", value: $newNbaSG, in: 0...3)
+                            .onChange(of: newNbaSG) { _, _ in floorRosterSizeForNBA() }
                         Stepper("SF: \(newNbaSF)", value: $newNbaSF, in: 0...3)
+                            .onChange(of: newNbaSF) { _, _ in floorRosterSizeForNBA() }
                         Stepper("PF: \(newNbaPF)", value: $newNbaPF, in: 0...3)
+                            .onChange(of: newNbaPF) { _, _ in floorRosterSizeForNBA() }
                         Stepper("C: \(newNbaC)", value: $newNbaC, in: 0...2)
+                            .onChange(of: newNbaC) { _, _ in floorRosterSizeForNBA() }
                         Stepper("FLEX (any position): \(newNbaFLEX)", value: $newNbaFLEX, in: 0...5)
+                            .onChange(of: newNbaFLEX) { _, _ in floorRosterSizeForNBA() }
                         HStack {
                             Text("Total Starters")
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text("\(newNbaPG + newNbaSG + newNbaSF + newNbaPF + newNbaC + newNbaFLEX)")
+                            Text("\(newNbaStarters)")
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(brandPurple)
                         }
+                    }
+                } else if newLeagueSport == "NHL" {
+                    Section("Starting Lineup") {
+                        Stepper("C: \(newNhlC)", value: $newNhlC, in: 0...4)
+                            .onChange(of: newNhlC) { _, _ in floorRosterSizeForNHL() }
+                        Stepper("W: \(newNhlW)", value: $newNhlW, in: 0...4)
+                            .onChange(of: newNhlW) { _, _ in floorRosterSizeForNHL() }
+                        Stepper("D: \(newNhlD)", value: $newNhlD, in: 0...4)
+                            .onChange(of: newNhlD) { _, _ in floorRosterSizeForNHL() }
+                        Stepper("G: \(newNhlG)", value: $newNhlG, in: 0...2)
+                            .onChange(of: newNhlG) { _, _ in floorRosterSizeForNHL() }
+                        Stepper("FLEX (any skater): \(newNhlFLEX)", value: $newNhlFLEX, in: 0...4)
+                            .onChange(of: newNhlFLEX) { _, _ in floorRosterSizeForNHL() }
+                        HStack {
+                            Text("Total Starters")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(newNhlStarters)")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(brandPurple)
+                        }
+                        Text("FLEX takes any skater (C/W/D).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 } else if newLeagueSport == "EPL" {
                     Section("Starting Lineup") {
@@ -813,8 +871,8 @@ struct BestBallBrowseView: View {
                         let starters: Int = {
                             switch newLeagueSport {
                             case "MLB": return newScoringMode == .dingersOnly ? newBatterSlots : newPitcherSlots + newBatterSlots
-                            case "NBA": return newNbaPG + newNbaSG + newNbaSF + newNbaPF + newNbaC + newNbaFLEX
-                            case "NHL": return 9
+                            case "NBA": return newNbaStarters
+                            case "NHL": return newNhlStarters
                             case "EPL": return newEplStarters
                             default: return newNflQB + newNflRB + newNflWR + newNflTE + newNflFLEX + newNflSFLEX
                             }
@@ -891,12 +949,13 @@ struct BestBallBrowseView: View {
                                 nflQB: newNflQB, nflRB: newNflRB,
                                 nflWR: newNflWR, nflTE: newNflTE, nflFLEX: newNflFLEX, nflSFLEX: newNflSFLEX,
                                 entryFee: newLeagueEntryFee,
-                                nbaPG: newLeagueSport == "NBA" ? newNbaPG : nil,
-                                nbaSG: newLeagueSport == "NBA" ? newNbaSG : nil,
-                                nbaSF: newLeagueSport == "NBA" ? newNbaSF : nil,
-                                nbaPF: newLeagueSport == "NBA" ? newNbaPF : nil,
-                                nbaC: newLeagueSport == "NBA" ? newNbaC : nil,
-                                nbaFLEX: newLeagueSport == "NBA" ? newNbaFLEX : nil,
+                                // NHL rides the nba_* columns: C→PG, W→SG, D→SF, G→PF.
+                                nbaPG: newLeagueSport == "NBA" ? newNbaPG : newLeagueSport == "NHL" ? newNhlC : nil,
+                                nbaSG: newLeagueSport == "NBA" ? newNbaSG : newLeagueSport == "NHL" ? newNhlW : nil,
+                                nbaSF: newLeagueSport == "NBA" ? newNbaSF : newLeagueSport == "NHL" ? newNhlD : nil,
+                                nbaPF: newLeagueSport == "NBA" ? newNbaPF : newLeagueSport == "NHL" ? newNhlG : nil,
+                                nbaC: newLeagueSport == "NBA" ? newNbaC : newLeagueSport == "NHL" ? 0 : nil,
+                                nbaFLEX: newLeagueSport == "NBA" ? newNbaFLEX : newLeagueSport == "NHL" ? newNhlFLEX : nil,
                                 eplGK: newLeagueSport == "EPL" ? newEplGK : nil,
                                 eplDEF: newLeagueSport == "EPL" ? newEplDEF : nil,
                                 eplMID: newLeagueSport == "EPL" ? newEplMID : nil,

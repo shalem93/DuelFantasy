@@ -2620,6 +2620,7 @@ nonisolated final class SupabaseService {
         pitcherSlots: Int = 2, batterSlots: Int = 6,
         scoringMode: String = "normal",
         nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0,
+        nbaPG: Int? = nil, nbaSG: Int? = nil, nbaSF: Int? = nil, nbaPF: Int? = nil, nbaC: Int? = nil, nbaFLEX: Int? = nil,
         eplGK: Int? = nil, eplDEF: Int? = nil, eplMID: Int? = nil, eplFWD: Int? = nil, eplFLEX: Int? = nil,
         entryFee: Int? = nil,
         pickTimerSeconds: Int? = nil,
@@ -2644,6 +2645,14 @@ nonisolated final class SupabaseService {
             let nflTeStarters: Int
             let nflFlexStarters: Int
             let nflSflexStarters: Int
+            // NBA/NHL positional config (NHL rides the nba_* columns).
+            // Optional so other sports' edits omit the keys.
+            let nbaPgStarters: Int?
+            let nbaSgStarters: Int?
+            let nbaSfStarters: Int?
+            let nbaPfStarters: Int?
+            let nbaCStarters: Int?
+            let nbaFlexStarters: Int?
             // Optional so non-EPL edits omit the keys entirely (safe
             // against a DB that hasn't run the epl_* column migration).
             let eplGkStarters: Int?
@@ -2673,6 +2682,12 @@ nonisolated final class SupabaseService {
                 case nflTeStarters = "nfl_te_starters"
                 case nflFlexStarters = "nfl_flex_starters"
                 case nflSflexStarters = "nfl_sflex_starters"
+                case nbaPgStarters = "nba_pg_starters"
+                case nbaSgStarters = "nba_sg_starters"
+                case nbaSfStarters = "nba_sf_starters"
+                case nbaPfStarters = "nba_pf_starters"
+                case nbaCStarters = "nba_c_starters"
+                case nbaFlexStarters = "nba_flex_starters"
                 case eplGkStarters = "epl_gk_starters"
                 case eplDefStarters = "epl_def_starters"
                 case eplMidStarters = "epl_mid_starters"
@@ -2692,6 +2707,8 @@ nonisolated final class SupabaseService {
                 nflQbStarters: nflQB, nflRbStarters: nflRB,
                 nflWrStarters: nflWR, nflTeStarters: nflTE, nflFlexStarters: nflFLEX,
                 nflSflexStarters: nflSFLEX,
+                nbaPgStarters: nbaPG, nbaSgStarters: nbaSG, nbaSfStarters: nbaSF,
+                nbaPfStarters: nbaPF, nbaCStarters: nbaC, nbaFlexStarters: nbaFLEX,
                 eplGkStarters: eplGK, eplDefStarters: eplDEF, eplMidStarters: eplMID,
                 eplFwdStarters: eplFWD, eplFlexStarters: eplFLEX,
                 entryFee: entryFee,

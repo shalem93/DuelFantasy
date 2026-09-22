@@ -576,6 +576,22 @@ enum BestBallLineupConfig {
     static func requirements(for league: BestBallLeague) -> (starters: Int, constraints: [BestBallPositionRequirement]) {
         // NBA positional config (new leagues persist explicit counts;
         // pre-config leagues fall through to the legacy shape below).
+        // NHL positional config rides the same columns (PG→C, SG→W,
+        // SF→D, PF→G, FLEX→skater flex). nil = pre-config league: the
+        // legacy 2C/2W/2D/1G shape below.
+        if league.sport == "NHL", let c = league.nbaPgStarters {
+            let w = league.nbaSgStarters ?? 2
+            let d = league.nbaSfStarters ?? 2
+            let g = league.nbaPfStarters ?? 1
+            let flex = league.nbaFlexStarters ?? 2
+            var constraints: [BestBallPositionRequirement] = []
+            if c > 0 { constraints.append(BestBallPositionRequirement(label: "C", count: c, eligible: ["C"])) }
+            if w > 0 { constraints.append(BestBallPositionRequirement(label: "W", count: w, eligible: ["W"])) }
+            if d > 0 { constraints.append(BestBallPositionRequirement(label: "D", count: d, eligible: ["D"])) }
+            if g > 0 { constraints.append(BestBallPositionRequirement(label: "G", count: g, eligible: ["G"])) }
+            if flex > 0 { constraints.append(BestBallPositionRequirement(label: "FLEX", count: flex, eligible: ["C", "W", "D"])) }
+            return (c + w + d + g + flex, constraints)
+        }
         if league.sport == "NBA", let pg = league.nbaPgStarters {
             let sg = league.nbaSgStarters ?? 1
             let sf = league.nbaSfStarters ?? 1
@@ -607,6 +623,26 @@ enum BestBallLineupConfig {
             eplMID: league.eplMidStarters ?? 4,
             eplFWD: league.eplFwdStarters ?? 2,
             eplFLEX: league.eplFlexStarters ?? 1
+        )
+    }
+
+    /// Draft minimums straight off the league, honoring the NBA/NHL
+    /// positional config (the sport-keyed overload below hardcodes the
+    /// legacy 1-of-each / 2C-2W-2D-1G shapes).
+    static func draftMinimums(for league: BestBallLeague) -> [String: Int] {
+        if (league.sport == "NBA" || league.sport == "NHL"), league.nbaPgStarters != nil {
+            let (_, constraints) = requirements(for: league)
+            var mins: [String: Int] = [:]
+            for req in constraints where req.label != "FLEX" { mins[req.label] = req.count }
+            return mins
+        }
+        return draftMinimums(
+            for: league.sport,
+            pitcherSlots: league.pitcherSlots, batterSlots: league.batterSlots,
+            nflQB: league.nflQbStarters, nflRB: league.nflRbStarters,
+            nflWR: league.nflWrStarters, nflTE: league.nflTeStarters,
+            eplGK: league.eplGkStarters ?? 1, eplDEF: league.eplDefStarters ?? 3,
+            eplMID: league.eplMidStarters ?? 4, eplFWD: league.eplFwdStarters ?? 2
         )
     }
 
@@ -1171,6 +1207,10 @@ nonisolated enum BestBallBotDrafter {
         eplMID: Int = 4,
         eplFWD: Int = 2,
         eplFLEX: Int = 1
+    ,
+        /// League-configured minimums (NBA/NHL positional config); nil
+        /// falls back to the sport defaults.
+        positionMinimums: [String: Int]? = nil
     ) -> BestBallPlayer? {
         // Filter out pitchers for dingers-only leagues
         var candidates = available
@@ -1178,7 +1218,7 @@ nonisolated enum BestBallBotDrafter {
             candidates = candidates.filter { !BestBallLineupConfig.isPitcher($0.position) }
         }
 
-        let minimums = BestBallLineupConfig.draftMinimums(
+        let minimums = positionMinimums ?? BestBallLineupConfig.draftMinimums(
             for: sport,
             pitcherSlots: pitcherSlots,
             batterSlots: batterSlots,
@@ -1318,6 +1358,17 @@ nonisolated enum BestBallBotDrafter {
             return sorted.first
         }
 
+        // NHL: a goalie only scores from the G slots, so bots carry at
+        // most one spare — otherwise a 2-goalie league's "< 3" balance
+        // rule let a bot burn three picks on goalies.
+        if sport == "NHL" {
+            let goalieCap = (minimums["G"] ?? 1) + 1
+            if let pick = sorted.first(where: {
+                $0.position == "G" ? (pickedPositions["G"] ?? 0) < goalieCap : (pickedPositions[$0.position] ?? 0) < 3
+            }) {
+                return pick
+            }
+        }
         // Prefer balanced approach: underrepresented positions (< 3)
         if let balanced = sorted.first(where: { (pickedPositions[$0.position] ?? 0) < 3 }) {
             return balanced

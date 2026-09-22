@@ -864,15 +864,10 @@ struct BestBallDraftView: View {
     /// for each constrained position.
     private func positionCountChips(_ state: BestBallDraftState, roster: [BestBallPick]) -> some View {
         let league = state.league
-        let minimums = BestBallLineupConfig.draftMinimums(
-            for: league.sport,
-            pitcherSlots: league.pitcherSlots, batterSlots: league.batterSlots,
-            nflQB: league.nflQbStarters, nflRB: league.nflRbStarters,
-            nflWR: league.nflWrStarters, nflTE: league.nflTeStarters
-        )
+        let minimums = BestBallLineupConfig.draftMinimums(for: league)
         let counts = Dictionary(grouping: roster, by: \.playerPosition).mapValues { $0.count }
         let ordered = minimums.sorted { a, b in
-            let order = ["QB", "RB", "WR", "TE", "SP", "PG", "SG", "SF", "PF", "C"]
+            let order = ["QB", "RB", "WR", "TE", "SP", "PG", "SG", "SF", "PF", "C", "W", "D", "G", "GK", "DEF", "MID", "FWD"]
             return (order.firstIndex(of: a.key) ?? 99) < (order.firstIndex(of: b.key) ?? 99)
         }
         return HStack(spacing: 8) {

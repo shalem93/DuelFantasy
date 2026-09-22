@@ -717,6 +717,12 @@ final class BestBallViewModel {
             league.nflFlexStarters = nflFLEX
             league.nflSflexStarters = nflSFLEX
             league.entryFee = entryFee
+            league.nbaPgStarters = nbaPG
+            league.nbaSgStarters = nbaSG
+            league.nbaSfStarters = nbaSF
+            league.nbaPfStarters = nbaPF
+            league.nbaCStarters = nbaC
+            league.nbaFlexStarters = nbaFLEX
             league.eplGkStarters = eplGK
             league.eplDefStarters = eplDEF
             league.eplMidStarters = eplMID
@@ -1626,7 +1632,8 @@ final class BestBallViewModel {
                 eplDEF: currentLeague?.eplDefStarters ?? 3,
                 eplMID: currentLeague?.eplMidStarters ?? 4,
                 eplFWD: currentLeague?.eplFwdStarters ?? 2,
-                eplFLEX: currentLeague?.eplFlexStarters ?? 1
+                eplFLEX: currentLeague?.eplFlexStarters ?? 1,
+                positionMinimums: currentLeague.map { BestBallLineupConfig.draftMinimums(for: $0) }
             ) else { break }
 
             let pickNumber = currentState.currentPickNumber
@@ -2466,7 +2473,7 @@ final class BestBallViewModel {
 
     // MARK: - Commissioner Settings
 
-    func updateLeagueSettings(leagueID: String, title: String, maxMembers: Int, rosterSize: Int, isPrivate: Bool, pitcherSlots: Int = 2, batterSlots: Int = 6, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0, eplGK: Int? = nil, eplDEF: Int? = nil, eplMID: Int? = nil, eplFWD: Int? = nil, eplFLEX: Int? = nil, entryFee: Int? = nil, pickTimerSeconds: Int? = nil, cfbPool: String? = nil) async {
+    func updateLeagueSettings(leagueID: String, title: String, maxMembers: Int, rosterSize: Int, isPrivate: Bool, pitcherSlots: Int = 2, batterSlots: Int = 6, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0, nbaPG: Int? = nil, nbaSG: Int? = nil, nbaSF: Int? = nil, nbaPF: Int? = nil, nbaC: Int? = nil, nbaFLEX: Int? = nil, eplGK: Int? = nil, eplDEF: Int? = nil, eplMID: Int? = nil, eplFWD: Int? = nil, eplFLEX: Int? = nil, entryFee: Int? = nil, pickTimerSeconds: Int? = nil, cfbPool: String? = nil) async {
         guard let token = accessToken else { return }
         do {
             try await SupabaseService.shared.updateLeagueSettings(
@@ -2474,6 +2481,7 @@ final class BestBallViewModel {
                 rosterSize: rosterSize, isPrivate: isPrivate,
                 pitcherSlots: pitcherSlots, batterSlots: batterSlots,
                 nflQB: nflQB, nflRB: nflRB, nflWR: nflWR, nflTE: nflTE, nflFLEX: nflFLEX, nflSFLEX: nflSFLEX,
+                nbaPG: nbaPG, nbaSG: nbaSG, nbaSF: nbaSF, nbaPF: nbaPF, nbaC: nbaC, nbaFLEX: nbaFLEX,
                 eplGK: eplGK, eplDEF: eplDEF, eplMID: eplMID, eplFWD: eplFWD, eplFLEX: eplFLEX,
                 entryFee: entryFee,
                 pickTimerSeconds: pickTimerSeconds,
@@ -2568,7 +2576,7 @@ final class BestBallViewModel {
         guard let state = draftState else { return [:] }
         let roster = state.roster(for: memberID)
         let league = currentLeague
-        let minimums = BestBallLineupConfig.draftMinimums(
+        let minimums = league.map { BestBallLineupConfig.draftMinimums(for: $0) } ?? BestBallLineupConfig.draftMinimums(
             for: sport,
             pitcherSlots: league?.pitcherSlots ?? 2,
             batterSlots: league?.batterSlots ?? 6,
