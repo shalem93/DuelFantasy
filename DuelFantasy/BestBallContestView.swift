@@ -252,6 +252,7 @@ struct BestBallContestView: View {
     func sportIcon(_ sport: String) -> String {
         switch sport {
         case "NBA": return "basketball"
+        case "NHL": return "hockey.puck"
         case "MLB": return "baseball"
         case "NFL", "CFB": return "football"
         case "EPL": return "soccerball"

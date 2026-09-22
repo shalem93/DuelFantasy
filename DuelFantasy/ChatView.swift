@@ -485,6 +485,7 @@ struct ChatListView: View {
         switch sport {
         case "MLB": return "figure.baseball"
         case "NBA": return "figure.basketball"
+        case "NHL": return "hockey.puck.fill"
         case "NFL": return "figure.american.football"
         default: return "sportscourt"
         }
