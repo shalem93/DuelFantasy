@@ -667,6 +667,14 @@ func buildMultiTournamentSlate(
     // the provider's window definitions — same format as main, scoped to
     // the window's games for pool, lock, and bots.
     for window in windowSlates where buildMainSlate {
+        // A window needs at least two games. One game priced as a 10-man
+        // classic is just that game's showdown with worse roster rules —
+        // MLB shipped an "Early Only" built from a single 12:35. The
+        // player-count check alone passed it: one MLB game prices ~18.
+        guard window.gameIDs.count >= 2 else {
+            print("[DFS-Slate] \(window.title): only \(window.gameIDs.count) game — window slate skipped")
+            continue
+        }
         let windowIDSet = Set(window.gameIDs)
         let windowPlayerCount = mainPlayers.filter { windowIDSet.contains($0.gameID ?? "") }.count
         guard windowPlayerCount >= mainLineupSize else { continue }
@@ -3865,11 +3873,19 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
         let mlbEveningGames = includedGames.filter { firstPitchHourET($0) >= 17.0 }
         if !mlbEarlyGames.isEmpty, mlbEarlyGames.count <= 3,
            mlbEveningGames.count >= 4 {
+            // Main is scoped to the evening block either way — that's what
+            // stops a 12-game evening slate locking at 12:35.
             mlbMainWindowIDs = mlbEveningGames.map(\.id)
-            mlbWindowSlates.append(DFSWindowSlate(
-                token: "early", title: "Early Only", gameIDs: mlbEarlyGames.map(\.id)
-            ))
-            print("[MLB-DFS] Early/Main split: \(mlbEarlyGames.count) early games → Early Only, Main = \(mlbEveningGames.count) evening games")
+            // But a LONE afternoon game is not a slate. It already has its
+            // own showdown; a 10-man classic off two teams duplicates it.
+            if mlbEarlyGames.count >= 2 {
+                mlbWindowSlates.append(DFSWindowSlate(
+                    token: "early", title: "Early Only", gameIDs: mlbEarlyGames.map(\.id)
+                ))
+                print("[MLB-DFS] Early/Main split: \(mlbEarlyGames.count) early games → Early Only, Main = \(mlbEveningGames.count) evening games")
+            } else {
+                print("[MLB-DFS] Main scoped to \(mlbEveningGames.count) evening games; 1 afternoon game stays showdown-only")
+            }
         }
 
         // A 1-game MLB day (All-Star break, weather wipeouts) gets ONLY the
