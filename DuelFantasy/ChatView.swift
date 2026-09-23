@@ -235,6 +235,28 @@ struct ChatListView: View {
                     }
                 }
 
+                // League chats
+                if !bestBallViewModel.myLeagues.isEmpty {
+                    Section {
+                        ForEach(bestBallViewModel.myLeagues) { league in
+                            NavigationLink(value: ChatRoom(id: league.id, title: league.title, leagueId: league.id, sport: league.sport)) {
+                                chatRow(
+                                    icon: sportIcon(league.sport),
+                                    iconColor: sportColor(league.sport),
+                                    title: league.title,
+                                    subtitle: "\(league.sport) Best Ball",
+                                    showUnreadDot: hasUnread(leagueId: league.id)
+                                )
+                            }
+                        }
+                    } header: {
+                        Text("League Chats")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                    }
+                }
+
                 // Group Chats (from Tiers / Bracket games)
                 if !groupChatInfos.isEmpty {
                     Section {
@@ -256,28 +278,6 @@ struct ChatListView: View {
                         }
                     } header: {
                         Text("Group Chats")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(nil)
-                    }
-                }
-
-                // League chats
-                if !bestBallViewModel.myLeagues.isEmpty {
-                    Section {
-                        ForEach(bestBallViewModel.myLeagues) { league in
-                            NavigationLink(value: ChatRoom(id: league.id, title: league.title, leagueId: league.id, sport: league.sport)) {
-                                chatRow(
-                                    icon: sportIcon(league.sport),
-                                    iconColor: sportColor(league.sport),
-                                    title: league.title,
-                                    subtitle: "\(league.sport) Best Ball",
-                                    showUnreadDot: hasUnread(leagueId: league.id)
-                                )
-                            }
-                        }
-                    } header: {
-                        Text("League Chats")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .textCase(nil)
@@ -486,7 +486,8 @@ struct ChatListView: View {
         case "MLB": return "figure.baseball"
         case "NBA": return "figure.basketball"
         case "NHL": return "hockey.puck.fill"
-        case "NFL": return "figure.american.football"
+        case "NFL", "CFB": return "figure.american.football"
+        case "EPL": return "soccerball"
         default: return "sportscourt"
         }
     }
@@ -495,7 +496,9 @@ struct ChatListView: View {
         switch sport {
         case "MLB": return .red
         case "NBA": return .orange
-        case "NFL": return .blue
+        case "NFL", "CFB": return .blue
+        case "EPL": return .green
+        case "NHL": return .cyan
         default: return brandPurple
         }
     }
