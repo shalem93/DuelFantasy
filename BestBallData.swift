@@ -509,6 +509,43 @@ struct BestBallPositionRequirement {
 }
 
 enum BestBallLineupConfig {
+    /// ESPN lists NBA players only as G / F / C (Jokic "C", Murray "G",
+    /// Gordon "F") while leagues start PG/SG/SF/PF/C. With exact-label
+    /// slots only centers could ever fill a starting slot, so the draft
+    /// kept demanding picks nobody in the pool qualified for and forced
+    /// C after C. A guard fills PG or SG, a forward SF or PF.
+    static func nbaEligible(_ slot: String) -> Set<String> {
+        switch slot {
+        case "PG": return ["PG", "G"]
+        case "SG": return ["SG", "G"]
+        case "SF": return ["SF", "F"]
+        case "PF": return ["PF", "F"]
+        case "C": return ["C"]
+        default: return ["PG", "SG", "SF", "PF", "C", "G", "F"]
+        }
+    }
+
+    /// Position group used to COUNT draft needs. NBA collapses to the
+    /// G / F / C groups the pool actually carries; other sports count
+    /// their exact position labels.
+    static func draftGroup(_ position: String, sport: String) -> String {
+        guard sport == "NBA" else { return position }
+        switch position {
+        case "PG", "SG", "G": return "G"
+        case "SF", "PF", "F": return "F"
+        default: return position
+        }
+    }
+
+    /// Draft minimums re-keyed by `draftGroup` (NBA {PG:1,SG:1,SF:1,PF:1,C:1}
+    /// becomes {G:2,F:2,C:1}); unchanged for other sports.
+    static func groupedMinimums(_ minimums: [String: Int], sport: String) -> [String: Int] {
+        guard sport == "NBA" else { return minimums }
+        var out: [String: Int] = [:]
+        for (pos, n) in minimums { out[draftGroup(pos, sport: sport), default: 0] += n }
+        return out
+    }
+
     static func requirements(for sport: String, pitcherSlots: Int = 2, batterSlots: Int = 6, scoringMode: BestBallScoringMode = .normal, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0, eplGK: Int = 1, eplDEF: Int = 3, eplMID: Int = 4, eplFWD: Int = 2, eplFLEX: Int = 1) -> (starters: Int, constraints: [BestBallPositionRequirement]) {
         switch sport {
         case "NHL":
@@ -525,12 +562,12 @@ enum BestBallLineupConfig {
             // For NBA, total starters = pitcherSlots + batterSlots (reused as generic starters)
             let total = pitcherSlots + batterSlots
             return (total, [
-                BestBallPositionRequirement(label: "PG", count: 1, eligible: ["PG"]),
-                BestBallPositionRequirement(label: "SG", count: 1, eligible: ["SG"]),
-                BestBallPositionRequirement(label: "SF", count: 1, eligible: ["SF"]),
-                BestBallPositionRequirement(label: "PF", count: 1, eligible: ["PF"]),
-                BestBallPositionRequirement(label: "C",  count: 1, eligible: ["C"]),
-                BestBallPositionRequirement(label: "FLEX", count: max(0, total - 5), eligible: ["PG", "SG", "SF", "PF", "C"]),
+                BestBallPositionRequirement(label: "PG", count: 1, eligible: nbaEligible("PG")),
+                BestBallPositionRequirement(label: "SG", count: 1, eligible: nbaEligible("SG")),
+                BestBallPositionRequirement(label: "SF", count: 1, eligible: nbaEligible("SF")),
+                BestBallPositionRequirement(label: "PF", count: 1, eligible: nbaEligible("PF")),
+                BestBallPositionRequirement(label: "C",  count: 1, eligible: nbaEligible("C")),
+                BestBallPositionRequirement(label: "FLEX", count: max(0, total - 5), eligible: nbaEligible("FLEX")),
             ])
         case "MLB":
             if scoringMode == .dingersOnly {
@@ -599,12 +636,12 @@ enum BestBallLineupConfig {
             let c = league.nbaCStarters ?? 1
             let flex = league.nbaFlexStarters ?? 3
             var constraints: [BestBallPositionRequirement] = []
-            if pg > 0 { constraints.append(BestBallPositionRequirement(label: "PG", count: pg, eligible: ["PG"])) }
-            if sg > 0 { constraints.append(BestBallPositionRequirement(label: "SG", count: sg, eligible: ["SG"])) }
-            if sf > 0 { constraints.append(BestBallPositionRequirement(label: "SF", count: sf, eligible: ["SF"])) }
-            if pf > 0 { constraints.append(BestBallPositionRequirement(label: "PF", count: pf, eligible: ["PF"])) }
-            if c > 0 { constraints.append(BestBallPositionRequirement(label: "C", count: c, eligible: ["C"])) }
-            if flex > 0 { constraints.append(BestBallPositionRequirement(label: "FLEX", count: flex, eligible: ["PG", "SG", "SF", "PF", "C"])) }
+            if pg > 0 { constraints.append(BestBallPositionRequirement(label: "PG", count: pg, eligible: nbaEligible("PG"))) }
+            if sg > 0 { constraints.append(BestBallPositionRequirement(label: "SG", count: sg, eligible: nbaEligible("SG"))) }
+            if sf > 0 { constraints.append(BestBallPositionRequirement(label: "SF", count: sf, eligible: nbaEligible("SF"))) }
+            if pf > 0 { constraints.append(BestBallPositionRequirement(label: "PF", count: pf, eligible: nbaEligible("PF"))) }
+            if c > 0 { constraints.append(BestBallPositionRequirement(label: "C", count: c, eligible: nbaEligible("C"))) }
+            if flex > 0 { constraints.append(BestBallPositionRequirement(label: "FLEX", count: flex, eligible: nbaEligible("FLEX"))) }
             return (pg + sg + sf + pf + c + flex, constraints)
         }
         return requirements(
@@ -1218,14 +1255,14 @@ nonisolated enum BestBallBotDrafter {
             candidates = candidates.filter { !BestBallLineupConfig.isPitcher($0.position) }
         }
 
-        let minimums = positionMinimums ?? BestBallLineupConfig.draftMinimums(
+        let minimums = BestBallLineupConfig.groupedMinimums(positionMinimums ?? BestBallLineupConfig.draftMinimums(
             for: sport,
             pitcherSlots: pitcherSlots,
             batterSlots: batterSlots,
             nflQB: nflQB, nflRB: nflRB, nflWR: nflWR, nflTE: nflTE,
             eplGK: eplGK, eplDEF: eplDEF, eplMID: eplMID, eplFWD: eplFWD
-        )
-        let pickedPositions = Dictionary(grouping: existingRoster, by: \.playerPosition)
+        ), sport: sport)
+        let pickedPositions = Dictionary(grouping: existingRoster, by: { BestBallLineupConfig.draftGroup($0.playerPosition, sport: sport) })
             .mapValues { $0.count }
         let remainingPicks = rosterSize - existingRoster.count
 
@@ -1289,7 +1326,7 @@ nonisolated enum BestBallBotDrafter {
 
         // If we're running out of picks, force-fill needed positions
         if neededPositions.count >= remainingPicks, let mustFillPos = neededPositions.first {
-            if let forced = sorted.first(where: { $0.position == mustFillPos }) {
+            if let forced = sorted.first(where: { BestBallLineupConfig.draftGroup($0.position, sport: sport) == mustFillPos }) {
                 return forced
             }
         }
@@ -1369,8 +1406,13 @@ nonisolated enum BestBallBotDrafter {
                 return pick
             }
         }
-        // Prefer balanced approach: underrepresented positions (< 3)
-        if let balanced = sorted.first(where: { (pickedPositions[$0.position] ?? 0) < 3 }) {
+        // Prefer balanced approach: underrepresented positions (< 3).
+        // NBA G / F groups each cover two starting spots, so allow 5.
+        if let balanced = sorted.first(where: {
+            let group = BestBallLineupConfig.draftGroup($0.position, sport: sport)
+            let cap = sport == "NBA" && group != "C" ? 5 : 3
+            return (pickedPositions[group] ?? 0) < cap
+        }) {
             return balanced
         }
         return sorted.first
@@ -3568,6 +3610,24 @@ nonisolated enum EPLMatchweekProvider {
 }
 
 enum BestBallSeasonHelper {
+    /// Season-total projection for the draft board's PROJ column.
+    /// `projectedPoints` isn't one unit across sports: NBA leaders store
+    /// WEEKLY points (per-game x 3.5) and MLB batters/pitchers store weekly
+    /// points too, while NFL/CFB/NHL/EPL store per-game. Multiplying the
+    /// weekly NBA value by 82 games showed Embiid at 12,252 (Jokic's real
+    /// 2025-26 total was 4,520).
+    static func seasonProjection(_ projectedPoints: Double, sport: String) -> Double {
+        switch sport {
+        case "NBA": return projectedPoints / 3.5 * 82
+        case "MLB": return projectedPoints * Double(totalWeeks(for: "MLB"))
+        case "NFL": return projectedPoints * 17
+        case "CFB": return projectedPoints * 12
+        case "NHL": return projectedPoints * 82
+        case "EPL": return projectedPoints * 38
+        default: return projectedPoints * 17
+        }
+    }
+
     static func totalWeeks(for sport: String) -> Int {
         switch sport {
         case "NBA": return 24

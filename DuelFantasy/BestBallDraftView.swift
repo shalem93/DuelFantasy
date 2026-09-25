@@ -474,24 +474,13 @@ struct BestBallDraftView: View {
                                             .foregroundStyle(avg != nil ? brandPurple : Color(.systemGray3))
                                             .frame(width: 44, alignment: .trailing)
                                     }
-                                    // Display season-total projection (PPG × games).
+                                    // Display season-total projection.
                                     // Internal `projectedPoints` is per-game so the
                                     // bot drafter and scoring engine stay consistent;
                                     // the draft board reads better in season-long
                                     // totals because that's how Yahoo / ESPN /
                                     // Sleeper rank the players.
-                                    let gamesPerSeason: Double = {
-                                        switch player.sport {
-                                        case "NFL": return 17
-                                        case "CFB": return 12
-                                        case "NBA": return 82
-                                        case "NHL": return 82
-                                        case "MLB": return 162
-                                        case "EPL": return 38
-                                        default: return 17
-                                        }
-                                    }()
-                                    Text(String(format: "%.0f", player.projectedPoints * gamesPerSeason))
+                                    Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
                                         .font(.subheadline.weight(.medium).monospacedDigit())
                                         .frame(width: 52, alignment: .trailing)
                                 }
@@ -801,7 +790,7 @@ struct BestBallDraftView: View {
             let sortOrder: [String] = {
                 switch sport {
                 case "NFL", "CFB": return ["QB", "RB", "FB", "WR", "TE", "K"]
-                case "NBA": return ["PG", "SG", "SF", "PF", "C"]
+                case "NBA": return ["PG", "SG", "G", "SF", "PF", "F", "C"]
                 case "NHL": return ["C", "W", "D", "G"]
                 case "MLB": return ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]
                 case "EPL": return ["GK", "DEF", "MID", "FWD"]
@@ -892,10 +881,10 @@ struct BestBallDraftView: View {
     /// for each constrained position.
     private func positionCountChips(_ state: BestBallDraftState, roster: [BestBallPick]) -> some View {
         let league = state.league
-        let minimums = BestBallLineupConfig.draftMinimums(for: league)
-        let counts = Dictionary(grouping: roster, by: \.playerPosition).mapValues { $0.count }
+        let minimums = BestBallLineupConfig.groupedMinimums(BestBallLineupConfig.draftMinimums(for: league), sport: league.sport)
+        let counts = Dictionary(grouping: roster, by: { BestBallLineupConfig.draftGroup($0.playerPosition, sport: league.sport) }).mapValues { $0.count }
         let ordered = minimums.sorted { a, b in
-            let order = ["QB", "RB", "WR", "TE", "SP", "PG", "SG", "SF", "PF", "C", "W", "D", "G", "GK", "DEF", "MID", "FWD"]
+            let order = ["QB", "RB", "WR", "TE", "SP", "PG", "SG", "G", "SF", "PF", "F", "C", "W", "D", "G", "GK", "DEF", "MID", "FWD"]
             return (order.firstIndex(of: a.key) ?? 99) < (order.firstIndex(of: b.key) ?? 99)
         }
         return HStack(spacing: 8) {
@@ -1062,7 +1051,8 @@ struct BestBallDraftView: View {
     private var positionsForSport: [String] {
         guard let league = viewModel.currentLeague else { return [] }
         switch league.sport {
-        case "NBA": return ["PG", "SG", "SF", "PF", "C"]
+        // ESPN's NBA pool is G / F / C only (see nbaEligible).
+        case "NBA": return ["G", "F", "C"]
         case "NHL": return ["C", "W", "D", "G"]
         case "MLB":
             if league.isDingersOnly {

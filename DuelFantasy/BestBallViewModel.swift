@@ -2589,11 +2589,11 @@ final class BestBallViewModel {
             eplMID: league?.eplMidStarters ?? 4,
             eplFWD: league?.eplFwdStarters ?? 2
         )
-        let pickedPositions = Dictionary(grouping: roster, by: \.playerPosition)
+        let pickedPositions = Dictionary(grouping: roster, by: { BestBallLineupConfig.draftGroup($0.playerPosition, sport: sport) })
             .mapValues { $0.count }
 
         var needed: [String: Int] = [:]
-        for (pos, minCount) in minimums {
+        for (pos, minCount) in BestBallLineupConfig.groupedMinimums(minimums, sport: sport) {
             let have = pickedPositions[pos] ?? 0
             if have < minCount {
                 needed[pos] = minCount - have

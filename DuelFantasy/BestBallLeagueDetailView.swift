@@ -1401,7 +1401,7 @@ private struct BestBallRankingsSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(String(format: "%.0f", player.projectedPoints * bbGamesPerSeason(player.sport)))
+                                Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(Color(red: 0.48, green: 0.23, blue: 0.93))
                             }
@@ -1419,18 +1419,6 @@ private struct BestBallRankingsSheet: View {
                 }
             }
             .task { await viewModel.loadPlayerRankingsIfNeeded() }
-        }
-    }
-
-    private func bbGamesPerSeason(_ sport: String) -> Double {
-        switch sport {
-        case "NFL": return 17
-        case "CFB": return 12
-        case "NBA": return 82
-        case "NHL": return 82
-        case "MLB": return 162
-        case "EPL": return 38
-        default: return 17
         }
     }
 }
