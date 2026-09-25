@@ -25,7 +25,7 @@ struct SurvivorLockTests {
                            teamAbbr: team, teamName: team, result: "pending")
     }
     private func model(at time: Date) -> SurvivorViewModel {
-        let vm = SurvivorViewModel(now: { time })
+        let vm = SurvivorViewModel(now: { time }, concludedAfterWeek: nil)
         vm.userID = "me"
         vm.entriesByPool[poolID] = [entry()]
         vm.picksByPool[poolID] = []

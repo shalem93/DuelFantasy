@@ -5,6 +5,11 @@ import Foundation
 enum SurvivorSeason {
     static let year = 2026
     static let totalWeeks = 18
+    /// Sep 2026: every pool was decided by Week 2 (a lone survivor or
+    /// everyone out), so the season ends there — grading stops after this
+    /// week, picks/joins close, and the mode is hidden from the hub.
+    /// nil = run the full 18 weeks.
+    nonisolated static let concludedAfterWeek: Int? = 2
     /// One pool per entry-fee tier; a user may join each pool once.
     static let entryFees = [10, 20, 50, 100, 250]
 

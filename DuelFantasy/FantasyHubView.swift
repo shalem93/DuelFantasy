@@ -196,6 +196,10 @@ struct FantasyHubView: View {
                     await bestBallViewModel.refreshLivePreviews()
                 }
             }
+            .task(id: survivorViewModel.accessToken) {
+                // Survivor is hidden once concluded; settle its RR here.
+                await survivorViewModel.settleConcludedPools()
+            }
             .task(id: tennisBracketViewModel.accessToken) {
                 // Import settled tennis brackets (e.g. a finished French Open)
                 // from the server into the shared local history blob. The DFS
@@ -643,8 +647,10 @@ struct FantasyHubView: View {
             .buttonStyle(.plain)
             }
 
-            // NFL Survivor
-            comingSoonSection
+            // NFL Survivor — hidden once the season's pools are final
+            if !survivorViewModel.isConcluded {
+                comingSoonSection
+            }
 
             // NFL Best Ball Tournament (salary-cap season-long best ball)
             bbtGameTypeCard
