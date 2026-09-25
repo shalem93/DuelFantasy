@@ -3,6 +3,16 @@ import SwiftUI
 
 /// Standing row for a survivor pool: the server entry plus the
 /// elimination week computed client-side from final scores.
+/// My graded finish in one pool, for Fantasy Past Results.
+struct SurvivorFinalResult {
+    let poolID: String
+    let fee: Int
+    let rank: Int
+    let totalEntries: Int
+    let weeksSurvived: Int
+    let rrDelta: Int
+}
+
 struct SurvivorStanding: Identifiable {
     let entry: SurvivorEntryRecord
     let eliminatedWeek: Int?
@@ -90,6 +100,9 @@ final class SurvivorViewModel {
         // Once the selected team's game starts, that week's choice is final,
         // even while other games remain available to users without a pick.
         if let existing = myPick(poolID: poolID, week: week), isPickLocked(existing) { return false }
+        // A lone survivor (or a split) has already won — the pool is over,
+        // nobody keeps picking.
+        if poolWinners(poolID: poolID) != nil { return false }
         return true
     }
 
@@ -207,6 +220,42 @@ final class SurvivorViewModel {
         return nil
     }
 
+    /// Pool is over: decided by poolWinners, or the season was concluded.
+    func isPoolFinal(poolID: String) -> Bool {
+        isConcluded || poolWinners(poolID: poolID) != nil
+    }
+
+    /// My finish in every pool I entered, once that pool is over. Rank is
+    /// by weeks survived (co-champions of a same-week bust all rank 1);
+    /// RR is the realized net — pot share minus fee for winners, −fee for
+    /// everyone else, 0 for a single-entrant pool (refunded).
+    func myFinalResults() -> [SurvivorFinalResult] {
+        guard let uid = userID else { return [] }
+        return SurvivorSeason.entryFees.compactMap { fee in
+            let poolID = SurvivorSeason.poolID(fee: fee)
+            guard picksByPool[poolID] != nil, seasonStarted, isPoolFinal(poolID: poolID) else { return nil }
+            let rows = standings(poolID: poolID)
+            guard let me = rows.first(where: { $0.entry.userID == uid }) else { return nil }
+            if rows.count == 1 {
+                return SurvivorFinalResult(poolID: poolID, fee: fee, rank: 1, totalEntries: 1,
+                                           weeksSurvived: finalWeek, rrDelta: 0)
+            }
+            let winnerIDs = Set((poolWinners(poolID: poolID) ?? []).map(\.entry.userID))
+            let lastWeek = finalWeek
+            func survived(_ r: SurvivorStanding) -> Int {
+                if winnerIDs.contains(r.entry.userID) { return Int.max }
+                return r.eliminatedWeek.map { $0 - 1 } ?? lastWeek
+            }
+            let mine = survived(me)
+            let rank = 1 + rows.filter { survived($0) > mine }.count
+            let isWinner = winnerIDs.contains(uid)
+            let delta = isWinner ? poolShare(poolID: poolID) - fee : -fee
+            let weeks = me.eliminatedWeek.map { $0 - 1 } ?? lastWeek
+            return SurvivorFinalResult(poolID: poolID, fee: fee, rank: rank, totalEntries: rows.count,
+                                       weeksSurvived: weeks, rrDelta: delta)
+        }
+    }
+
     func poolShare(poolID: String) -> Int {
         guard let winners = poolWinners(poolID: poolID), !winners.isEmpty else { return 0 }
         return max(1, poolPot(poolID: poolID) / winners.count)
@@ -284,20 +333,37 @@ final class SurvivorViewModel {
     /// per-pool settlement in loadPool would never run. Grade and settle
     /// every pool I'm in (weeks 1...finalWeek only) in the background.
     func settleConcludedPools() async {
+        if let settleTask { return await settleTask.value }
+        let task = Task { await runConcludedSettlement() }
+        settleTask = task
+        await task.value
+        if !hasSettledConcluded { settleTask = nil }   // retry on the next call
+    }
+
+    private var settleTask: Task<Void, Never>?
+    private(set) var hasSettledConcluded = false
+
+    private func runConcludedSettlement() async {
         guard isConcluded, let token = accessToken, let uid = userID else { return }
         for week in 1...finalWeek {
             guard await ensureGames(forWeek: week) else { return }
         }
         currentWeek = finalWeek
         await reloadEntries()
+        guard !entriesByPool.isEmpty else { return }   // failed fetch — retry later
         let myPools = entriesByPool.filter { $0.value.contains { $0.userID == uid } }.map(\.key)
+        var complete = true
         for poolID in myPools {
-            guard let picks = try? await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token) else { continue }
+            guard let picks = try? await SupabaseService.shared.fetchSurvivorPicks(poolID: poolID, accessToken: token) else {
+                complete = false
+                continue
+            }
             picksByPool[poolID] = picks
             await persistMyGrading(poolID: poolID)
             await reloadEntries()
             await reconcilePoolLedger(poolID: poolID)
         }
+        hasSettledConcluded = complete
     }
 
     /// Fetch a week's games, memoized in memory and — once every game is

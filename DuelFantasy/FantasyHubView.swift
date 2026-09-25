@@ -7,6 +7,7 @@ enum PastResultDestination: Hashable {
     case soccerTiers
     case golfTiers(tid: String)
     case bestBall(leagueID: String)
+    case survivor(fee: Int)
 }
 
 /// Loads a specific finished Golf Tiers major and shows its settled results.
@@ -232,6 +233,8 @@ struct FantasyHubView: View {
             GolfTiersPastResultDestination(viewModel: golfTiersViewModel, tournamentID: tid)
         case .bestBall(let leagueID):
             BestBallLeagueDetailView(viewModel: bestBallViewModel, leagueID: leagueID)
+        case .survivor(let fee):
+            SurvivorPoolView(viewModel: survivorViewModel, fee: fee)
         }
     }
 
@@ -948,6 +951,10 @@ struct FantasyHubView: View {
         if lower.hasPrefix("bestball-") {
             return ("Best Ball", "football.fill", Color(red: 0.20, green: 0.45, blue: 0.85))
         }
+        // NFL Survivor pool: "survivor-nfl-YYYY-<fee>"
+        if lower.hasPrefix("survivor-") {
+            return ("NFL Survivor", "shield.fill", Color(red: 0.15, green: 0.28, blue: 0.50))
+        }
         return nil
     }
 
@@ -1455,6 +1462,24 @@ struct FantasyHubView: View {
             }
         }
 
+        // SOURCE 7: NFL Survivor pools, graded client-side from final scores
+        // (settling my RR ledger rows first). Synthetic tid = the pool ID;
+        // RR lives in fantasy_rr_ledger, so these never go to
+        // dfs_tournament_results (the backstop below skips them).
+        await survivorViewModel.settleConcludedPools()
+        for r in survivorViewModel.myFinalResults() where collected[r.poolID] == nil {
+            collected[r.poolID] = DFSResult(
+                id: UUID(),
+                tournamentTitle: "\(r.fee) RR Survivor Pool",
+                rank: r.rank,
+                totalEntries: r.totalEntries,
+                lineupPoints: Double(r.weeksSurvived),
+                rrDelta: r.rrDelta,
+                loggedAt: survivorViewModel.weekLockDate(survivorViewModel.finalWeek) ?? Date(),
+                tournamentId: r.poolID
+            )
+        }
+
         // Durable-persist backstop. Ensure every FINISHED public fantasy result
         // is written to dfs_tournament_results — the canonical Past Results source
         // — so a contest that finished while nobody had the Fantasy tab open (its
@@ -1481,7 +1506,7 @@ struct FantasyHubView: View {
         }
         let entryName = tennisBracketViewModel.profileName.isEmpty ? "Player" : tennisBracketViewModel.profileName
         for (tid, result) in collected where serverStateKnown {
-            guard !tid.contains("#group-"), !tid.hasPrefix("bestball-") else { continue }
+            guard !tid.contains("#group-"), !tid.hasPrefix("bestball-"), !tid.hasPrefix("survivor-") else { continue }
             guard !alreadyPersisted.contains(tid), !activeFantasyTids.contains(tid) else { continue }
             guard !isExcludedFantasy(tid) else { continue }
             let record = DFSTournamentResultRecord(
@@ -1544,6 +1569,7 @@ struct FantasyHubView: View {
         if lower.hasPrefix("the-open-") { return "The Open" }
         if lower.hasPrefix("pga-championship-") { return "PGA Championship" }
         if lower.hasPrefix("bestball-") { return "Best Ball League" }
+        if lower.hasPrefix("survivor-") { return "\(SurvivorSeason.fee(fromPoolID: tid)) RR Survivor Pool" }
         return "Tournament"
     }
 
@@ -1732,6 +1758,8 @@ struct FantasyHubView: View {
                     // Golf Tiers scores are to par (lower wins): "+10", "-30", "E".
                     Text(kind?.label == "Golf Tiers"
                          ? GolfTiersEngine.scoreToParDisplay(Int(result.lineupPoints))
+                         : kind?.label == "NFL Survivor"
+                         ? "Survived \(Int(result.lineupPoints)) wk\(Int(result.lineupPoints) == 1 ? "" : "s")"
                          : String(format: "%.1f pts", result.lineupPoints))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1809,6 +1837,9 @@ struct FantasyHubView: View {
         if lower.hasPrefix("bestball-") {
             let leagueID = String(base.dropFirst("bestball-".count))
             return .bestBall(leagueID: leagueID)
+        }
+        if lower.hasPrefix("survivor-") {
+            return .survivor(fee: SurvivorSeason.fee(fromPoolID: base))
         }
         return nil
     }

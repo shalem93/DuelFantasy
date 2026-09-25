@@ -211,17 +211,19 @@ struct SurvivorPoolView: View {
                     championBanner(winners)
                 }
 
-                if viewModel.myEntry(poolID: poolID) == nil {
+                if viewModel.myEntry(poolID: poolID) == nil && !viewModel.isPoolFinal(poolID: poolID) {
                     joinSection
                 }
 
-                Picker("View", selection: $selectedTab) {
-                    Text("Week \(viewModel.currentWeek) Pick").tag(0)
-                    Text("Standings").tag(1)
+                if !viewModel.isPoolFinal(poolID: poolID) {
+                    Picker("View", selection: $selectedTab) {
+                        Text("Week \(viewModel.currentWeek) Pick").tag(0)
+                        Text("Standings").tag(1)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
 
-                if selectedTab == 0 {
+                if selectedTab == 0 && !viewModel.isPoolFinal(poolID: poolID) {
                     pickSection
                 } else {
                     standingsSection
@@ -262,7 +264,7 @@ struct SurvivorPoolView: View {
 
     private var statusPill: some View {
         let (label, color): (String, Color) = {
-            if viewModel.poolWinners(poolID: poolID) != nil { return ("FINAL", .secondary) }
+            if viewModel.isPoolFinal(poolID: poolID) { return ("FINAL", .secondary) }
             if viewModel.seasonStarted { return ("LIVE", .red) }
             return ("OPEN", .green)
         }()
@@ -506,12 +508,13 @@ struct SurvivorPoolView: View {
                         .clipShape(Capsule())
                 }
                 Spacer()
-                Text(row.isAlive ? "ALIVE" : "OUT W\(row.eliminatedWeek ?? 0)")
+                let champ = viewModel.poolWinners(poolID: poolID)?.contains { $0.id == row.id } ?? false
+                Text(champ ? "CHAMP" : (row.isAlive ? "ALIVE" : "OUT W\(row.eliminatedWeek ?? 0)"))
                     .font(.caption2.weight(.heavy))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background((row.isAlive ? Color.green : Color.red).opacity(0.15))
-                    .foregroundStyle(row.isAlive ? .green : .red)
+                    .background((champ || row.isAlive ? Color.green : Color.red).opacity(0.15))
+                    .foregroundStyle(champ || row.isAlive ? .green : .red)
                     .clipShape(Capsule())
             }
             if viewModel.seasonStarted {

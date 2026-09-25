@@ -136,4 +136,61 @@ struct SurvivorLockTests {
         for i in 0..<3 { vm.gamesByWeek[1]?[i].state = "post" }
         #expect(vm.computedEliminationWeek(poolID: poolID, userID: "me") == 1)
     }
+
+    /// Week 1 final: NE, BUF, DAL won. Week 2 scheduled (unplayed).
+    private func decidedModel(concludedAfterWeek: Int? = nil) -> SurvivorViewModel {
+        let vm = SurvivorViewModel(now: { self.monday.addingTimeInterval(3600) }, concludedAfterWeek: concludedAfterWeek)
+        vm.userID = "me"
+        vm.gamesByWeek[1] = [
+            game("thu", at: thursday, away: "NE", home: "SEA", state: "post", winner: "NE"),
+            game("sun", at: sunday, away: "BUF", home: "NYJ", state: "post", winner: "BUF"),
+            game("mon", at: monday, away: "DAL", home: "PHI", state: "post", winner: "DAL")
+        ]
+        vm.gamesByWeek[2] = [
+            game("w2", week: 2, at: monday.addingTimeInterval(6 * 86400), away: "PHI", home: "NYJ")
+        ]
+        vm.currentWeek = 2
+        return vm
+    }
+
+    @Test func loneSurvivorWinsImmediatelyAndStopsPicking() {
+        let vm = decidedModel()
+        vm.entriesByPool[poolID] = [entry("me"), entry("a"), entry("b")]
+        vm.picksByPool[poolID] = [pick("NE"), pick("SEA", user: "a"), pick("NYJ", user: "b")]
+        #expect(vm.poolWinners(poolID: poolID)?.map(\.entry.userID) == ["me"])
+        #expect(vm.isPoolFinal(poolID: poolID))
+        #expect(!vm.canPickTeam(poolID: poolID, week: 2, teamAbbr: "PHI"))
+        let result = vm.myFinalResults().first { $0.poolID == poolID }
+        #expect(result?.rank == 1)
+        #expect(result?.totalEntries == 3)
+        #expect(result?.rrDelta == 30 - 10)
+    }
+
+    @Test func lastTwoBustingTheSameWeekSplitThePot() {
+        let vm = decidedModel()
+        vm.entriesByPool[poolID] = [entry("me"), entry("a"), entry("b")]
+        // "b" misses week 1; "me" and "a" survive it, then both lose week 2.
+        vm.gamesByWeek[2] = [
+            game("w2", week: 2, at: monday.addingTimeInterval(6 * 86400), away: "PHI", home: "NYJ",
+                 state: "post", winner: "NYJ")
+        ]
+        vm.picksByPool[poolID] = [pick("NE"), pick("BUF", user: "a"),
+                                  pick("PHI", week: 2), pick("PHI", week: 2, user: "a")]
+        let winners = Set(vm.poolWinners(poolID: poolID)?.map(\.entry.userID) ?? [])
+        #expect(winners == ["me", "a"])
+        let result = vm.myFinalResults().first { $0.poolID == poolID }
+        #expect(result?.rank == 1)
+        #expect(result?.rrDelta == 15 - 10)
+    }
+
+    @Test func concludedSeasonClosesPicksAndIgnoresLaterWeeks() {
+        let vm = decidedModel(concludedAfterWeek: 1)
+        vm.entriesByPool[poolID] = [entry("me"), entry("a")]
+        vm.picksByPool[poolID] = [pick("NE"), pick("BUF", user: "a")]
+        #expect(vm.registrationClosed)
+        #expect(!vm.canPickTeam(poolID: poolID, week: 2, teamAbbr: "PHI"))
+        // Both alive after the final counted week → split.
+        #expect(Set(vm.poolWinners(poolID: poolID)?.map(\.entry.userID) ?? []) == ["me", "a"])
+        #expect(vm.computedEliminationWeek(poolID: poolID, userID: "me") == nil)
+    }
 }

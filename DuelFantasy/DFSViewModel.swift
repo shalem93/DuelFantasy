@@ -2231,6 +2231,7 @@ final class DFSViewModel {
     static func isFantasyModeTid(_ tid: String) -> Bool {
         if tid.hasPrefix("nba-playoffs-") { return true }   // Playoff Tiers
         if tid.hasPrefix("world-cup-") { return true }      // Soccer Tiers
+        if tid.hasPrefix("survivor-") { return true }       // NFL Survivor
         // Golf Tiers majors. Note `us-open-` is HYPHENated — distinct from the
         // tennis `us_open-` (underscore) below. `pga-championship-` shares the
         // `pga-` prefix but a real DFS PGA tid is `pga-<numericEventID>-<size>`,
