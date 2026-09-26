@@ -234,6 +234,9 @@ final class AuthViewModel: ObservableObject {
 
     func signOut() async {
         if let token = accessToken {
+            // Drop this device's push token first — the request needs the
+            // session that signOut is about to revoke.
+            await PushRegistrar.shared.forget(accessToken: token)
             await SupabaseService.shared.signOut(accessToken: token)
         }
         session = nil

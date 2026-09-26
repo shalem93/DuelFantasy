@@ -894,6 +894,10 @@ struct ContentView: View {
             guard let code = DeepLinkRouter.shared.pendingInviteCode else { return }
             await openInvitedContest(code: code)
         }
+        .task(id: DeepLinkRouter.shared.pendingTournamentID) {
+            guard let tid = DeepLinkRouter.shared.pendingTournamentID else { return }
+            await openInvitedTournament(tournamentID: tid)
+        }
         .sheet(item: $inviteContest) { item in
             NavigationStack {
                 DFSPrivateContestDetailView(viewModel: item.viewModel, contest: item.contest)
@@ -1115,6 +1119,7 @@ struct ContentView: View {
     }
 
     private func syncAuthToViewModel() {
+        PushRegistrar.shared.sync(userID: auth.userID, accessToken: auth.accessToken)
         dfsViewModel.accessToken = auth.accessToken
         dfsViewModel.userID = auth.userID
         dfsViewModel.userEmail = auth.userEmail
@@ -4253,6 +4258,41 @@ struct ContentView: View {
             owner.myPrivateContests.insert(contest, at: 0)
         }
         inviteContest = InvitedContest(contest: contest, viewModel: owner)
+    }
+
+    /// Invite push / contest link (duelfantasy://contest?id=<tid>): switch
+    /// to the sport's pill, accept the pending invite if there is one, and
+    /// open that exact tournament's lineup builder — salaries, cap and
+    /// field size for the contest the inviter picked.
+    private func openInvitedTournament(tournamentID tid: String) async {
+        guard auth.accessToken != nil, auth.userID != nil else {
+            print("[DeepLink] contest \(tid) waiting for sign-in")
+            return   // retried once signed in (task id unchanged, re-runs on auth)
+        }
+        print("[DeepLink] opening contest \(tid)")
+        DeepLinkRouter.shared.pendingTournamentID = nil
+        selectedTab = 1
+        let owner = dfsViewModel(forTournamentID: tid)
+        DeepLinkRouter.shared.requestedSport = owner.sport
+        await owner.loadSlateIfNeeded()
+        await owner.loadPendingInvites()
+        if let invite = owner.pendingInvites.first(where: { $0.tournamentID == tid }) {
+            await owner.acceptInvite(invite)
+        }
+        guard let t = owner.tournaments.first(where: { $0.id == tid }) else {
+            print("[DeepLink] contest \(tid) isn't on the loaded \(owner.sport) slate")
+            return
+        }
+        guard Date() < owner.lockTimeForTournament(t) else {
+            print("[DeepLink] contest \(tid) is already locked")
+            return
+        }
+        owner.selectTournament(t.id)
+        owner.editingLineupNumber = nil
+        // Let the pill switch and the sport's lobby mount before pushing
+        // the builder, or the navigationDestination has nothing to attach to.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        owner.showLineupBuilder = true
     }
 
     private func dfsViewModel(forTournamentID tid: String) -> DFSViewModel {

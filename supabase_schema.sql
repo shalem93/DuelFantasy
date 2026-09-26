@@ -1745,3 +1745,34 @@ drop policy if exists "app_config_read" on public.app_config;
 create policy "app_config_read" on public.app_config for select using (true);
 insert into public.app_config (key, value) values ('ios_min_version', '1.3.5')
 on conflict (key) do nothing;
+
+
+-- ============================================================
+-- Push notifications (Sep 2026): one row per APNs device token. The app
+-- upserts on sign-in (PushRegistrar); the `send-invite-push` edge function
+-- reads them with the service role to push tournament invites.
+-- ============================================================
+
+create table if not exists public.device_tokens (
+  token text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null default 'ios',
+  environment text not null default 'production',   -- 'sandbox' for debug builds
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_device_tokens_user on public.device_tokens (user_id);
+
+alter table public.device_tokens enable row level security;
+drop policy if exists device_tokens_select_own on public.device_tokens;
+create policy device_tokens_select_own on public.device_tokens for select to authenticated using (auth.uid() = user_id);
+drop policy if exists device_tokens_insert_own on public.device_tokens;
+create policy device_tokens_insert_own on public.device_tokens for insert to authenticated with check (auth.uid() = user_id);
+drop policy if exists device_tokens_update_own on public.device_tokens;
+create policy device_tokens_update_own on public.device_tokens for update to authenticated using (auth.uid() = user_id);
+drop policy if exists device_tokens_delete_own on public.device_tokens;
+create policy device_tokens_delete_own on public.device_tokens for delete to authenticated using (auth.uid() = user_id);
+
+grant select, insert, update, delete on table public.device_tokens to authenticated, service_role;
+
+select pg_notify('pgrst', 'reload schema');

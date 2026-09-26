@@ -606,6 +606,16 @@ struct DFSContestView: View {
         // Immediate refresh on sport switch — the active polling loop
         // won't fire for up to 35s after the switch, so kick off a one-shot
         // refresh right away so the new tab's data feels fresh.
+        // A contest deep link (invite push) names its sport; the pill
+        // selection lives here, so switch it and let onChange(selectedSport)
+        // below load + refresh that slate.
+        .task(id: DeepLinkRouter.shared.requestedSport) {
+            guard let raw = DeepLinkRouter.shared.requestedSport,
+                  let sport = DFSSport(rawValue: raw) else { return }
+            DeepLinkRouter.shared.requestedSport = nil
+            selectedTab = .today
+            if selectedSport != sport { selectedSport = sport }
+        }
         .onChange(of: selectedSport) { _, newSport in
             Task {
                 await refreshAuthAndSync()

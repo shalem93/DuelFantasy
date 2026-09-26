@@ -5697,7 +5697,14 @@ final class DFSViewModel {
         if !snapshot.playerLiveStats.isEmpty {
             livePlayerStats = snapshot.playerLiveStats
         }
-        liveGameInfo = snapshot.gameLiveInfo
+        // Merge, don't replace: a pass whose summary fetches all failed
+        // (weak connection — each CFB summary is ~400KB) returned an empty
+        // gameLiveInfo, and replacing wholesale wiped every clock and score
+        // while the points/stats above were kept. Every lineup row then read
+        // a bare "Live IU vs NU" and the Games card showed kickoff times
+        // for games in the 4th quarter until the next successful pass. A
+        // game that failed individually keeps its last-known clock too.
+        liveGameInfo.merge(snapshot.gameLiveInfo) { _, new in new }
 
         // Score the OTHER entered contests' games too. The snapshot above
         // covers only the active tournament (one game for a single-game
@@ -7351,6 +7358,16 @@ final class DFSViewModel {
                     inviteeID: friendID,
                     accessToken: token
                 )
+                // Best-effort push to the invitee (deep-links into this
+                // tournament's lineup builder). The row is the record; a
+                // push failure must never undo the invite.
+                do {
+                    try await SupabaseService.shared.sendInvitePush(
+                        tournamentID: tournamentID, inviteeID: friendID, accessToken: token
+                    )
+                } catch {
+                    print("[DFS] Invite push to \(friendID) failed: \(error.localizedDescription)")
+                }
             } catch {
                 print("[DFS] Failed to invite \(friendID): \(error.localizedDescription)")
             }

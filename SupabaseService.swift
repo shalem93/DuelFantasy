@@ -2162,6 +2162,76 @@ nonisolated final class SupabaseService {
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
     }
 
+    /// Username search across EVERY profile (not just friends) for the
+    /// invite sheet. Case-insensitive substring match, alphabetical.
+    func searchProfiles(query: String, limit: Int = 25, accessToken: String) async throws -> [DFSProfileRecord] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        // PostgREST pattern chars — a literal % or , in a username would
+        // change the filter's meaning; strip them rather than escape.
+        let safe = trimmed.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/profiles"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "username", value: "ilike.*\(safe)*"),
+            URLQueryItem(name: "select", value: "id,username,rr_score,wins,losses,avatar_url"),
+            URLQueryItem(name: "order", value: "username.asc"),
+            URLQueryItem(name: "limit", value: "\(limit)")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    // MARK: - Push notifications
+
+    /// Registers this device's APNs token for the signed-in user. Keyed on
+    /// the token itself (a device that changes accounts moves with it).
+    func upsertDeviceToken(userID: String, token: String, environment: String, accessToken: String) async throws {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/device_tokens"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "on_conflict", value: "token")]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        struct Payload: Codable {
+            let token: String
+            let userID: String
+            let platform: String
+            let environment: String
+            let updatedAt: Date
+            enum CodingKeys: String, CodingKey {
+                case token, platform, environment
+                case userID = "user_id"
+                case updatedAt = "updated_at"
+            }
+        }
+        try await requestNoResponse(
+            url: url, method: "POST",
+            body: [Payload(token: token, userID: userID, platform: "ios", environment: environment, updatedAt: Date())],
+            bearerToken: accessToken, preferUpsert: true
+        )
+    }
+
+    func deleteDeviceToken(token: String, accessToken: String) async throws {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/device_tokens"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "token", value: "eq.\(token)")]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        try await requestNoResponse(url: url, method: "DELETE", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    /// Asks the `send-invite-push` edge function to push "X invited you to
+    /// <contest>" to the invitee's devices. The function re-checks that the
+    /// caller really is the inviter on that invite row, so the client only
+    /// names the invite. Best-effort — a failure never blocks the invite.
+    func sendInvitePush(tournamentID: String, inviteeID: String, accessToken: String) async throws {
+        let url = SupabaseConfig.url.appending(path: "/functions/v1/send-invite-push")
+        struct Payload: Codable {
+            let tournamentID: String
+            let inviteeID: String
+            enum CodingKeys: String, CodingKey {
+                case tournamentID = "tournament_id"
+                case inviteeID = "invitee_id"
+            }
+        }
+        try await requestNoResponse(url: url, method: "POST", body: Payload(tournamentID: tournamentID, inviteeID: inviteeID), bearerToken: accessToken)
+    }
+
     func findUserByUsername(username: String, accessToken: String) async throws -> [LeaderboardProfile] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/profiles"), resolvingAgainstBaseURL: false)
         components?.queryItems = [

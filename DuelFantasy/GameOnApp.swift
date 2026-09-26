@@ -10,6 +10,7 @@ import CoreData
 
 @main
 struct GameOnApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     let persistenceController = PersistenceController.shared
     @StateObject private var auth = AuthViewModel()
     @Environment(\.scenePhase) private var scenePhase
