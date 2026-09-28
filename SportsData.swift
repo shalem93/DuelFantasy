@@ -855,9 +855,20 @@ nonisolated struct ESPNPropBoardProvider {
             ]
         }
         if sportKey == "icehockey_nhl" {
+            // Verified against the live opening-night board (CAR@FLA
+            // 401891773, Sep 2026, 136 DK items): the 1+ goal market is
+            // "Anytime Goalscorer" (same spelling as soccer). "Goals
+            // Milestones" exists but only posts 2+ targets, which the
+            // Yes/No path (target == 1) ignores — so with it as the only
+            // goal type the NHL props section was always empty. Kept as an
+            // alias in case a board posts 1+. No SOG/saves/points rows
+            // were on that board yet.
             return [
-                MilestoneType(espnName: "Goals Milestones", key: "g", shortLabel: "To Score a Goal", yesNo: true, cap: 8),
-                MilestoneType(espnName: "Points Milestones", key: "hpts", shortLabel: "Pts", cap: 6)
+                MilestoneType(espnName: "Anytime Goalscorer", key: "g", shortLabel: "To Score a Goal", yesNo: true, cap: 10),
+                MilestoneType(espnName: "Goals Milestones", key: "g", shortLabel: "To Score a Goal", yesNo: true, cap: 10),
+                MilestoneType(espnName: "Points Milestones", key: "hpts", shortLabel: "Pts", cap: 6),
+                MilestoneType(espnName: "Shots on Goal Milestones", key: "sog", shortLabel: "SOG", cap: 8),
+                MilestoneType(espnName: "Saves Milestones", key: "sv", shortLabel: "Saves", cap: 2)
             ]
         }
         if sportKey.hasPrefix("soccer_") {
