@@ -6990,19 +6990,23 @@ final class DFSViewModel {
         }
     }
 
-    func submitLineup() {
-        guard canSubmitLineup else { return }
+    /// Returns the save task (true once the entry is on the server) so the
+    /// builder can stay open until it lands — it used to dismiss instantly
+    /// and a failed save only surfaced in a banner the user never saw.
+    @discardableResult
+    func submitLineup() -> Task<Bool, Never>? {
+        guard canSubmitLineup else { return nil }
         guard let userID, let token = accessToken else {
             error = "Sign in required to join tournaments."
-            return
+            return nil
         }
-        guard let tournament else { return }
+        guard let tournament else { return nil }
 
         // Private contest branch: bypass public dfs_entries entirely.
         // The lineup is stored in dfs_private_contest_entries against the contest.
         if let contest = activePrivateContest {
             _ = userID; _ = token  // silence warnings
-            Task {
+            return Task {
                 if await submitActivePrivateContestLineup() {
                     await MainActor.run {
                         self.showLineupBuilder = false
@@ -7011,9 +7015,10 @@ final class DFSViewModel {
                         self.mvpPlayerID = nil
                         self.editingLineupNumber = nil
                     }
+                    return true
                 }
+                return false
             }
-            return
         }
 
         let isEditing = editingLineupNumber != nil
@@ -7025,12 +7030,12 @@ final class DFSViewModel {
             // Check per-tournament type limit (across all instances)
             if currentLineups >= maxLineupsPerTournament {
                 error = "Maximum \(maxLineupsPerTournament) lineups per game type reached."
-                return
+                return nil
             }
             // Check daily limit
             if !canSubmitMoreLineups {
                 error = "Maximum \(maxLineupsPerDay) lineups per day reached."
-                return
+                return nil
             }
             lineupNumber = currentLineups + 1
         }
@@ -7049,7 +7054,7 @@ final class DFSViewModel {
             uniquingKeysWith: { a, _ in a }
         )
 
-        Task {
+        return Task {
             do {
                 // For small tournaments, resolve to an instance with room for this user.
                 // Each user gets at most 1 entry per instance — additional entries go to new instances.
@@ -7195,22 +7200,39 @@ final class DFSViewModel {
                     let myNumbers = existing.filter { $0.userID == userID }.map { $0.lineupNumber ?? 1 }
                     if myNumbers.count >= maxLineupsPerTournament {
                         self.error = "Maximum \(maxLineupsPerTournament) lineups per game type reached."
-                        return
+                        return false
                     }
                     if let maxNum = myNumbers.max(), maxNum >= finalLineupNumber {
                         print("[DFS-\(sport)] submit: local lineup number \(lineupNumber) stale (server max \(maxNum)) — using \(maxNum + 1)")
                         finalLineupNumber = maxNum + 1
                     }
                 }
-                try await SupabaseService.shared.submitEntry(
-                    tournamentID: resolvedTournamentID,
-                    userID: userID,
-                    lineupPlayerIDs: userLineup,
-                    lineupPlayerSalaries: salaryMap,
-                    lineupPlayerNames: namesList,
-                    lineupNumber: finalLineupNumber,
-                    accessToken: token
-                )
+                // One automatic retry: a dropped cellular request mid-submit
+                // left the tournament row written but no entry (NHL evening
+                // slate, Sep 29) and the user never saw why.
+                do {
+                    try await SupabaseService.shared.submitEntry(
+                        tournamentID: resolvedTournamentID,
+                        userID: userID,
+                        lineupPlayerIDs: userLineup,
+                        lineupPlayerSalaries: salaryMap,
+                        lineupPlayerNames: namesList,
+                        lineupNumber: finalLineupNumber,
+                        accessToken: token
+                    )
+                } catch {
+                    print("[DFS-\(sport)] submitEntry failed once (\(error.localizedDescription)) — retrying")
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    try await SupabaseService.shared.submitEntry(
+                        tournamentID: resolvedTournamentID,
+                        userID: userID,
+                        lineupPlayerIDs: userLineup,
+                        lineupPlayerSalaries: salaryMap,
+                        lineupPlayerNames: namesList,
+                        lineupNumber: finalLineupNumber,
+                        accessToken: token
+                    )
+                }
                 // Only deduct entry fee for new lineups, not edits
                 if !isEditing {
                     rrScore -= tournament.entryFee
@@ -7274,11 +7296,17 @@ final class DFSViewModel {
                     fieldEntries = []
                 }
                 editingLineupNumber = nil
-                await refreshRemoteEntries()
-                await refreshLive()
+                // The entry is saved — let the builder close now; standings
+                // and the field refresh in the background.
+                Task { [weak self] in
+                    await self?.refreshRemoteEntries()
+                    await self?.refreshLive()
+                }
+                return true
             } catch {
                 print("[DFS] Submit error raw: \(error)")
                 self.error = "Unable to submit entry: \(normalizedError(error))"
+                return false
             }
         }
     }

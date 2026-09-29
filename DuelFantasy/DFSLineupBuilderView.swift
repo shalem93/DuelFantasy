@@ -4,6 +4,9 @@ struct DFSLineupBuilderView: View {
     @Bindable var viewModel: DFSViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var showSortOptions = false
+    /// Waiting on the entry save; the builder stays open until it lands.
+    @State private var isSubmitting = false
+    @State private var submitError: String?
     @State private var inspectedPlayer: DFSPlayer?
     @State private var showSearch = false
 
@@ -726,8 +729,24 @@ struct DFSLineupBuilderView: View {
 
             Button {
                 Haptics.medium()
-                viewModel.submitLineup()
-                dismiss()
+                guard !isSubmitting else { return }
+                submitError = nil
+                guard let task = viewModel.submitLineup() else {
+                    // Rejected before saving (limits, sign-in) — say why here.
+                    submitError = viewModel.error
+                    return
+                }
+                isSubmitting = true
+                Task {
+                    let saved = await task.value
+                    isSubmitting = false
+                    if saved {
+                        dismiss()
+                    } else {
+                        submitError = viewModel.error ?? "Couldn't save your lineup. Check your connection and try again."
+                        viewModel.error = nil
+                    }
+                }
             } label: {
                 Text({
                     // Routing to a private contest? Use a clearer label that
@@ -753,13 +772,22 @@ struct DFSLineupBuilderView: View {
                     return "Join Tournament"
                 }())
                     .font(.headline)
+                    .opacity(isSubmitting ? 0 : 1)
+                    .overlay { if isSubmitting { ProgressView().tint(.white) } }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(viewModel.canSubmitLineup ? brandPurple : Color(.systemGray4))
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
-            .disabled(!viewModel.canSubmitLineup)
+            .disabled(!viewModel.canSubmitLineup || isSubmitting)
+
+            if let submitError {
+                Label(submitError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
