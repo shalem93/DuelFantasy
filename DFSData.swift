@@ -2593,7 +2593,7 @@ actor RotoGrindersSalaryProvider {
             }.max(by: { $0.salary < $1.salary })
             guard let best = entry else { continue }
             let key = Self.normalizeName("\(first) \(last)")
-            let candidate = LineupHQSlatePlayer(
+            var candidate = LineupHQSlatePlayer(
                 firstName: first,
                 lastName: last,
                 position: position,
@@ -2602,6 +2602,11 @@ actor RotoGrindersSalaryProvider {
                 dkPlayerID: best.playerID,
                 rgPlayerID: record.player?.rg_id
             )
+            candidate.awayHashtag = record.schedule?.team_away?.hashtag
+            candidate.homeHashtag = record.schedule?.team_home?.hashtag
+            candidate.teamHashtag = record.schedule?.team_away?.id == teamID
+                ? record.schedule?.team_away?.hashtag
+                : (record.schedule?.team_home?.id == teamID ? record.schedule?.team_home?.hashtag : nil)
             if let existing = bestByName[key], existing.utilSalary >= best.salary { continue }
             bestByName[key] = candidate
         }
@@ -2669,8 +2674,53 @@ actor RotoGrindersSalaryProvider {
         let utilSalary: Int
         let dkPlayerID: String?  // DK draftableId (UTIL variant)
         let rgPlayerID: String?
+        /// The record's game, as RG/DK hashtags ("CAR" / "FLA"), and which
+        /// side this player is on. Multi-game injections use these to land
+        /// the player in HIS game — every injected NHL skater used to be
+        /// tagged with the day's first game, so a showdown's pool filled
+        /// with players from all ten teams.
+        var awayHashtag: String? = nil
+        var homeHashtag: String? = nil
+        var teamHashtag: String? = nil
         var fullName: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
         var normalizedName: String { RotoGrindersSalaryProvider.normalizeName(fullName) }
+
+        /// DK and ESPN spell a few teams differently (WAS/WSH, PHO/PHX,
+        /// UTA/UTAH, LAK/LA…). Compare on a canonical key.
+        static func teamKey(_ raw: String) -> String {
+            let u = raw.uppercased().trimmingCharacters(in: .whitespaces)
+            let aliases: [String: String] = [
+                "NJD": "NJ", "LAK": "LA", "SJS": "SJ", "TBL": "TB", "WAS": "WSH", "MON": "MTL",
+                "VEG": "VGK", "CLS": "CBJ", "UTA": "UTAH", "PHO": "PHX", "GSW": "GS", "NOP": "NO",
+                "NYK": "NY", "SAS": "SA", "NOR": "NO", "CHO": "CHA"
+            ]
+            return aliases[u] ?? u
+        }
+
+        /// The slate game this record belongs to, matched by BOTH hashtags
+        /// (either order) or, failing that, by the player's own team.
+        func gameID(in games: [DFSSlateGame]) -> String? {
+            let away = awayHashtag.map(Self.teamKey), home = homeHashtag.map(Self.teamKey)
+            if let away, let home {
+                if let g = games.first(where: { Set([Self.teamKey($0.awayTeam), Self.teamKey($0.homeTeam)]) == Set([away, home]) }) {
+                    return g.id
+                }
+            }
+            if let team = teamHashtag.map(Self.teamKey) {
+                return games.first(where: { Self.teamKey($0.awayTeam) == team || Self.teamKey($0.homeTeam) == team })?.id
+            }
+            return nil
+        }
+
+        /// The player's team spelled the way the slate spells it.
+        func teamAbbr(in games: [DFSSlateGame]) -> String? {
+            guard let team = teamHashtag.map(Self.teamKey) else { return nil }
+            for g in games {
+                if Self.teamKey(g.awayTeam) == team { return g.awayTeam }
+                if Self.teamKey(g.homeTeam) == team { return g.homeTeam }
+            }
+            return nil
+        }
     }
 
     /// Resolve a single-game showdown slate and return its FULL player
@@ -2755,7 +2805,7 @@ actor RotoGrindersSalaryProvider {
             }.sorted(by: { $0.salary < $1.salary })
             guard let util = sorted.first else { continue }
 
-            result.append(LineupHQSlatePlayer(
+            var entry = LineupHQSlatePlayer(
                 firstName: first,
                 lastName: last,
                 position: position,
@@ -2763,7 +2813,13 @@ actor RotoGrindersSalaryProvider {
                 utilSalary: util.salary,
                 dkPlayerID: util.playerID,
                 rgPlayerID: record.player?.rg_id
-            ))
+            )
+            entry.awayHashtag = record.schedule?.team_away?.hashtag
+            entry.homeHashtag = record.schedule?.team_home?.hashtag
+            entry.teamHashtag = record.schedule?.team_away?.id == teamID
+                ? record.schedule?.team_away?.hashtag
+                : (record.schedule?.team_home?.id == teamID ? record.schedule?.team_home?.hashtag : nil)
+            result.append(entry)
         }
         // Diagnostic: log resolved player count + a few sample prices so we
         // can verify min-salary players are coming through at their real DK
@@ -5673,6 +5729,7 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
             var augmented = sortedPlayers
             var injectedNames: [String] = []
             var skippedAlreadyInPool = 0
+            var skippedUnplaced = 0
             for rg in nhlSlatePlayers {
                 let normalized = RotoGrindersSalaryProvider.normalizeName(rg.fullName)
                 if ourNames.contains(normalized) {
@@ -5682,14 +5739,22 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                 let rosterMatch = fullNHLRosterByName[normalized]
                 let resolvedID = rosterMatch?.id
                     ?? "nhl-\(rg.dkPlayerID ?? rg.rgPlayerID ?? rg.normalizedName)"
+                // Land him in HIS game. A classic-master record whose game
+                // we can't place (hashtag mismatch) is left out on a
+                // multi-game day rather than dumped into the first game.
+                let ownGameID = rosterMatch?.gameID ?? rg.gameID(in: includedGames)
+                if ownGameID == nil, includedGames.count > 1 {
+                    skippedUnplaced += 1
+                    continue
+                }
                 var injected = DFSPlayer(
                     id: resolvedID,
                     name: rg.fullName,
-                    team: rosterMatch?.team ?? "",
+                    team: rosterMatch?.team ?? rg.teamAbbr(in: includedGames) ?? "",
                     position: rg.position,
                     salary: rg.utilSalary,
                     projectedPoints: rosterMatch?.projectedPoints ?? 0,
-                    gameID: firstGameID,
+                    gameID: ownGameID ?? firstGameID,
                     injuryStatus: nil
                 )
                 // Bots skip players without confirmed activity / recency
@@ -5703,7 +5768,7 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
             }
             if !injectedNames.isEmpty {
                 let preview = injectedNames.prefix(10).joined(separator: ", ")
-                print("[NHL-DFS-2.5] injected \(injectedNames.count) DK-eligible players missing from ESPN pool (\(skippedAlreadyInPool) already in pool): \(preview)\(injectedNames.count > 10 ? "…" : "")")
+                print("[NHL-DFS-2.5] injected \(injectedNames.count) DK-eligible players missing from ESPN pool (\(skippedAlreadyInPool) already in pool, \(skippedUnplaced) unplaced): \(preview)\(injectedNames.count > 10 ? "…" : "")")
             } else {
                 print("[NHL-DFS-2.5] no missing players to inject (LineupHQ had \(nhlSlatePlayers.count), \(skippedAlreadyInPool) already in pool)")
             }
