@@ -5414,6 +5414,9 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
         // Build team abbreviation → event ID mapping and collect probable starting goalies
         var teamToGameID: [String: String] = [:]
         var probableGoalieIDs = Set<String>()
+        // Teams whose starter ESPN's probables already name — the recent-
+        // starter signal below must not add a SECOND goalie for them.
+        var teamsWithProbable = Set<String>()
         for event in events {
             guard let competition = event.competitions.first else { continue }
             for competitor in competition.competitors {
@@ -5424,6 +5427,7 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                 if let probables = competitor.probables, let firstProbable = probables.first,
                    let id = firstProbable.athlete?.id {
                     probableGoalieIDs.insert(id)
+                    teamsWithProbable.insert(competitor.team.id)
                 }
             }
         }
@@ -5469,11 +5473,16 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
         // gets marked. Adds the recent starter as a candidate even when
         // probables already cover the team — costs nothing, hedges
         // against late switches.
-        for (_, athleteID) in recentStartingGoaliesByTeam {
+        // …but only for teams the probables feed DIDN'T cover. Unioning both
+        // for every team marked two starters per team (13 for 10 teams), so
+        // a showdown showed three "starting" goalies.
+        var recentAdded = 0
+        for (teamID, athleteID) in recentStartingGoaliesByTeam where !teamsWithProbable.contains(teamID) {
             probableGoalieIDs.insert(athleteID)
+            recentAdded += 1
         }
-        if !recentStartingGoaliesByTeam.isEmpty {
-            print("[NHL-DFS] Added \(recentStartingGoaliesByTeam.count) recent-starter goalie(s) to probable set")
+        if recentAdded > 0 {
+            print("[NHL-DFS] Added \(recentAdded) recent-starter goalie(s) for teams without a probable")
         }
 
         // Fetch all rosters in parallel, passing pre-fetched ratings + recency data
@@ -5620,6 +5629,8 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                         print("[NHL-DFS] Probable goalie \(p.name) (\(p.team)) is \(status) — NOT marking as starter")
                         return p
                     }
+                    // One starter per team, full stop.
+                    if teamsWithMarkedStarter.count(for: p.team) > 0 { return p }
                     var starter = p
                     starter.isStartingGoalie = true
                     starterCount += 1
@@ -5714,6 +5725,11 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
         // For MAIN slate (multi-game days), pull the full classic
         // LineupHQ pool — same injection rule (visible to user, hidden
         // from bots without proven recency).
+        // Per-game DK showdown prices (UTIL) keyed by ESPN game id, so each
+        // showdown pool is priced from ITS slate — the flat classic map made
+        // MTL@TOR top out at Matthews' classic $8,200 while CAR@FLA carried
+        // real showdown prices (Reinhart $12,900).
+        var perGameShowdownSalaries: [String: [String: Int]] = [:]
         if !isSingleGame {
             // Classic slates don't cover every game (a 5pm CAR@FLA sits
             // outside DK's 7pm Main), so a showdown for an uncovered game
@@ -5722,7 +5738,7 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
             // pool in; those records carry the game hashtags so they
             // place correctly below.
             async let classicTask = RotoGrindersSalaryProvider.shared.fetchClassicPlayersFromMaster(sport: "nhl")
-            let perGame: [[RotoGrindersSalaryProvider.LineupHQSlatePlayer]] = await withTaskGroup(of: [RotoGrindersSalaryProvider.LineupHQSlatePlayer].self) { group in
+            let perGameResults: [(String, [RotoGrindersSalaryProvider.LineupHQSlatePlayer])] = await withTaskGroup(of: (String, [RotoGrindersSalaryProvider.LineupHQSlatePlayer]).self) { group in
                 for game in includedGames {
                     group.addTask {
                         var players = await RotoGrindersSalaryProvider.shared.fetchShowdownPlayersForGame(
@@ -5734,12 +5750,18 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                             if players[i].awayHashtag == nil { players[i].awayHashtag = game.awayTeam }
                             if players[i].homeHashtag == nil { players[i].homeHashtag = game.homeTeam }
                         }
-                        return players
+                        return (game.id, players)
                     }
                 }
-                var out: [[RotoGrindersSalaryProvider.LineupHQSlatePlayer]] = []
+                var out: [(String, [RotoGrindersSalaryProvider.LineupHQSlatePlayer])] = []
                 for await p in group { out.append(p) }
                 return out
+            }
+            let perGame = perGameResults.map { $0.1 }
+            for (gameID, players) in perGameResults where !players.isEmpty {
+                var byName: [String: Int] = [:]
+                for p in players { byName[p.normalizedName] = p.utilSalary }
+                perGameShowdownSalaries[gameID] = byName
             }
             var merged: [String: RotoGrindersSalaryProvider.LineupHQSlatePlayer] = [:]
             for p in await classicTask { merged[p.normalizedName] = p }
@@ -5821,7 +5843,8 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: dkShowdownSalaries
+            showdownSalaries: dkShowdownSalaries,
+            perGameShowdownSalaries: perGameShowdownSalaries.isEmpty ? nil : perGameShowdownSalaries
         )
 
         let slate = DFSSlate(
@@ -7480,6 +7503,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
         var request = URLRequest(url: url)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        // A stalled connection otherwise holds the player sheet's spinner
+        // (and the AVG fallback) for URLSession's 60s default.
+        request.timeoutInterval = 15
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

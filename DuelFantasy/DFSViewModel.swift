@@ -2969,7 +2969,9 @@ final class DFSViewModel {
                 } else if sport == "MLB" {
                     minSal = (p.position == "SP" || p.position == "RP") ? 6000 : 2000
                 } else if sport == "NHL" {
-                    minSal = 3000
+                    // DK NHL classic floor is $2,500 (skaters). A $3,000
+                    // floor was rewriting real $2,500–$2,900 DK prices.
+                    minSal = 2500
                 } else if sport == "NFL" || sport == "CFB" {
                     minSal = 3000
                 } else {
@@ -9477,6 +9479,20 @@ final class DFSViewModel {
         settlingInProgress.insert(tournamentID)
         defer { settlingInProgress.remove(tournamentID) }
 
+        // Boot-loop breaker. A settlement that never finishes (the app was
+        // watchdog-killed mid-settle — six times on Sep 29 for
+        // mlb-20260918-sg-401816996-2000) re-ran on every launch and froze
+        // the app each time. Count attempts that didn't complete; after
+        // three, leave it for the admin re-grade instead of auto-retrying.
+        let attemptKey = "dfs_settle_attempts_\(tournamentID)"
+        let priorAttempts = UserDefaults.standard.integer(forKey: attemptKey)
+        if priorAttempts >= 3, !forceRegenerateBots {
+            print("[DFS-settle] \(tournamentID): \(priorAttempts) unfinished attempts — deferring to admin re-grade")
+            return nil
+        }
+        UserDefaults.standard.set(priorAttempts + 1, forKey: attemptKey)
+        defer { UserDefaults.standard.removeObject(forKey: attemptKey) }
+
         // Tournament ID is "{sport}-YYYYMMDD-..." — extract the sport prefix and 8-char date.
         let sportPrefix = tournamentID.components(separatedBy: "-").first ?? "nba"
         let afterPrefix = tournamentID.dropFirst(sportPrefix.count + 1)
@@ -10078,7 +10094,7 @@ final class DFSViewModel {
         }
 
         // Minimum salary floor per sport — used when salary lookup fails entirely
-        let salaryFloor: Int = (sportPrefix == "nhl") ? 3500 : (sportPrefix == "mlb") ? 2000 : (sportPrefix == "epl" || sportPrefix == "ucl" || sportPrefix == "wc") ? 2500 : 3000
+        let salaryFloor: Int = (sportPrefix == "nhl") ? 2500 : (sportPrefix == "mlb") ? 2000 : (sportPrefix == "epl" || sportPrefix == "ucl" || sportPrefix == "wc") ? 2500 : 3000
 
         // Add other real users' entries to the field
         let allEntries = (try? await SupabaseService.shared.fetchEntries(
@@ -12567,7 +12583,7 @@ final class DFSViewModel {
         // (pitcher vs batter distinction is refined after position is known below)
         let minSalary: Int
         if pid.hasPrefix("mlb-") { minSalary = isTwoWaySP ? 6000 : 2000 }
-        else if pid.hasPrefix("nhl-") { minSalary = 3000 }
+        else if pid.hasPrefix("nhl-") { minSalary = 2500 }
         else if pid.hasPrefix("ncaam-") { minSalary = 3500 }
         else if pid.hasPrefix("epl-") || pid.hasPrefix("ucl-") || pid.hasPrefix("wc-") { minSalary = 3500 }
         else if pid.hasPrefix("pga-") { minSalary = 6000 }
