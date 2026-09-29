@@ -802,8 +802,10 @@ struct FantasyHubView: View {
     /// tournament is known to be locked / live / settled.
     private var showMLBTiersGameTypeCard: Bool {
         guard MLBPostseasonTiers.isInWindow() else { return false }
-        guard let t = mlbPostseasonTiersViewModel.tournament else { return true }
-        return t.status == "open"
+        if let t = mlbPostseasonTiersViewModel.tournament { return t.status == "open" }
+        // Still loading: trust last session's status so a locked/live
+        // contest never flashes OPEN.
+        return (mlbPostseasonTiersViewModel.cachedStatus ?? "open") == "open"
     }
 
     /// Golf Major Tiers: majors run April–July, then a ~7-month offseason —

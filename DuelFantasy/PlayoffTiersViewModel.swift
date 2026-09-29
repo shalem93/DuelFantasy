@@ -3,7 +3,13 @@ import Foundation
 @MainActor @Observable
 final class PlayoffTiersViewModel {
     // MARK: - Tournament State
-    var tournament: PlayoffTiersTournament?
+    var tournament: PlayoffTiersTournament? {
+        didSet { UserDefaults.standard.set(tournament?.status, forKey: statusCacheKey) }
+    }
+    /// Status from the last session, so the hub card doesn't render as
+    /// OPEN for the ~30s the pool load takes after the contest has locked.
+    var cachedStatus: String? { UserDefaults.standard.string(forKey: statusCacheKey) }
+    private var statusCacheKey: String { "tiersStatus-\(config.tournamentID)" }
     var tiers: [[PlayoffTiersPlayer]] = []  // 6 tiers of players
     var userPicks: [Int: PlayoffTiersPlayer] = [:]  // tier (1-6) → selected player
     var leaderboardEntries: [PlayoffTiersLeaderboardEntry] = []
@@ -158,6 +164,20 @@ final class PlayoffTiersViewModel {
         error = nil
 
         do {
+            // Peek the server row first: status (open/locked/live) is what
+            // the hub needs immediately; the player pool below is the slow part.
+            if tournament == nil, let token = accessToken,
+               let record = try? await SupabaseService.shared.fetchPlayoffTiersTournament(
+                   tournamentID: config.tournamentID, accessToken: token
+               ) {
+                tournament = PlayoffTiersTournament(
+                    id: record.id, title: record.title, season: record.season, status: record.status,
+                    lockTime: record.lockTime, entryCount: record.entryCount ?? 1000,
+                    playoffRound: record.playoffRound ?? "full", isSettled: record.isSettled ?? false,
+                    createdAt: record.createdAt ?? Date()
+                )
+            }
+
             // Fetch playoff players from ESPN
             let allPlayers = try await espnProvider.fetchPlayoffPlayers()
             guard !allPlayers.isEmpty else {
