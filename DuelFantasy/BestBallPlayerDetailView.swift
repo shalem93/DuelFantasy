@@ -353,6 +353,41 @@ struct BestBallPlayerDetailSheet: View {
             if g.fgm > 0 { parts.append("\(g.fgm) YC") }
             if g.fga > 0 { parts.append("\(g.fga) RC") }
             return parts.isEmpty ? "No stats" : parts.joined(separator: " · ")
+        case "MLB":
+            // Field mapping from parseMLBGameLog. Pitchers: minutes=IP,
+            // points=K, rebounds=ER, assists=decision (1 W / -1 L),
+            // steals=H, blocks=BB. Batters: minutes=AB, points=H,
+            // rebounds=HR, assists=RBI, steals=R, blocks=BB, turnovers=SO,
+            // fgm=SB, fga=2B, threePM=3B.
+            let isPitcher = ["SP", "RP", "P"].contains(player.position.uppercased())
+            if isPitcher {
+                var parts = ["\(g.minutes) IP", "\(g.points) K", "\(g.rebounds) ER", "\(g.steals) H", "\(g.blocks) BB"]
+                if g.assists == 1 { parts.append("W") } else if g.assists == -1 { parts.append("L") }
+                return parts.joined(separator: " · ")
+            }
+            var parts = ["\(g.points)-\(g.minutes)"]
+            if g.rebounds > 0 { parts.append("\(g.rebounds) HR") }
+            if g.fga > 0 { parts.append("\(g.fga) 2B") }
+            if g.threePM > 0 { parts.append("\(g.threePM) 3B") }
+            if g.assists > 0 { parts.append("\(g.assists) RBI") }
+            if g.steals > 0 { parts.append("\(g.steals) R") }
+            if g.blocks > 0 { parts.append("\(g.blocks) BB") }
+            if g.fgm > 0 { parts.append("\(g.fgm) SB") }
+            if g.turnovers > 0 { parts.append("\(g.turnovers) K") }
+            return parts.joined(separator: " · ")
+        case "NHL":
+            // parseNHLGameLog: goalies points=SV (est.), rebounds=GA,
+            // assists=W, steals=SO; skaters points=G, rebounds=A,
+            // assists=SOG, blocks=PP pts, turnovers=SH pts.
+            if player.position.uppercased() == "G" {
+                var parts = ["\(g.points) SV", "\(g.rebounds) GA"]
+                if g.assists == 1 { parts.append("W") }
+                if g.steals == 1 { parts.append("SO") }
+                return parts.joined(separator: " · ")
+            }
+            var parts = ["\(g.points) G", "\(g.rebounds) A", "\(g.assists) SOG"]
+            if g.blocks > 0 { parts.append("\(g.blocks) PPP") }
+            return parts.joined(separator: " · ")
         default:
             return ""
         }
