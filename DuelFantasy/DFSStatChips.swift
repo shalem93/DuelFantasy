@@ -45,6 +45,33 @@ struct DFSStatChipsRow: View {
 }
 
 enum DFSStatChipBuilder {
+    /// Hockey chips from ESPNNHLDFSLiveScoringProvider's mapping. Skaters:
+    /// fgm=G, fga=A, threePM=SOG, threePA=BLK, ftm=PP points, fta=SH
+    /// points. Goalies (minutes == "G"): points=SV, rebounds=GA,
+    /// assists=W, steals=SO. Every scoring stat gets a chip so a 1.3 reads
+    /// as "1 BLK" instead of an unexplained number.
+    static func hockey(_ stats: DFSPlayerLiveStats, isGoalie: Bool) -> [DFSStatChip] {
+        if isGoalie || stats.minutes == "G" {
+            var chips = [
+                DFSStatChip(value: "\(stats.points)", label: "SV"),
+                DFSStatChip(value: "\(stats.rebounds)", label: "GA"),
+            ]
+            if stats.assists > 0 { chips.append(DFSStatChip(value: "✓", label: "WIN")) }
+            if stats.steals > 0 { chips.append(DFSStatChip(value: "✓", label: "SHUTOUT")) }
+            return chips
+        }
+        var chips = [
+            DFSStatChip(value: "\(stats.fgm)", label: "G"),
+            DFSStatChip(value: "\(stats.fga)", label: "A"),
+            DFSStatChip(value: "\(stats.threePM)", label: "SOG"),
+            DFSStatChip(value: "\(stats.threePA)", label: "BLK"),
+        ]
+        if stats.ftm > 0 { chips.append(DFSStatChip(value: "\(stats.ftm)", label: "PPP")) }
+        if stats.fta > 0 { chips.append(DFSStatChip(value: "\(stats.fta)", label: "SHP")) }
+        if stats.fgm >= 3 { chips.append(DFSStatChip(value: "✓", label: "HAT TRICK")) }
+        return chips
+    }
+
     /// Football chips from the repurposed live-stat fields (see
     /// ESPNNFLDFSLiveScoringProvider): points=passYds, rebounds=rushYds,
     /// assists=REC, steals=passTD, blocks=rushTD, turnovers=INT+FumL,

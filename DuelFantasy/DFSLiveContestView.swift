@@ -600,7 +600,7 @@ struct DFSLiveContestView: View {
                                 } else if isMLB {
                                     mlbStatLine(stats: stats, position: player.position)
                                 } else if isNHL {
-                                    nhlStatLine(stats: stats, position: player.position)
+                                    DFSStatChipsRow(chips: DFSStatChipBuilder.hockey(stats, isGoalie: isNHLGoalie(player.position)))
                                 } else if isSoccer {
                                     DFSStatChipsRow(chips: DFSStatChipBuilder.soccer(stats))
                                 } else if isUFC {
@@ -1506,14 +1506,7 @@ struct DFSLiveContestView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .frame(width: 100, alignment: .trailing)
-                        } else if isNHL {
-                            // NHL: show compact stat line adapted for skater vs goalie
-                            Text(nhlCompactStats(stats: stats, position: player?.position ?? ""))
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .frame(width: 100, alignment: .trailing)
-                        } else if isFootball || isSoccer {
+                        } else if isFootball || isSoccer || isNHL {
                             // Chip row rendered below the name row instead
                         } else if isUFC {
                             // UFC: SIG, TD, KD, SUB, CTRL
@@ -1614,9 +1607,10 @@ struct DFSLiveContestView: View {
                 // id isn't in liveGameInfo) read as "pre" and lost his chip
                 // row while the header already said "Half" — the leaderboard
                 // showed points with no box score.
-                if (isFootball || isSoccer) && !hideOpponentPick && (gameStartedOrDone || liveStats != nil) {
+                if (isFootball || isSoccer || isNHL) && !hideOpponentPick && (gameStartedOrDone || liveStats != nil) {
                     DFSStatChipsRow(chips: {
                         guard let stats = liveStats else { return [] }
+                        if isNHL { return DFSStatChipBuilder.hockey(stats, isGoalie: isNHLGoalie(player?.position ?? "")) }
                         return isFootball
                             ? DFSStatChipBuilder.football(stats)
                             : DFSStatChipBuilder.soccer(stats)
