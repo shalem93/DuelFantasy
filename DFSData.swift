@@ -430,6 +430,77 @@ nonisolated struct PreloadedDFSSlateProvider: DFSSlateProvider {
 ///   MLB main $3,000 → showdown ~$5,400   (1.80x — floor players get bumped up)
 ///   NBA main $10,000 → showdown ~$13,500  (1.35x — NBA has 8 main slots, less scaling)
 ///   NHL main $8,000  → showdown ~$11,000  (1.38x — NHL has 8 main slots)
+/// DK's classic → showdown-UTIL price curve, for the showdowns DK doesn't
+/// offer on a multi-game night (MTL@TOR and VAN@EDM on Sep 29 2026 — DK
+/// ran showdowns for the other three games only). Fitted at slate time
+/// from that day's own pairs (every player priced on both a classic slate
+/// and a showdown slate); the static anchors are the Sep 29 2026 NHL fit
+/// (155 pairs) and are used when a day has too few pairs to fit.
+///
+/// Shape: $2,500 (the classic floor) → $2,000 (the showdown floor); climbs
+/// steeply through the low end (≈1.2× at $3K, ≈1.7× at $4K); ≈1.55× across
+/// the $4.5K–$6.5K middle; compresses at the top (≈1.3×, $8K+ → ~$10.6K).
+/// Backup goalies are a flat ~$5,000 whatever their classic price.
+nonisolated struct DFSShowdownPriceCurve {
+    /// (classic, showdown) anchors, ascending in classic, monotone in showdown.
+    let anchors: [(classic: Int, showdown: Int)]
+    let floor: Int
+    let fittedFromPairs: Int
+
+    static let nhlStaticAnchors: [(classic: Int, showdown: Int)] = [
+        (2500, 2000), (2600, 2300), (2800, 3200), (3000, 3600), (3200, 3900), (3400, 4700),
+        (3700, 5400), (4000, 6600), (4500, 7300), (5000, 8000), (5500, 8600), (6000, 9000),
+        (6500, 9400), (7000, 9800), (7500, 10200), (8000, 10600), (8500, 10800)
+    ]
+
+    /// Fit from the day's pairs; fewer than `minPairs` → static anchors.
+    init(pairs: [(classic: Int, showdown: Int)], floor: Int = 2000, minPairs: Int = 40,
+         fallback: [(classic: Int, showdown: Int)] = DFSShowdownPriceCurve.nhlStaticAnchors) {
+        self.floor = floor
+        guard pairs.count >= minPairs else {
+            anchors = fallback
+            fittedFromPairs = 0
+            return
+        }
+        // Median showdown price per classic price, then enforce a
+        // non-decreasing curve (a bucket with one odd player can't dip).
+        var byClassic: [Int: [Int]] = [:]
+        for (c, s) in pairs where c > 0 && s > 0 { byClassic[c, default: []].append(s) }
+        var points: [(classic: Int, showdown: Int)] = byClassic.map { c, list in
+            let sorted = list.sorted()
+            return (c, sorted[sorted.count / 2])
+        }.sorted { $0.classic < $1.classic }
+        var runningMax = 0
+        for i in points.indices {
+            runningMax = max(runningMax, points[i].showdown)
+            points[i].showdown = runningMax
+        }
+        anchors = points
+        fittedFromPairs = pairs.count
+    }
+
+    /// Showdown UTIL price for a classic price: linear interpolation
+    /// between anchors, flat beyond the ends, rounded to $100.
+    func price(classic: Int, isBackupGoalie: Bool = false) -> Int {
+        if isBackupGoalie { return 5000 }
+        guard let first = anchors.first, let last = anchors.last else { return max(floor, classic) }
+        let raw: Double
+        if classic <= first.classic {
+            raw = Double(first.showdown)
+        } else if classic >= last.classic {
+            raw = Double(last.showdown)
+        } else {
+            var lo = first, hi = last
+            for i in 1..<anchors.count where anchors[i].classic >= classic {
+                lo = anchors[i - 1]; hi = anchors[i]; break
+            }
+            let t = hi.classic == lo.classic ? 0 : Double(classic - lo.classic) / Double(hi.classic - lo.classic)
+            raw = Double(lo.showdown) + t * Double(hi.showdown - lo.showdown)
+        }
+        return max(floor, Int((raw / 100).rounded()) * 100)
+    }
+}
+
 func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
     // MLB uses a dedicated conversion — see mlbShowdownSalary()
     if league == "MLB" {
@@ -5777,6 +5848,34 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
             if !merged.isEmpty {
                 nhlSlatePlayers = Array(merged.values)
                 print("[NHL-DFS-2.5] multi-game pool sources: classic + \(perGame.filter { !$0.isEmpty }.count)/\(includedGames.count) showdown slates → \(merged.count) DK players")
+            }
+
+            // Showdowns DK doesn't run: price them from tonight's own
+            // classic→showdown curve (fit on the games that have both), so
+            // MTL@TOR's Matthews lands near $10.6K like the other games'
+            // stars instead of his $8,200 classic price with a $2,500 floor.
+            let uncovered = includedGames.filter { perGameShowdownSalaries[$0.id] == nil }
+            if !uncovered.isEmpty {
+                var pairs: [(classic: Int, showdown: Int)] = []
+                for (_, byName) in perGameShowdownSalaries {
+                    for (name, sd) in byName {
+                        if let c = RotoGrindersSalaryProvider.lookupSalary(espnName: name, in: realSalaries) { pairs.append((c, sd)) }
+                    }
+                }
+                let curve = DFSShowdownPriceCurve(pairs: pairs)
+                for game in uncovered {
+                    var byName: [String: Int] = [:]
+                    for p in sortedPlayers where p.gameID == game.id {
+                        let backup = p.position == "G" && !p.isStartingGoalie
+                        byName[RotoGrindersSalaryProvider.normalizeName(p.name)] = curve.price(classic: p.salary, isBackupGoalie: backup)
+                    }
+                    for rg in nhlSlatePlayers where rg.awayHashtag != nil && rg.gameID(in: includedGames) == game.id && byName[rg.normalizedName] == nil {
+                        byName[rg.normalizedName] = curve.price(classic: rg.utilSalary)
+                    }
+                    perGameShowdownSalaries[game.id] = byName
+                    let prices = byName.values.sorted()
+                    print("[NHL-DFS] \(game.awayTeam) @ \(game.homeTeam): no DK showdown — modeled \(byName.count) prices from \(curve.fittedFromPairs > 0 ? "\(curve.fittedFromPairs) pairs" : "static curve") ($\(prices.first ?? 0)–$\(prices.last ?? 0))")
+                }
             }
         }
         if !nhlSlatePlayers.isEmpty {
