@@ -5715,9 +5715,46 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
         // LineupHQ pool — same injection rule (visible to user, hidden
         // from bots without proven recency).
         if !isSingleGame {
-            let classicPlayers = await RotoGrindersSalaryProvider.shared.fetchClassicPlayersFromMaster(sport: "nhl")
-            if !classicPlayers.isEmpty {
-                nhlSlatePlayers = classicPlayers
+            // Classic slates don't cover every game (a 5pm CAR@FLA sits
+            // outside DK's 7pm Main), so a showdown for an uncovered game
+            // only had ESPN's trimmed 16-per-team pool while MTL@TOR got
+            // DK's full 30-per-team depth. Merge each game's own showdown
+            // pool in; those records carry the game hashtags so they
+            // place correctly below.
+            async let classicTask = RotoGrindersSalaryProvider.shared.fetchClassicPlayersFromMaster(sport: "nhl")
+            let perGame: [[RotoGrindersSalaryProvider.LineupHQSlatePlayer]] = await withTaskGroup(of: [RotoGrindersSalaryProvider.LineupHQSlatePlayer].self) { group in
+                for game in includedGames {
+                    group.addTask {
+                        var players = await RotoGrindersSalaryProvider.shared.fetchShowdownPlayersForGame(
+                            sport: "nhl", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam, startTime: game.startTime
+                        )
+                        // Showdown records are for THIS game — make sure the
+                        // hashtags say so even if the master row omitted them.
+                        for i in players.indices {
+                            if players[i].awayHashtag == nil { players[i].awayHashtag = game.awayTeam }
+                            if players[i].homeHashtag == nil { players[i].homeHashtag = game.homeTeam }
+                        }
+                        return players
+                    }
+                }
+                var out: [[RotoGrindersSalaryProvider.LineupHQSlatePlayer]] = []
+                for await p in group { out.append(p) }
+                return out
+            }
+            var merged: [String: RotoGrindersSalaryProvider.LineupHQSlatePlayer] = [:]
+            for p in await classicTask { merged[p.normalizedName] = p }
+            for list in perGame {
+                for p in list {
+                    // Prefer the showdown record: it's game-specific and its
+                    // UTIL price is the showdown price the pool will use.
+                    if merged[p.normalizedName] == nil || merged[p.normalizedName]?.awayHashtag == nil {
+                        merged[p.normalizedName] = p
+                    }
+                }
+            }
+            if !merged.isEmpty {
+                nhlSlatePlayers = Array(merged.values)
+                print("[NHL-DFS-2.5] multi-game pool sources: classic + \(perGame.filter { !$0.isEmpty }.count)/\(includedGames.count) showdown slates → \(merged.count) DK players")
             }
         }
         if !nhlSlatePlayers.isEmpty {

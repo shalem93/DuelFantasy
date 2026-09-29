@@ -212,12 +212,16 @@ nonisolated struct ESPNMLBPostseasonTiersDataProvider: PlayoffTiersDataProviding
             // Not on the postseason roster (traded, released, 60-day IL).
             guard let position = positionByID[p.id] else { continue }
             if p.isPitcher {
-                // Starters only, and enough starts that the per-start rate means something.
+                // True starters only: enough starts, and starts make up most
+                // of his outings. Dividing season points by STARTS alone let a
+                // swingman's relief points ride along (Ian Seymour: 47 games,
+                // a handful of starts → "46 per start", above every ace).
                 let starts = p.stat["gamesStarted"] ?? 0
-                guard position == "SP" || starts >= 15, starts >= 8 else { continue }
+                let games = max(p.stat["gamesPlayed"] ?? 0, starts)
+                guard starts >= 8, games > 0, starts / games >= 0.6 else { continue }
                 let ip = mlbInnings(p.stat["innings"] ?? 0)
                 let points = ip * 3 + (p.stat["strikeouts"] ?? 0) * 3 + (p.stat["wins"] ?? 0) * 6 - (p.stat["earnedRuns"] ?? 0) * 3
-                let perStart = points / starts
+                let perStart = points / games
                 guard perStart > 0 else { continue }
                 // A two-way player's pitching line scores under "-sp" in the
                 // DFS box-score parser (batting stays on the base id).
