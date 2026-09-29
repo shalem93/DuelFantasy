@@ -165,9 +165,6 @@ struct FantasyHubView: View {
                 if !playoffTiersViewModel.hasAttemptedLoad {
                     await playoffTiersViewModel.loadTournament()
                 }
-                if !mlbPostseasonTiersViewModel.hasAttemptedLoad {
-                    await mlbPostseasonTiersViewModel.loadTournament()
-                }
                 if !tennisBracketViewModel.hasAttemptedLoad {
                     await tennisBracketViewModel.loadTournament()
                 }
@@ -200,6 +197,15 @@ struct FantasyHubView: View {
                 if bestBallViewModel.accessToken != nil {
                     await bestBallViewModel.refreshMyLeaguesIfStale()
                     await bestBallViewModel.refreshLivePreviews()
+                }
+            }
+            // MLB Postseason Tiers preloads on its own task so it isn't
+            // queued behind the NBA load (standings + 16 rosters + a 1000-row
+            // field) — the card sat empty for ~30s and looked like it was
+            // missing. Re-fires when auth lands so the mint/entry fetch has a token.
+            .task(id: mlbPostseasonTiersViewModel.accessToken) {
+                if !mlbPostseasonTiersViewModel.hasAttemptedLoad || mlbPostseasonTiersViewModel.tournament == nil {
+                    await mlbPostseasonTiersViewModel.loadTournament()
                 }
             }
             .task(id: survivorViewModel.accessToken) {
@@ -791,8 +797,13 @@ struct FantasyHubView: View {
         }
     }
 
+    /// Stable during the entry window: shown from launch (before the load
+    /// finishes, and through a failed fetch) and only dropped once the
+    /// tournament is known to be locked / live / settled.
     private var showMLBTiersGameTypeCard: Bool {
-        mlbPostseasonTiersViewModel.tournament?.status == "open" && MLBPostseasonTiers.isInWindow()
+        guard MLBPostseasonTiers.isInWindow() else { return false }
+        guard let t = mlbPostseasonTiersViewModel.tournament else { return true }
+        return t.status == "open"
     }
 
     /// Golf Major Tiers: majors run April–July, then a ~7-month offseason —

@@ -3,6 +3,8 @@ import SwiftUI
 struct PlayoffTiersLobbyView: View {
     @Bindable var viewModel: PlayoffTiersViewModel
     @State private var selectedTier: Int = 1
+    /// Tapped the info button on a tier row → game-log sheet.
+    @State private var detailPlayer: BBPlayerRef?
     @State private var showCreateGroup = false
     @State private var showJoinGroup = false
     @State private var showGroupsList = false
@@ -75,6 +77,11 @@ struct PlayoffTiersLobbyView: View {
             // got skipped and the user's submitted picks weren't restored.
             await viewModel.restoreUserPicksIfMissing()
             await viewModel.loadMyGroups()
+        }
+        .sheet(item: $detailPlayer) { ref in
+            // Same card the Best Ball draft board uses: this season's and
+            // last season's game logs with fantasy points per game.
+            BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: viewModel.config.sport)
         }
         .sheet(isPresented: $showCreateGroup) {
             createGroupSheet
@@ -410,6 +417,22 @@ struct PlayoffTiersLobbyView: View {
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
+
+                // Game logs — separate from the row tap, which picks the player.
+                Button {
+                    Haptics.light()
+                    detailPlayer = BBPlayerRef(
+                        playerID: player.id.hasSuffix("-sp") ? String(player.id.dropLast(3)) : player.id,
+                        name: player.name, team: player.team, position: player.position
+                    )
+                } label: {
+                    Image(systemName: "chart.bar.doc.horizontal")
+                        .font(.subheadline)
+                        .foregroundStyle(brandPurple)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
                 // Selection indicator
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")

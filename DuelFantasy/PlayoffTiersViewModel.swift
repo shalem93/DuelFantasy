@@ -232,9 +232,15 @@ final class PlayoffTiersViewModel {
                     )
                 }
                 tournament = existing
-            } else if fetchFailed || !config.isInWindow() {
-                // No server row we can trust, or it's the offseason: nothing
-                // to enter. The hub hides the card when `tournament` is nil.
+            } else if fetchFailed {
+                // Unknown server state: keep whatever we already showed (a
+                // transient fetch failure used to blank the tournament and
+                // the hub card vanished mid-session); a cold start with no
+                // prior state shows nothing until the next successful load.
+                if tournament == nil { print("[PlayoffTiers] \(config.tournamentID): fetch failed with no prior state") }
+            } else if !config.isInWindow() {
+                // Off-season: nothing to enter. The hub hides the card when
+                // `tournament` is nil.
                 tournament = nil
             } else {
                 // Create new tournament
