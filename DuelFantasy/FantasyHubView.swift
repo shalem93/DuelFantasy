@@ -4,6 +4,7 @@ import SwiftUI
 enum PastResultDestination: Hashable {
     case tennis(slamRaw: String, drawRaw: String)
     case playoffTiers
+    case mlbPostseasonTiers
     case soccerTiers
     case golfTiers(tid: String)
     case bestBall(leagueID: String)
@@ -68,6 +69,7 @@ struct FantasyHubView: View {
     @Bindable var bestBallViewModel: BestBallViewModel
     @Bindable var survivorViewModel: SurvivorViewModel
     @Bindable var playoffTiersViewModel: PlayoffTiersViewModel
+    @Bindable var mlbPostseasonTiersViewModel: PlayoffTiersViewModel
     @Bindable var tennisBracketViewModel: TennisBracketViewModel
     @Bindable var golfTiersViewModel: GolfTiersViewModel
     @Bindable var soccerTiersViewModel: SoccerTiersViewModel
@@ -163,6 +165,9 @@ struct FantasyHubView: View {
                 if !playoffTiersViewModel.hasAttemptedLoad {
                     await playoffTiersViewModel.loadTournament()
                 }
+                if !mlbPostseasonTiersViewModel.hasAttemptedLoad {
+                    await mlbPostseasonTiersViewModel.loadTournament()
+                }
                 if !tennisBracketViewModel.hasAttemptedLoad {
                     await tennisBracketViewModel.loadTournament()
                 }
@@ -227,6 +232,8 @@ struct FantasyHubView: View {
             )
         case .playoffTiers:
             PlayoffTiersLobbyView(viewModel: playoffTiersViewModel)
+        case .mlbPostseasonTiers:
+            PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
         case .soccerTiers:
             SoccerTiersLobbyView(viewModel: soccerTiersViewModel)
         case .golfTiers(let tid):
@@ -244,13 +251,14 @@ struct FantasyHubView: View {
     private var activeContestsSection: some View {
         let hasActiveBestBall = !bestBallViewModel.myLeagues.isEmpty
         let hasActivePlayoffTiers = playoffTiersViewModel.hasSubmitted && !playoffTiersViewModel.isSettled
+        let hasActiveMLBTiers = mlbPostseasonTiersViewModel.hasSubmitted && !mlbPostseasonTiersViewModel.isSettled
         let hasActiveTennisBracket = tennisBracketViewModel.hasSubmitted && !tennisBracketViewModel.isSettled
         let hasActiveGolfTiers = golfTiersViewModel.hasSubmitted && !golfTiersViewModel.isSettled
         let hasActiveSoccerTiers = soccerTiersViewModel.hasSubmitted && !soccerTiersViewModel.isSettled
             && !soccerTiersConcluded
         let hasActiveBBT = bbtViewModel.hasEntered && !bbtViewModel.isSettled
 
-        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT {
+        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT {
             VStack(alignment: .leading, spacing: 12) {
                 Text("ACTIVE CONTESTS")
                     .font(.caption.weight(.bold))
@@ -282,6 +290,21 @@ struct FantasyHubView: View {
                             icon: "basketball.fill",
                             isLive: playoffTiersViewModel.isLive,
                             detail: playoffTiersViewModel.userRank.map { "Rank #\($0)" }
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if hasActiveMLBTiers {
+                    NavigationLink {
+                        PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
+                    } label: {
+                        activeContestCard(
+                            title: mlbPostseasonTiersViewModel.tournament?.title ?? MLBPostseasonTiers.title,
+                            subtitle: mlbPostseasonTiersViewModel.isLive ? "LIVE" : (mlbPostseasonTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
+                            icon: "figure.baseball",
+                            isLive: mlbPostseasonTiersViewModel.isLive,
+                            detail: mlbPostseasonTiersViewModel.userRank.map { "Rank #\($0)" }
                         )
                     }
                     .buttonStyle(.plain)
@@ -587,6 +610,22 @@ struct FantasyHubView: View {
                 .buttonStyle(.plain)
             }
 
+            // MLB Postseason Tiers — same lifecycle as the NBA card above.
+            if showMLBTiersGameTypeCard {
+                NavigationLink {
+                    PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
+                } label: {
+                    gameTypeCard(
+                        title: "MLB Postseason Tiers",
+                        subtitle: "Pick 2 starting pitchers and 4 hitters from 6 tiers for the entire MLB postseason",
+                        icon: "figure.baseball",
+                        gradient: [Color(red: 0.35, green: 0.08, blue: 0.10), Color(red: 0.62, green: 0.15, blue: 0.18)],
+                        status: mlbTiersCardStatus
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
             // Best Ball Fantasy (season-long, multi-sport)
             NavigationLink {
                 BestBallContestView(viewModel: bestBallViewModel)
@@ -740,6 +779,20 @@ struct FantasyHubView: View {
     /// a finished one via PAST RESULTS.
     private var showPlayoffTiersGameTypeCard: Bool {
         playoffTiersViewModel.tournament?.status == "open" && PlayoffTiersTournament.isPostseasonWindow()
+    }
+
+    private var mlbTiersCardStatus: GameStatus {
+        guard let tournament = mlbPostseasonTiersViewModel.tournament else { return .open }
+        switch tournament.status {
+        case "live": return .live
+        case "locked": return .locked
+        case "settled": return .settled
+        default: return .open
+        }
+    }
+
+    private var showMLBTiersGameTypeCard: Bool {
+        mlbPostseasonTiersViewModel.tournament?.status == "open" && MLBPostseasonTiers.isInWindow()
     }
 
     /// Golf Major Tiers: majors run April–July, then a ~7-month offseason —
@@ -928,6 +981,10 @@ struct FantasyHubView: View {
         if lower.contains("-atp-") || lower.contains("-wta-") {
             return ("Tennis Bracket", "tennisball.fill", Color(red: 0.85, green: 0.50, blue: 0.20))
         }
+        // MLB Postseason Tiers: "mlb-postseason-YYYY"
+        if lower.hasPrefix("mlb-postseason-") {
+            return ("MLB Postseason Tiers", "figure.baseball", Color(red: 0.62, green: 0.15, blue: 0.18))
+        }
         // Playoff Tiers (NBA): "nba-playoffs-YYYY"
         if lower.contains("-playoffs-") {
             return ("Playoff Tiers", "figure.basketball", .orange)
@@ -967,6 +1024,7 @@ struct FantasyHubView: View {
     private func fantasyMode(forTid tid: String) -> String? {
         let t = tid.lowercased()
         if t.hasPrefix("world-cup-") { return "soccer" }
+        if t.hasPrefix("mlb-postseason-") { return "mlbtiers" }
         if t.contains("-playoffs-") { return "playoff" }
         if t.contains("-atp-") || t.contains("-wta-") { return "tennis" }
         let golfPrefixes = ["masters-", "the-masters-", "us-open-", "the-open-", "pga-championship-"]
@@ -992,6 +1050,7 @@ struct FantasyHubView: View {
             }
         }
         contribute(mode: "playoff", id: playoffTiersViewModel.tournament?.id, settled: playoffTiersViewModel.isSettled)
+        contribute(mode: "mlbtiers", id: mlbPostseasonTiersViewModel.tournament?.id, settled: mlbPostseasonTiersViewModel.isSettled)
         contribute(mode: "soccer", id: soccerTiersViewModel.tournament?.id, settled: soccerTiersViewModel.isSettled)
         contribute(mode: "golf", id: golfTiersViewModel.tournament?.id, settled: golfTiersViewModel.isSettled)
         contribute(mode: "tennis", id: tennisBracketViewModel.tournament?.id, settled: tennisBracketViewModel.isSettled)
@@ -1267,7 +1326,9 @@ struct FantasyHubView: View {
         }
 
         // SOURCE 3: NBA Playoff Tiers
+        // MLB Postseason Tiers rides the same tables, keyed "mlb-postseason-YYYY".
         let playoffTids = [(currentYear - 1), currentYear].map { "nba-playoffs-\($0)" }
+            + [(currentYear - 1), currentYear].map { "mlb-postseason-\($0)" }
         // Iterate all (not `where collected[tid] == nil`) so private groups load
         // even when the public result is already in SOURCE 1.
         for tid in playoffTids {
@@ -1562,6 +1623,7 @@ struct FantasyHubView: View {
                 ?? slamRaw.replacingOccurrences(of: "_", with: " ").capitalized
             return "\(year) \(slam) \(draw)"
         }
+        if lower.hasPrefix("mlb-postseason-") { return "MLB Postseason Tiers" }
         if lower.contains("-playoffs-") { return "NBA Playoff Tiers" }
         if lower.hasPrefix("world-cup-") { return "World Cup Tiers" }
         if lower.hasPrefix("masters-") || lower.hasPrefix("the-masters-") { return "The Masters" }
@@ -1662,7 +1724,7 @@ struct FantasyHubView: View {
         func probe(_ tid: String) -> (table: String, column: String)? {
             let l = tid.lowercased()
             if l.contains("-atp-") || l.contains("-wta-") { return ("tennis_bracket_entries", "total_points") }
-            if l.contains("-playoffs-") { return ("playoff_tiers_entries", "total_points") }
+            if l.contains("-playoffs-") || l.hasPrefix("mlb-postseason-") { return ("playoff_tiers_entries", "total_points") }
             if l.hasPrefix("world-cup-") { return ("soccer_tiers_entries", "total_points") }
             if l.hasPrefix("masters-") || l.hasPrefix("pga-championship-") || l.hasPrefix("us-open-") || l.hasPrefix("the-open-") {
                 return ("golf_tiers_entries", "total_points")
@@ -1828,6 +1890,7 @@ struct FantasyHubView: View {
             let slamRaw = parts.dropLast(2).joined(separator: "-")
             return .tennis(slamRaw: slamRaw, drawRaw: drawRaw)
         }
+        if lower.hasPrefix("mlb-postseason-") { return .mlbPostseasonTiers }
         if lower.contains("-playoffs-") { return .playoffTiers }
         if lower.hasPrefix("world-cup-") { return .soccerTiers }
         let golfPrefixes = ["masters-", "the-masters-", "us-open-", "the-open-", "pga-championship-"]

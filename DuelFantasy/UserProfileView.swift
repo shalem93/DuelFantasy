@@ -575,6 +575,7 @@ struct UserProfileView: View {
     /// `<sport>-<YYYYMMDD>-...` date pattern that DFS tids use.
     private func isFantasyTabResult(_ tournamentID: String) -> Bool {
         if tournamentID.contains("playoffs") { return true }
+        if tournamentID.contains("postseason") { return true }
         if tournamentID.contains("masters") { return true }
         if tournamentID.contains("pga-championship") { return true }
         if tournamentID.contains("us-open") { return true }
@@ -591,6 +592,7 @@ struct UserProfileView: View {
 
     private func dfsResultSport(_ tournamentID: String) -> String {
         if tournamentID.hasPrefix("nba-playoffs") { return "NBA Tiers" }
+        if tournamentID.hasPrefix("mlb-postseason") { return "MLB Tiers" }
         if tournamentID.hasPrefix("nba-") { return "NBA" }
         if tournamentID.hasPrefix("ncaam-") { return "NCAAM" }
         if tournamentID.hasPrefix("wnba-") { return "WNBA" }

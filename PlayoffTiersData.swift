@@ -205,7 +205,50 @@ private actor PlayoffSeriesCache {
     }
 }
 
-struct ESPNPlayoffTiersDataProvider: Sendable {
+/// What the Playoff Tiers view model needs from a league's data source.
+/// NBA (ESPNPlayoffTiersDataProvider) and MLB (ESPNMLBPostseasonTiersDataProvider)
+/// both feed the same view model, views, tables and bots.
+protocol PlayoffTiersDataProviding: Sendable {
+    func fetchPlayoffPlayers() async throws -> [PlayoffTiersPlayer]
+    func fetchPlayoffScores(playerIDs: Set<String>) async -> [String: Double]
+    func hasPlayoffGamesStarted() async -> Bool
+    func fetchEliminatedTeams() async -> Set<String>
+    func checkPlayoffsComplete() async -> Bool
+    func fetchPlayoffLockTime() async -> Date?
+}
+
+/// Everything league-specific about a Playoff Tiers tournament. The view
+/// model, views, bots, Supabase tables and settlement are shared; a config
+/// picks the postseason, the tier shape and the data provider.
+struct PlayoffTiersSportConfig: Sendable {
+    let sport: String                       // "NBA" / "MLB" — hero badge
+    let tournamentID: String                // "nba-playoffs-2026"
+    let title: String                       // "2026 NBA Playoff Tiers"
+    let season: String                      // "2026"
+    let emptyPoolMessage: String
+    let botCacheKey: String                 // FileBlobStore key prefix
+    let resultLeague: String                // dfs_tournaments.league on settle
+    let tierLabels: [String]                // 6 labels for the tier picker
+    let isInWindow: @Sendable () -> Bool
+    let generateTiers: @Sendable ([PlayoffTiersPlayer]) -> [[PlayoffTiersPlayer]]
+    let provider: any PlayoffTiersDataProviding
+
+    static let nba = PlayoffTiersSportConfig(
+        sport: "NBA",
+        tournamentID: PlayoffTiersTournament.currentSeasonID(),
+        title: PlayoffTiersTournament.currentSeasonTitle(),
+        season: PlayoffTiersTournament.currentSeason(),
+        emptyPoolMessage: "No playoff teams found. NBA playoffs may not have started yet.",
+        botCacheKey: "playoff_tiers_bot_cache",
+        resultLeague: "playoff-tiers",
+        tierLabels: (1...6).map { "Tier \($0)" },
+        isInWindow: { PlayoffTiersTournament.isPostseasonWindow() },
+        generateTiers: { PlayoffTiersEngine.generateTiers(from: $0) },
+        provider: ESPNPlayoffTiersDataProvider()
+    )
+}
+
+struct ESPNPlayoffTiersDataProvider: PlayoffTiersDataProviding, Sendable {
     private let session: URLSession
     private let seriesCache = PlayoffSeriesCache()
 

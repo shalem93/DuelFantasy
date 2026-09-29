@@ -60,24 +60,35 @@ final class PlayoffTiersViewModel {
     var isCreatingGroup: Bool = false
     var isJoiningGroup: Bool = false
 
-    // MARK: - Providers
-    private let espnProvider = ESPNPlayoffTiersDataProvider()
+    // MARK: - Sport config (NBA playoffs / MLB postseason)
+    let config: PlayoffTiersSportConfig
+    private var espnProvider: any PlayoffTiersDataProviding { config.provider }
     private var fieldGenerated = false
     private var lastRefreshDate: Date?
 
+    init(config: PlayoffTiersSportConfig = .nba) {
+        self.config = config
+    }
+
+    /// Tier picker label ("Tier 3" for NBA, "SP 1" / "Bats 2" for MLB).
+    func tierLabel(_ tier: Int) -> String {
+        let idx = tier - 1
+        return idx >= 0 && idx < config.tierLabels.count ? config.tierLabels[idx] : "Tier \(tier)"
+    }
+
     // MARK: - Local Bot Cache
-    private static let botCacheKey = "playoff_tiers_bot_cache"
+    private var botCacheKey: String { config.botCacheKey }
 
     // Bot fields (hundreds–thousands of entries) live on disk via FileBlobStore,
     // NOT UserDefaults — they were a prime contributor to the 4MB CFPreferences
     // overflow that silently dropped all other defaults writes (rr_score, etc.).
     private func saveBotCacheLocally(_ botPicksData: [[String: Any]], tournamentID: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: botPicksData) else { return }
-        FileBlobStore.shared.save(key: "\(Self.botCacheKey)_\(tournamentID)", data: data)
+        FileBlobStore.shared.save(key: "\(botCacheKey)_\(tournamentID)", data: data)
     }
 
     private func loadBotCacheLocally(tournamentID: String) -> [[String: Any]]? {
-        let data = FileBlobStore.shared.load(key: "\(Self.botCacheKey)_\(tournamentID)")
+        let data = FileBlobStore.shared.load(key: "\(botCacheKey)_\(tournamentID)")
         guard !data.isEmpty,
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return parsed
@@ -150,18 +161,18 @@ final class PlayoffTiersViewModel {
             // Fetch playoff players from ESPN
             let allPlayers = try await espnProvider.fetchPlayoffPlayers()
             guard !allPlayers.isEmpty else {
-                error = "No playoff teams found. NBA playoffs may not have started yet."
+                error = config.emptyPoolMessage
                 isLoading = false
                 hasAttemptedLoad = true
                 return
             }
 
             // Generate tiers
-            tiers = PlayoffTiersEngine.generateTiers(from: allPlayers)
+            tiers = config.generateTiers(allPlayers)
             print("[PlayoffTiers] Generated tiers: \(tiers.map { $0.count })")
 
             // Build tournament
-            let tournamentID = PlayoffTiersTournament.currentSeasonID()
+            let tournamentID = config.tournamentID
             let lockTime = await espnProvider.fetchPlayoffLockTime()
 
             // Try to load existing tournament from Supabase
@@ -221,7 +232,7 @@ final class PlayoffTiersViewModel {
                     )
                 }
                 tournament = existing
-            } else if fetchFailed || !PlayoffTiersTournament.isPostseasonWindow() {
+            } else if fetchFailed || !config.isInWindow() {
                 // No server row we can trust, or it's the offseason: nothing
                 // to enter. The hub hides the card when `tournament` is nil.
                 tournament = nil
@@ -229,8 +240,8 @@ final class PlayoffTiersViewModel {
                 // Create new tournament
                 let newTournament = PlayoffTiersTournament(
                     id: tournamentID,
-                    title: PlayoffTiersTournament.currentSeasonTitle(),
-                    season: PlayoffTiersTournament.currentSeason(),
+                    title: config.title,
+                    season: config.season,
                     status: "open",
                     lockTime: lockTime,
                     entryCount: 1000,
@@ -306,7 +317,7 @@ final class PlayoffTiersViewModel {
     func restoreUserPicksIfMissing() async {
         guard userPicks.isEmpty, !hasSubmitted else { return }
         guard let token = accessToken, let uid = userID else { return }
-        let tournamentID = tournament?.id ?? PlayoffTiersTournament.currentSeasonID()
+        let tournamentID = tournament?.id ?? config.tournamentID
         isLoading = true
         defer { isLoading = false }
         guard let record = try? await SupabaseService.shared.fetchUserPlayoffTiersEntry(
@@ -375,7 +386,7 @@ final class PlayoffTiersViewModel {
         do {
             let entryName = profileName.isEmpty ? "Player" : profileName
             try await SupabaseService.shared.submitPlayoffTiersEntry(
-                tournamentID: tournament?.id ?? PlayoffTiersTournament.currentSeasonID(),
+                tournamentID: tournament?.id ?? config.tournamentID,
                 userID: uid,
                 entryName: entryName,
                 picks: picks,
@@ -1053,7 +1064,7 @@ final class PlayoffTiersViewModel {
                 let tournamentRecord = DFSTournamentRecord(
                     id: tournament.id,
                     title: tournament.title,
-                    league: "playoff-tiers",
+                    league: config.resultLeague,
                     lockTime: tournament.lockTime ?? Date(),
                     isSettled: true,
                     totalEntries: finalLeaderboard.count,
@@ -1180,7 +1191,7 @@ final class PlayoffTiersViewModel {
 
     func loadMyGroups() async {
         guard let token = accessToken, let uid = userID else { return }
-        let tournamentID = tournament?.id ?? PlayoffTiersTournament.currentSeasonID()
+        let tournamentID = tournament?.id ?? config.tournamentID
 
         do {
             let records = try await SupabaseService.shared.fetchMyPlayoffTiersGroups(
@@ -1197,7 +1208,7 @@ final class PlayoffTiersViewModel {
             groupError = "Please sign in to create a group."
             return nil
         }
-        let tournamentID = tournament?.id ?? PlayoffTiersTournament.currentSeasonID()
+        let tournamentID = tournament?.id ?? config.tournamentID
         isCreatingGroup = true
         groupError = nil
 

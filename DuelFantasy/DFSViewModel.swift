@@ -2230,6 +2230,7 @@ final class DFSViewModel {
     /// surface (FantasyHub), so DFS excludes these everywhere.
     static func isFantasyModeTid(_ tid: String) -> Bool {
         if tid.hasPrefix("nba-playoffs-") { return true }   // Playoff Tiers
+        if tid.hasPrefix("mlb-postseason-") { return true } // MLB Postseason Tiers
         if tid.hasPrefix("world-cup-") { return true }      // Soccer Tiers
         if tid.hasPrefix("survivor-") { return true }       // NFL Survivor
         // Golf Tiers majors. Note `us-open-` is HYPHENated — distinct from the

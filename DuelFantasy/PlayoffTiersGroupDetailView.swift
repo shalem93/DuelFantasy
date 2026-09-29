@@ -75,7 +75,7 @@ struct PlayoffTiersGroupDetailView: View {
                     Text("TOURNAMENT")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
-                    Text(viewModel.tournament?.title ?? "NBA Playoff Tiers")
+                    Text(viewModel.tournament?.title ?? viewModel.config.title)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                 }

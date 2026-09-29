@@ -2039,7 +2039,7 @@ nonisolated final class SupabaseService {
     /// May's Playoff Tiers from an all-time Fantasy leaderboard.
     func fetchAllFantasyModeResultsSince(sinceISO: String, accessToken: String) async throws -> [AllUserDFSResult] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_results"), resolvingAgainstBaseURL: false)
-        let patterns = ["nba-playoffs-*", "world-cup-*", "masters-*", "pga-championship-*", "us-open-*", "the-open-*",
+        let patterns = ["nba-playoffs-*", "mlb-postseason-*", "world-cup-*", "masters-*", "pga-championship-*", "us-open-*", "the-open-*",
                         "us_open-*", "wimbledon-*", "french_open-*", "australian_open-*"]
         let orFilter = "(" + patterns.map { "tournament_id.like.\($0)" }.joined(separator: ",") + ")"
         components?.queryItems = [

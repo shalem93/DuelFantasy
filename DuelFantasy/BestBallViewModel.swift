@@ -977,6 +977,7 @@ final class BestBallViewModel {
         let base = tid.components(separatedBy: "#group-").first ?? tid
         if base.hasPrefix("world-cup-") { return "World Cup Tiers" }
         if base.hasPrefix("nba-playoffs-") { return "NBA Playoff Tiers" }
+        if base.hasPrefix("mlb-postseason-") { return "MLB Postseason Tiers" }
         if base.hasPrefix("masters-") { return "The Masters — Golf Tiers" }
         if base.hasPrefix("pga-championship-") { return "PGA Championship — Golf Tiers" }
         if base.hasPrefix("us-open-") { return "U.S. Open — Golf Tiers" }

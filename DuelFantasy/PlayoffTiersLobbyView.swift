@@ -187,7 +187,7 @@ struct PlayoffTiersLobbyView: View {
     private var heroCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("NBA")
+                Text(viewModel.config.sport)
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -206,7 +206,7 @@ struct PlayoffTiersLobbyView: View {
                 .foregroundStyle(.white.opacity(0.8))
             }
 
-            Text(viewModel.tournament?.title ?? "NBA Playoff Tiers")
+            Text(viewModel.tournament?.title ?? viewModel.config.title)
                 .font(.title2.bold())
                 .foregroundStyle(.white)
 
@@ -314,7 +314,7 @@ struct PlayoffTiersLobbyView: View {
                         selectedTier = tier
                     } label: {
                         VStack(spacing: 2) {
-                            Text("Tier \(tier)")
+                            Text(viewModel.tierLabel(tier))
                                 .font(.subheadline.weight(isSelected ? .bold : .medium))
                             Text("\(tierPlayers.count) players")
                                 .font(.system(size: 9))

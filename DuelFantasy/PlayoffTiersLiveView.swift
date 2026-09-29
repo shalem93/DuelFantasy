@@ -86,7 +86,7 @@ struct PlayoffTiersLiveView: View {
 
                 Spacer()
 
-                Text(viewModel.tournament?.title ?? "NBA Playoff Tiers")
+                Text(viewModel.tournament?.title ?? viewModel.config.title)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white.opacity(0.8))
             }

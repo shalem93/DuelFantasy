@@ -369,7 +369,7 @@ struct ChatListView: View {
                     // Tournament ID format: "nba-playoffs-2026"
                     let parts = r.tournamentID.split(separator: "-")
                     let year = parts.last.map(String.init) ?? ""
-                    let tournamentName = "\(year) NBA Playoffs"
+                    let tournamentName = r.tournamentID.hasPrefix("mlb-") ? "\(year) MLB Postseason" : "\(year) NBA Playoffs"
                     return GroupChatInfo(
                         id: "playoff-\(r.id)",
                         name: r.name,
