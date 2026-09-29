@@ -262,9 +262,14 @@ final class PlayoffTiersViewModel {
                         entryCount: newTournament.entryCount,
                         playoffRound: newTournament.playoffRound
                     )
-                    try? await SupabaseService.shared.upsertPlayoffTiersTournament(
-                        record: record, accessToken: token
-                    )
+                    do {
+                        try await SupabaseService.shared.upsertPlayoffTiersTournament(
+                            record: record, accessToken: token
+                        )
+                        print("[PlayoffTiers] Minted \(newTournament.id) (lock \(lockTime.map { "\($0)" } ?? "nil"))")
+                    } catch {
+                        print("[PlayoffTiers] Mint of \(newTournament.id) FAILED: \(error.localizedDescription)")
+                    }
                 }
             }
 
