@@ -946,6 +946,18 @@ struct ContentView: View {
             // as the user starts scrolling Pick'em, and thirteen sports'
             // settlement chunks saturated the main actor.
             try? await Task.sleep(nanoseconds: 8_000_000_000)
+            // Safety valve: if the sweep below hasn't finished in two minutes
+            // (a hung provider, a slow phone), stop pinning the home pill to
+            // last session's snapshot — a live number that may still tick up
+            // beats a stale one that never changes.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                if !dfsSettleReady {
+                    print("[RR] launch settle sweep still running after 120s — showing live DFS RR")
+                    dfsSettleReady = true
+                    lastStableDfsRR = dfsRRDelta
+                }
+            }
             while !Task.isCancelled {
                 // Every sport's slate loads CONCURRENTLY, in parallel with the
                 // settle sweep below. Serial loads meant UFC/WNBA/NASCAR (last
@@ -1283,8 +1295,21 @@ struct ContentView: View {
         }
     }
 
+    /// Keep the persisted home-pill snapshot in step with the live DFS total
+    /// once the launch settle has finished. It used to be written ONLY at
+    /// launch-settle-done, so an admin re-grade (or any settlement) later in
+    /// the session left last session's number on disk — the next cold launch
+    /// showed the stale "+1000" until the whole 13-sport sweep re-ran, while
+    /// My Contests (live-derived) already showed the corrected row.
+    private func refreshStableDfsRRSnapshot() {
+        guard dfsSettleReady else { return }
+        let live = dfsRRDelta
+        if lastStableDfsRR != live { lastStableDfsRR = live }
+    }
+
     private func syncRRScore(_ value: Int) {
         if rrScore != value { rrScore = value }
+        refreshStableDfsRRSnapshot()
         for vm in [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
                    eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
                    nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel,
@@ -1358,6 +1383,7 @@ struct ContentView: View {
         if tennisBracketViewModel.dfsHistoryData != value { tennisBracketViewModel.dfsHistoryData = value }
         if golfTiersViewModel.dfsHistoryData != value { golfTiersViewModel.dfsHistoryData = value }
         if soccerTiersViewModel.dfsHistoryData != value { soccerTiersViewModel.dfsHistoryData = value }
+        refreshStableDfsRRSnapshot()
     }
 
     /// Write-back path for the per-VM settled-set observers. Same
