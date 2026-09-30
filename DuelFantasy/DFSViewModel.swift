@@ -4218,6 +4218,23 @@ final class DFSViewModel {
             // into the same handful of names (Toney 94%). A fresh token every
             // 40 bots keeps the speed win while spreading exposure.
             var settleToken = UUID().uuidString
+            // NHL: the rebuilt pool carried no `isStartingGoalie`, and showdown
+            // bots refuse goalies without it — a re-graded NYR@BOS field had
+            // 0% on both starters. Mark them outcome-blind from PREGAME prices:
+            // the priciest goalie per team (DK prices the announced starter
+            // ~$10K, the backup ~$5K). Without team data, the top two overall.
+            var settlementStartingGoalieIDs = Set<String>()
+            if sportOverride == "NHL" {
+                let goalies = basePlayers.filter { $0.position == "G" }
+                let byTeam = Dictionary(grouping: goalies.filter { !$0.team.isEmpty }, by: \.team)
+                if byTeam.count >= 2 {
+                    for (_, list) in byTeam {
+                        if let top = list.max(by: { $0.salary < $1.salary }) { settlementStartingGoalieIDs.insert(top.id) }
+                    }
+                } else {
+                    for g in goalies.sorted(by: { $0.salary > $1.salary }).prefix(2) { settlementStartingGoalieIDs.insert(g.id) }
+                }
+            }
             for i in 0..<count {
                 if i > 0, i % 40 == 0 { settleToken = UUID().uuidString }
                 let pool: [DFSPlayer] = basePlayers.map { p in
@@ -4238,6 +4255,7 @@ final class DFSViewModel {
                         battingOrder: battingOrders[p.id]
                     )
                     player.isConfirmedActive = p.hasRealSalary
+                    player.isStartingGoalie = settlementStartingGoalieIDs.contains(p.id)
                     player.nflDepthRank = p.nflDepthRank
                     // No log data at all → treat everyone as active rather
                     // than nobody (the collapse case).
