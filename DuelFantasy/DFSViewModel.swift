@@ -1745,6 +1745,20 @@ final class DFSViewModel {
 
     private func positionFitsSlot(_ position: String, slot: String) -> Bool {
         let effectiveSport = sport
+        // NHL classic follows DK exactly: C=C, W=W (LW/RW), D=D, UTIL=any
+        // skater, G=G. These slots used to take ANY skater, so the builder
+        // parked a defenseman at C and centers at D. A position we can't
+        // read (a stub for a player missing from the pool) still fits any
+        // skater slot so a saved lineup never drops him.
+        if effectiveSport == "NHL", ["C", "W", "D"].contains(slot) {
+            let known: Set<String> = ["C", "W", "LW", "RW", "D", "G"]
+            guard known.contains(position) else { return true }
+            switch slot {
+            case "C": return position == "C"
+            case "W": return position == "W" || position == "LW" || position == "RW"
+            default: return position == "D"
+            }
+        }
         switch slot {
         case "MVP":
             return true
@@ -1845,6 +1859,8 @@ final class DFSViewModel {
         if !remaining.isEmpty {
             for i in result.indices where result[i] == nil {
                 if remaining.isEmpty { break }
+                // Goalie/keeper slots are never a parking spot for a skater.
+                if slots[i] == "G" && sport == "NHL" || slots[i] == "GK" { continue }
                 result[i] = remaining.removeFirst()
             }
         }
@@ -2949,6 +2965,7 @@ final class DFSViewModel {
             tournaments = slate.tournaments
             singleGamePlayers = slate.singleGamePlayers
             Task { await debugBotDiversitySim() }
+            Task { await debugSlotRepro() }
             await debugGameLogDump()
             await debugOpenContest()
             await debugBestBallSportProbe()
@@ -3887,6 +3904,39 @@ final class DFSViewModel {
     /// Simulator-only harness (DF_DEBUG_OPEN_TID=<tid>): replay exactly what
     /// tapping a live contest card does — selectTournament, then the live
     /// view's .task (loadSlateIfNeeded + refreshLive) — and time the gate.
+    /// Simulator-only (DF_DEBUG_SLOTS=1, NHL): pick a goalie, fill every
+    /// skater slot, remove the goalie, and print the builder's slots.
+    func debugSlotRepro() async {
+        guard ProcessInfo.processInfo.environment["DF_DEBUG_SLOTS"] == "1", sport == "NHL" else { return }
+        for _ in 0..<40 where players.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
+        guard let t = tournaments.first(where: { !$0.isSingleGame && $0.entryCount >= 2000 }) else { return }
+        selectTournament(t.id)
+        func dump(_ tag: String) {
+            print("[SLOTS] \(tag): " + slotStatus.map { "\($0.label)=\($0.player.map { "\($0.name)(\($0.position))" } ?? "—")" }.joined(separator: " | "))
+            print("[SLOTS] \(tag) selectedPlayers order: " + selectedPlayers.map { "\($0.name)(\($0.position))" }.joined(separator: ", "))
+        }
+        let pool = activePlayers.filter { !isPlayerLocked($0) }.sorted { $0.salary < $1.salary }
+        guard let goalie = pool.first(where: { $0.position == "G" }) else { return }
+        togglePlayer(goalie)
+        var added = 0
+        for p in pool where p.position != "G" {
+            let before = selectedPlayerIDs.count
+            togglePlayer(p)
+            if selectedPlayerIDs.count > before { added += 1 }
+            if selectedPlayerIDs.count >= lineupSize { break }
+        }
+        print("[SLOTS] positions in pool: \(Set(pool.map(\.position)).sorted())")
+        dump("full")
+        togglePlayer(goalie)
+        dump("goalie removed")
+        for p in pool where p.position != "G" && !selectedPlayerIDs.contains(p.id) {
+            let before = selectedPlayerIDs.count
+            togglePlayer(p)
+            if selectedPlayerIDs.count > before { print("[SLOTS] ADDED skater \(p.name)(\(p.position)) after goalie removal!"); break }
+        }
+        dump("after trying a skater")
+    }
+
     func debugOpenContest() async {
         guard let tid = ProcessInfo.processInfo.environment["DF_DEBUG_OPEN_TID"], tid.hasPrefix(sport.lowercased() + "-") else { return }
         let t0 = Date()
