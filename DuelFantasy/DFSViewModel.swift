@@ -3834,6 +3834,12 @@ final class DFSViewModel {
     /// player pool and one final box score's stat labels for that sport.
     func debugBestBallSportProbe() async {
         guard let sp = ProcessInfo.processInfo.environment["DF_DEBUG_BBSPORT"], sport == "NHL", sp == "NHL" else { return }
+        do {
+            let (ws, we) = BestBallSeasonHelper.weekDateRange(sport: "NHL", week: 1)
+            let r = try await ESPNBestBallWeeklyScoringProvider().fetchWeeklyPointsWithStats(
+                sport: "NHL", playerIDs: ["nhl-3904173", "nhl-3114722", "nhl-2563027"], weekStartDate: ws, weekEndDate: we)
+            print("[BB-PROBE] wk1 \(ws)–\(we) complete=\(r.isComplete) points \(r.playerPoints) stats \(r.playerStats.mapValues { ["G": $0["G"] ?? 0, "A": $0["A"] ?? 0, "SOG": $0["SOG"] ?? 0, "BS": $0["BS"] ?? 0, "SV": $0["SV"] ?? 0] }) days \(r.dailyBreakdown.keys.sorted())")
+        } catch { print("[BB-PROBE] wk1 fetch failed \(error)") }
         let players = (try? await ESPNBestBallPlayerProvider().fetchPlayers(sport: sp, cfbPool: nil)) ?? []
         var byPos: [String: Int] = [:]
         for p in players { byPos[p.position, default: 0] += 1 }

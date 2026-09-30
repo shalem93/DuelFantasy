@@ -6816,9 +6816,10 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         // PP and SH bonuses from PPG/PPA/SHG/SHA columns
                         let g = intStat(["G", "GOALS"])
                         let a = intStat(["A", "ASSISTS"])
-                        // ESPN's box score has both S (all attempts, misses included)
-                        // and SOG; DK pays shots ON GOAL only.
-                        let sog = intStat(["SOG", "SHOTS"])
+                        // ESPN's "S" is shots on goal (team S == opposing goalie SA;
+                        // "SM" = missed). Its "SOG" column is 0 for every skater —
+                        // reading it first meant no NHL shot was ever scored.
+                        let sog = intStat(["S", "SHOTS", "SOG"])
                         let blk = intStat(["BLK", "BS", "BLOCKEDSHOTS"])
                         let ppg = intStat(["PPG", "PPGOALS", "POWERPLAYGOALS"])
                         let ppa = intStat(["PPA", "PPASSISTS", "POWERPLAYASSISTS"])

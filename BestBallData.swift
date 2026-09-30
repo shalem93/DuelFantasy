@@ -2927,6 +2927,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 lookup[label] = Double(stats[i]) ?? 0
                             }
 
+                            // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
+                            if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
                             var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
                             if winningGoalieID == athleteID, lookup["SV"] != nil || lookup["SA"] != nil {
                                 fpts += 6.0
@@ -3111,6 +3113,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 for (i, label) in labels.enumerated() where i < stats.count {
                                     lookup[label] = Double(stats[i]) ?? 0
                                 }
+                                // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
+                                if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
                                 let fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
                                 entries.append((fullID, fpts, lookup))
                             }
@@ -3531,10 +3535,11 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             }
             return BestBallScoringEngine.nhlSkaterPoints(
                 goals: Int(lookup["G"] ?? 0), assists: Int(lookup["A"] ?? 0),
-                // ESPN sends both S (all attempts) and SOG (on goal); DK scores
-                // shots ON GOAL, so SOG wins. Verified on a 2025-26 final: a
-                // forward with S=20 / SOG=0 would have been paid for 20 misses.
-                sog: Int(lookup["SOG"] ?? lookup["S"] ?? 0), blocks: Int(lookup["BS"] ?? lookup["BLK"] ?? 0),
+                // ESPN's "S" IS shots on goal (a team's S sums to the other
+                // goalie's SA — verified on CAR@FLA Sep 29 2026 and STL/WPG
+                // Mar 15 2026; "SM" is shots missed). Its "SOG" column is 0 for
+                // every skater, so reading it first paid no one for shots.
+                sog: Int(lookup["S"] ?? lookup["SOG"] ?? 0), blocks: Int(lookup["BS"] ?? lookup["BLK"] ?? 0),
                 shPoints: Int(lookup["SHG"] ?? 0) + Int(lookup["SHA"] ?? 0)
             )
         case "MLB":
