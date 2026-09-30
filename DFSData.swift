@@ -4332,6 +4332,15 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
 
 nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable {
     private let session: URLSession
+
+    /// ESPN innings are "6.1" = 6 innings + 1 out, never a decimal.
+    nonisolated static func mlbInningsPitched(_ raw: String) -> Double {
+        let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
+        let whole = Double(parts.first ?? "") ?? 0
+        let outs = parts.count > 1 ? (Double(parts[1]) ?? 0) : 0
+        return whole + outs / 3.0
+    }
+    private func mlbInningsPitched(_ raw: String) -> Double { Self.mlbInningsPitched(raw) }
     init(session: URLSession = .shared) {
         self.session = session
     }
@@ -4427,6 +4436,11 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         playerResults = self.extractMLBPlayerStats(payload: payload, gameStatus: gameInfo.displayStatus, gameFinal: gameFinal)
                     }
                     print("[MLB-Score] Game \(game.id) (\(game.awayTeam)@\(game.homeTeam)): state=\(gameInfo.state), \(playerResults.count) players scored, final=\(gameFinal), postponed=\(isPostponed)")
+                    if ProcessInfo.processInfo.environment["DF_DEBUG_MLBSCORE"] == game.id {
+                        for (id, pts, st) in playerResults.sorted(by: { $0.1 > $1.1 }).prefix(12) {
+                            print("[MLB-Score-Dump] \(id) \(st.name) \(String(format: "%.2f", pts)) \(st.minutes)")
+                        }
+                    }
 
                     return GameFetchResult(
                         gameID: game.id,
@@ -4689,11 +4703,23 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     }
 
                     if isPitchingCategory {
-                        // FanDuel Pitching: IP*3 + K*3 + W*6 + ER*-3
-                        let ip = doubleStat("IP")
+                        // DraftKings pitching (matches the lobby's scoring sheet):
+                        // IP 2.25, K 2, W 4, ER -2, H/BB against -0.6, CG 2.5,
+                        // CG shutout 2.5, no-hitter 5. ESPN's "4.2" is 4⅔ innings.
+                        let ip = mlbInningsPitched(strStat("IP"))
                         let k = intStat("K")
                         let er = intStat("ER")
-                        let w = intStat("W")
+                        let hAllowed = intStat("H")
+                        let bbAllowed = intStat("BB")
+                        // The box has no W column — the decision rides in the
+                        // athlete's notes ("W, 1-0").
+                        let notes = (athlete["notes"] as? [[String: Any]]) ?? []
+                        let decision = notes.first { ($0["type"] as? String) == "pitchingDecision" }?["text"] as? String ?? ""
+                        let w = decision.hasPrefix("W") ? 1 : 0
+                        // Complete game: the only pitcher his team used, once the game is final.
+                        let isCG = gameFinal && athletes.count == 1 && ip >= 5
+                        let isShutout = isCG && intStat("R") == 0
+                        let isNoHitter = isCG && hAllowed == 0
 
                         // Sanity check: no pitcher throws 15+ innings in a single game.
                         // If we see values this high, ESPN likely returned season stats.
@@ -4702,7 +4728,9 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             continue
                         }
 
-                        fantasy = ip * 3.0 + Double(k) * 3.0 + Double(w) * 6.0 - Double(er) * 3.0
+                        fantasy = ip * 2.25 + Double(k) * 2.0 + Double(w) * 4.0 - Double(er) * 2.0
+                            - Double(hAllowed) * 0.6 - Double(bbAllowed) * 0.6
+                            + (isCG ? 2.5 : 0) + (isShutout ? 2.5 : 0) + (isNoHitter ? 5.0 : 0)
 
                         let stats = DFSPlayerLiveStats(
                             extraStats: MLBDFSLineupStatus.isStarter(athlete) ? ["XI": 1] : nil,
@@ -4718,7 +4746,7 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         )
                         results.append((playerID, fantasy, stats))
                     } else {
-                        // FanDuel Batting: 1B=3, 2B=6, 3B=9, HR=12, RBI=3, R=3, BB=3, SB=6, HBP=3
+                        // DraftKings batting: 1B=3, 2B=5, 3B=8, HR=10, RBI=2, R=2, BB=2, SB=5, HBP=2
                         let ab = intStat("AB")
                         let h = intStat("H")
                         let hr = intStat("HR")
@@ -4742,9 +4770,9 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let hbp = extra.hbp
                         let singles = max(0, h - doubles - triples - hr)
 
-                        fantasy = Double(singles) * 3.0 + Double(doubles) * 6.0 + Double(triples) * 9.0
-                            + Double(hr) * 12.0 + Double(rbi) * 3.0 + Double(r) * 3.0
-                            + Double(bb) * 3.0 + Double(sb) * 6.0 + Double(hbp) * 3.0
+                        fantasy = Double(singles) * 3.0 + Double(doubles) * 5.0 + Double(triples) * 8.0
+                            + Double(hr) * 10.0 + Double(rbi) * 2.0 + Double(r) * 2.0
+                            + Double(bb) * 2.0 + Double(sb) * 5.0 + Double(hbp) * 2.0
 
                         // Announced-lineup markers, straight from the box score:
                         // `batOrder` (1-9) and `starter`. Settlement rebuilds

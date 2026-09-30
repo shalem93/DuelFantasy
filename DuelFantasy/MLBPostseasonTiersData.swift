@@ -220,7 +220,10 @@ nonisolated struct ESPNMLBPostseasonTiersDataProvider: PlayoffTiersDataProviding
                 let games = max(p.stat["gamesPlayed"] ?? 0, starts)
                 guard starts >= 8, games > 0, starts / games >= 0.6 else { continue }
                 let ip = mlbInnings(p.stat["innings"] ?? 0)
-                let points = ip * 3 + (p.stat["strikeouts"] ?? 0) * 3 + (p.stat["wins"] ?? 0) * 6 - (p.stat["earnedRuns"] ?? 0) * 3
+                // DK pitching, same as the live scorer.
+                let points = ip * 2.25 + (p.stat["strikeouts"] ?? 0) * 2 + (p.stat["wins"] ?? 0) * 4 - (p.stat["earnedRuns"] ?? 0) * 2
+                    - (p.stat["hits"] ?? 0) * 0.6 - (p.stat["walks"] ?? 0) * 0.6
+                    + (p.stat["completeGames"] ?? 0) * 2.5 + (p.stat["shutouts"] ?? 0) * 2.5
                 let perStart = points / games
                 guard perStart > 0 else { continue }
                 // A two-way player's pitching line scores under "-sp" in the
@@ -237,9 +240,10 @@ nonisolated struct ESPNMLBPostseasonTiersDataProvider: PlayoffTiersDataProviding
                 guard games >= 40 else { continue }
                 let hits = p.stat["hits"] ?? 0, d2 = p.stat["doubles"] ?? 0, d3 = p.stat["triples"] ?? 0, hr = p.stat["homeRuns"] ?? 0
                 let singles = max(0, hits - d2 - d3 - hr)
-                let points = singles * 3 + d2 * 6 + d3 * 9 + hr * 12
-                    + (p.stat["RBIs"] ?? 0) * 3 + (p.stat["runs"] ?? 0) * 3 + (p.stat["walks"] ?? 0) * 3
-                    + (p.stat["stolenBases"] ?? 0) * 6 + (p.stat["hitByPitch"] ?? 0) * 3
+                // DK batting, same as the live scorer.
+                let points = singles * 3 + d2 * 5 + d3 * 8 + hr * 10
+                    + (p.stat["RBIs"] ?? 0) * 2 + (p.stat["runs"] ?? 0) * 2 + (p.stat["walks"] ?? 0) * 2
+                    + (p.stat["stolenBases"] ?? 0) * 5 + (p.stat["hitByPitch"] ?? 0) * 2
                 let perGame = points / games
                 guard perGame > 0 else { continue }
                 players.append(PlayoffTiersPlayer(

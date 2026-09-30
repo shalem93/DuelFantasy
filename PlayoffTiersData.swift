@@ -14,7 +14,7 @@ struct PlayoffTiersTournament: Equatable {
     let createdAt: Date
 }
 
-struct PlayoffTiersPlayer: Identifiable, Hashable {
+struct PlayoffTiersPlayer: Identifiable, Hashable, Codable {
     let id: String                          // "nba-{espnID}"
     let name: String
     let team: String

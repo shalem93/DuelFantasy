@@ -93,6 +93,21 @@ final class PlayoffTiersViewModel {
         FileBlobStore.shared.save(key: "\(botCacheKey)_\(tournamentID)", data: data)
     }
 
+    // Last good player pool (tiers) for this tournament, so a failed ESPN
+    // round after lock re-uses the frozen pool instead of erroring out.
+    private var poolCacheKey: String { "playoff_tiers_pool_\(config.tournamentID)" }
+
+    private func savePoolCache(_ tiers: [[PlayoffTiersPlayer]]) {
+        guard let data = try? JSONEncoder().encode(tiers) else { return }
+        FileBlobStore.shared.save(key: poolCacheKey, data: data)
+    }
+
+    private func loadPoolCache() -> [[PlayoffTiersPlayer]]? {
+        let data = FileBlobStore.shared.load(key: poolCacheKey)
+        guard !data.isEmpty else { return nil }
+        return try? JSONDecoder().decode([[PlayoffTiersPlayer]].self, from: data)
+    }
+
     private func loadBotCacheLocally(tournamentID: String) -> [[String: Any]]? {
         let data = FileBlobStore.shared.load(key: "\(botCacheKey)_\(tournamentID)")
         guard !data.isEmpty,
@@ -178,18 +193,26 @@ final class PlayoffTiersViewModel {
                 )
             }
 
-            // Fetch playoff players from ESPN
-            let allPlayers = try await espnProvider.fetchPlayoffPlayers()
-            guard !allPlayers.isEmpty else {
-                error = config.emptyPoolMessage
-                isLoading = false
-                hasAttemptedLoad = true
-                return
+            // Fetch playoff players from ESPN. A flaky standings/roster
+            // round used to blank a live tournament behind "no playoff teams
+            // found" — fall back to the last good pool saved on disk instead.
+            let allPlayers = (try? await espnProvider.fetchPlayoffPlayers()) ?? []
+            if allPlayers.isEmpty {
+                if let cached = loadPoolCache(), !cached.isEmpty {
+                    print("[PlayoffTiers] \(config.tournamentID): pool fetch empty — using cached pool (\(cached.map { $0.count }))")
+                    tiers = cached
+                } else {
+                    error = config.emptyPoolMessage
+                    isLoading = false
+                    hasAttemptedLoad = true
+                    return
+                }
+            } else {
+                // Generate tiers
+                tiers = config.generateTiers(allPlayers)
+                print("[PlayoffTiers] Generated tiers: \(tiers.map { $0.count })")
+                savePoolCache(tiers)
             }
-
-            // Generate tiers
-            tiers = config.generateTiers(allPlayers)
-            print("[PlayoffTiers] Generated tiers: \(tiers.map { $0.count })")
 
             // Build tournament
             let tournamentID = config.tournamentID
