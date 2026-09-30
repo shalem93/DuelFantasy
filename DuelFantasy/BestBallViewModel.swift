@@ -248,32 +248,72 @@ final class BestBallViewModel {
             }
         }
 
-        var totals: [String: Double] = [:]
+        // Finished weeks are persisted on disk (a CFB week is ~70 box
+        // scores, ~30MB): every cold open used to refetch the whole season
+        // one week at a time, so a week-5 Leaders tab sat loading for
+        // minutes. Only weeks not cached yet are fetched (one at a time —
+        // a CFB week of summaries is heavy and the tab has hit jetsam before).
+        let dingers = league.isDingersOnly
+        let scorer = scoringProvider
+        func diskKey(_ cacheKey: String) -> String {
+            "bb_leaders_week_" + cacheKey.replacingOccurrences(of: "|", with: "_") + (dingers ? "_hr" : "")
+        }
+        var perWeek: [Int: [String: Double]] = [:]
+        var toFetch: [(week: Int, start: Date, end: Date, over: Bool)] = []
         for week in 1...realWeek {
             let cacheKey = "\(poolKey)|\(week)"
             let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
             let weekIsOver = Date() > end.addingTimeInterval(24 * 3600)
-            var weekPoints = weekIsOver ? leadersWeekPointsCache[cacheKey] : nil
-            if weekPoints == nil {
-                let result = try? await scoringProvider.fetchWeeklyAllPlayerStats(
-                    sport: league.sport, weekStartDate: start, weekEndDate: end, restrictToPlayerIDs: nil
-                )
-                if Task.isCancelled { return }
-                let pts: [String: Double] = league.isDingersOnly
-                    ? (result?.playerStats.mapValues { $0["HR"] ?? 0 } ?? [:])
-                    : (result?.playerPoints ?? [:])
-                if !pts.isEmpty {
-                    weekPoints = pts
-                    leadersWeekPointsCache[cacheKey] = pts
-                } else {
-                    // ESPN hiccup (or a pull-to-refresh that got cancelled
-                    // mid-fetch): keep the last good week rather than
-                    // wiping the board to "No games scored yet".
-                    weekPoints = leadersWeekPointsCache[cacheKey]
+            if weekIsOver {
+                if let mem = leadersWeekPointsCache[cacheKey] { perWeek[week] = mem; continue }
+                let blob = FileBlobStore.shared.load(key: diskKey(cacheKey))
+                if !blob.isEmpty, let disk = try? JSONDecoder().decode([String: Double].self, from: blob), !disk.isEmpty {
+                    leadersWeekPointsCache[cacheKey] = disk
+                    perWeek[week] = disk
+                    continue
                 }
             }
-            for (pid, p) in weekPoints ?? [:] { totals[pid, default: 0] += p }
+            toFetch.append((week, start, end, weekIsOver))
         }
+        var index = 0
+        while index < toFetch.count {
+            let batch = Array(toFetch[index..<min(index + 1, toFetch.count)])
+            index += 1
+            let fetched: [(Int, [String: Double])] = await withTaskGroup(of: (Int, [String: Double]).self) { group in
+                for item in batch {
+                    group.addTask {
+                        let result = try? await scorer.fetchWeeklyAllPlayerStats(
+                            sport: league.sport, weekStartDate: item.start, weekEndDate: item.end, restrictToPlayerIDs: nil
+                        )
+                        let pts: [String: Double] = dingers
+                            ? (result?.playerStats.mapValues { $0["HR"] ?? 0 } ?? [:])
+                            : (result?.playerPoints ?? [:])
+                        return (item.week, pts)
+                    }
+                }
+                var out: [(Int, [String: Double])] = []
+                for await r in group { out.append(r) }
+                return out
+            }
+            if Task.isCancelled { return }
+            for (week, pts) in fetched {
+                let cacheKey = "\(poolKey)|\(week)"
+                if !pts.isEmpty {
+                    perWeek[week] = pts
+                    leadersWeekPointsCache[cacheKey] = pts
+                    if toFetch.first(where: { $0.week == week })?.over == true,
+                       let data = try? JSONEncoder().encode(pts) {
+                        FileBlobStore.shared.save(key: diskKey(cacheKey), data: data)
+                    }
+                } else if let last = leadersWeekPointsCache[cacheKey] {
+                    // ESPN hiccup (or a cancelled pull-to-refresh): keep the
+                    // last good week rather than wiping the board.
+                    perWeek[week] = last
+                }
+            }
+        }
+        var totals: [String: Double] = [:]
+        for (_, pts) in perWeek { for (pid, p) in pts { totals[pid, default: 0] += p } }
         if Task.isCancelled { return }
 
         let memberName = Dictionary(currentMembers.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
