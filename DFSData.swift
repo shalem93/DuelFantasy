@@ -5850,6 +5850,24 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                 print("[NHL-DFS-2.5] multi-game pool sources: classic + \(perGame.filter { !$0.isEmpty }.count)/\(includedGames.count) showdown slates → \(merged.count) DK players")
             }
 
+            // "Confirmed" (bots draft only confirmed players on a big slate)
+            // meant matched to the merged classic feed, which covered only
+            // part of the night — NYR/BOS/CAR/FLA had ZERO confirmed players
+            // on Sep 29, so no bot rostered anyone from those games. Anyone
+            // DK prices on tonight's classic master or a REAL showdown slate
+            // is on DK's board; count him.
+            let dkPricedNames = Set(merged.keys)
+            var newlyConfirmed = 0
+            sortedPlayers = sortedPlayers.map { p in
+                guard !p.isConfirmedActive,
+                      dkPricedNames.contains(RotoGrindersSalaryProvider.normalizeName(p.name)) else { return p }
+                var q = p
+                q.isConfirmedActive = true
+                newlyConfirmed += 1
+                return q
+            }
+            if newlyConfirmed > 0 { print("[NHL-DFS] \(newlyConfirmed) more players confirmed from DK classic/showdown boards") }
+
             // Showdowns DK doesn't run: price them from tonight's own
             // classic→showdown curve (fit on the games that have both), so
             // MTL@TOR's Matthews lands near $10.6K like the other games'
@@ -6720,6 +6738,7 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         // Goalie W (DK +6): not a box-score column. The winning team's goalie
         // of record, from the header, once the game is final.
         let winningGoalieID = BestBallScoringEngine.nhlWinningGoalieID(summary: payload)
+        let otLosingGoalieID = BestBallScoringEngine.nhlOTLosingGoalieID(summary: payload)
 
         for teamBlock in playersArr {
             guard let statistics = teamBlock["statistics"] as? [[String: Any]] else { continue }
@@ -6772,8 +6791,12 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let soColumn = intStat(["SO", "SHUTOUTS"])
                         let so = soColumn > 0 ? soColumn : (ga == 0 && gameFinal ? 1 : 0)
 
-                        // FanDuel Goalie: W*12 + SO*8 + SV*0.8 + GA*(-4)
-                        fantasy = Double(w) * 6.0 + Double(so) * 4.0 + Double(sv) * 0.7 - Double(ga) * 3.5
+                        // DraftKings goalie (shared engine): W 6 · SV 0.7 · GA −3.5 ·
+                        // SO +4 · OT loss +2 · 35+ saves +3.
+                        fantasy = BestBallScoringEngine.nhlGoaliePoints(
+                            win: w > 0, saves: sv, goalsAgainst: ga, shutout: so > 0,
+                            otLoss: otLosingGoalieID != nil && otLosingGoalieID == athleteID
+                        )
 
                         // Map into DFSPlayerLiveStats: points=SV, rebounds=GA, assists=W, steals=SO
                         // minutes="G" marks this player as a goalie for display purposes
@@ -6803,10 +6826,11 @@ nonisolated struct ESPNNHLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let sha = intStat(["SHA", "SHASSISTS", "SHORTHANDEDASSISTS"])
 
                         // FanDuel Skater: G*12 + A*8 + SOG*1.6 + BLK*1.6 + PPG*0.5 + PPA*0.5 + SHG*2 + SHA*2
-                        fantasy = Double(g) * 8.5 + Double(a) * 5.0
-                            + Double(sog) * 1.5 + Double(blk) * 1.3
-                            + Double(shg) * 2.0 + Double(sha) * 2.0
-                            + (g >= 3 ? 3.0 : 0.0)
+                        // DraftKings skater incl. bonuses (hat trick, 5+ SOG,
+                        // 3+ BLK, 3+ points) — shared with Best Ball.
+                        fantasy = BestBallScoringEngine.nhlSkaterPoints(
+                            goals: g, assists: a, sog: sog, blocks: blk, shPoints: shg + sha
+                        )
 
                         // Map into DFSPlayerLiveStats: points=G, rebounds=A, assists=SOG, steals=BLK
                         let stats = DFSPlayerLiveStats(
@@ -9597,10 +9621,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 // DraftKings skater: G 8.5 · A 5 · SOG 1.5 · BLK 1.3 · SH point +2 · hat trick +3.
                 // (In the gamelog endpoint "S" IS shots on goal — unlike the box score,
                 // there is no separate SOG column here. PP points carry no DK bonus.)
-                let fantasy = Double(g) * 8.5 + Double(a) * 5.0
-                    + Double(sog) * 1.5 + Double(blk) * 1.3
-                    + Double(shg) * 2.0 + Double(sha) * 2.0
-                    + (g >= 3 ? 3.0 : 0.0)
+                let fantasy = BestBallScoringEngine.nhlSkaterPoints(
+                    goals: g, assists: a, sog: sog, blocks: blk, shPoints: shg + sha
+                )
 
                 gameLogs.append(DFSPlayerGameLog(
                     id: eventID,

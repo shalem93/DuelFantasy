@@ -787,10 +787,11 @@ enum BestBallLineupConfig {
         case "NHL":
             return """
             NHL Skater Points:
-            G ×8.5 · A ×5 · SOG ×1.5 · BLK ×1.3 · SH pt +2 · Hat trick +3
+            G ×8.5 · A ×5 · SOG ×1.5 · BLK ×1.3 · SH pt +2
+            +3 each: hat trick · 5+ SOG · 3+ BLK · 3+ points
 
             NHL Goalie Points:
-            W ×6 · SV ×0.7 · GA ×−3.5 · Shutout +4 · OT loss +2
+            W ×6 · SV ×0.7 · GA ×−3.5 · Shutout +4 · OT loss +2 · 35+ saves +3
             """
         case "MLB" where scoringMode == .dingersOnly:
             return """
@@ -1065,9 +1066,14 @@ nonisolated enum BestBallScoringEngine {
 
     /// DraftKings NHL. Skaters: G 8.5, A 5, SOG 1.5, BLK 1.3, SH point +2,
     /// hat trick +3. Goalies: W 6, SV 0.7, GA -3.5, shutout +4, OT loss +2.
+    /// DraftKings NHL bonuses (+3 each): hat trick, 5+ shots on goal,
+    /// 3+ blocked shots, 3+ points.
     nonisolated static func nhlSkaterPoints(goals: Int, assists: Int, sog: Int, blocks: Int, shPoints: Int = 0) -> Double {
         var pts = Double(goals) * 8.5 + Double(assists) * 5.0 + Double(sog) * 1.5 + Double(blocks) * 1.3 + Double(shPoints) * 2.0
         if goals >= 3 { pts += 3.0 }
+        if sog >= 5 { pts += 3.0 }
+        if blocks >= 3 { pts += 3.0 }
+        if goals + assists >= 3 { pts += 3.0 }
         return pts
     }
     /// ESPN athlete id of the WINNING team's goalie of record in a final NHL
@@ -1075,12 +1081,26 @@ nonisolated enum BestBallScoringEngine {
     /// ice time. A goalie W isn't a box-score column; this is how DK's +6
     /// gets credited. nil while the game is live or the payload is short.
     nonisolated static func nhlWinningGoalieID(summary json: [String: Any]) -> String? {
+        nhlGoalieOfRecord(summary: json, winningSide: true)
+    }
+
+    /// The LOSING goalie of record when the game was decided in OT or a
+    /// shootout (DK's +2 overtime-loss bonus); nil for regulation losses.
+    nonisolated static func nhlOTLosingGoalieID(summary json: [String: Any]) -> String? {
+        guard let header = json["header"] as? [String: Any],
+              let comp = (header["competitions"] as? [[String: Any]])?.first,
+              let status = comp["status"] as? [String: Any],
+              (status["period"] as? Int ?? 0) > 3 else { return nil }
+        return nhlGoalieOfRecord(summary: json, winningSide: false)
+    }
+
+    private nonisolated static func nhlGoalieOfRecord(summary json: [String: Any], winningSide: Bool) -> String? {
         guard let header = json["header"] as? [String: Any],
               let comp = (header["competitions"] as? [[String: Any]])?.first,
               let competitors = comp["competitors"] as? [[String: Any]] else { return nil }
         let state = (((comp["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String) ?? "pre"
         guard state == "post" else { return nil }
-        guard let winner = competitors.first(where: { ($0["winner"] as? Bool) == true }),
+        guard let winner = competitors.first(where: { (($0["winner"] as? Bool) ?? false) == winningSide }),
               let winnerTeamID = (winner["team"] as? [String: Any])?["id"] as? String ?? ((winner["team"] as? [String: Any])?["id"] as? Int).map({ String($0) }),
               let box = json["boxscore"] as? [String: Any],
               let groups = box["players"] as? [[String: Any]] else { return nil }
@@ -1114,6 +1134,7 @@ nonisolated enum BestBallScoringEngine {
         if win { pts += 6.0 }
         if shutout { pts += 4.0 }
         if otLoss { pts += 2.0 }
+        if saves >= 35 { pts += 3.0 }   // DK 35+ saves bonus
         return pts
     }
 

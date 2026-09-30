@@ -246,7 +246,18 @@ nonisolated struct DFSBotGenerator: Sendable {
             //   SG 7.0 → excludes most bottom-six guys (typically 4-7 FPPG),
             //   keeps the value-tier $3.5K-$5K rotation regulars (8+ FPPG).
             //   Classic 8.0 → same effect on the wider 9-player roster.
-            projFloor = isSingleGame ? 7.0 : 8.0
+            //
+            // Those fixed floors were tuned on PLAYOFF pools. On a regular-
+            // season night (Sep 29 2026 opener) 338 of 353 skaters projected
+            // under 8.0, the main-slate bot pool collapsed to 19 players, and
+            // every bot fell through to a fallback that padded the G slot
+            // with the cheapest starter (Markstrom 100% owned). Cap the floor
+            // at the pool's 40th-percentile skater projection so it only
+            // ever trims the bottom of TONIGHT's pool.
+            let skaterProj = players.filter { $0.position != "G" && $0.projectedPoints > 0 }
+                .map(\.projectedPoints).sorted()
+            let p40 = skaterProj.isEmpty ? 0 : skaterProj[Int(Double(skaterProj.count) * 0.4)]
+            projFloor = min(isSingleGame ? 7.0 : 8.0, p40)
         } else if effectiveSport == "NFL" || effectiveSport == "CFB" {
             // Salary IS the signal for football (showdown weighting is
             // salary-based, preseason fades handle rest-risk). The generic
@@ -277,6 +288,14 @@ nonisolated struct DFSBotGenerator: Sendable {
         // skaters on a team are flagged active, we use that signal to exclude DNPs that
         // are technically still rostered (retired, healthy scratches, AHL assignments).
         let nhlHasRecencyData = effectiveSport == "NHL" && players.contains { $0.playedRecently }
+        // Games-played gate scaled to how far into the season we are. On
+        // opening night every skater has 0–1 GP, so the flat 30/40 GP floor
+        // emptied the NHL main bot pool to 19 players (10 of them goalies):
+        // every draft failed and the fallback padded the G slot with the
+        // cheapest goalie → Markstrom 100% owned. Half the most-played
+        // player's GP, capped at the old floor, keeps the call-up filter
+        // mid-season without wiping October.
+        let nhlMaxGP = effectiveSport == "NHL" ? (players.compactMap(\.gamesPlayed).max() ?? 0) : 0
 
         let eligible = players.filter { p in
             let status = p.injuryStatus ?? ""
@@ -288,7 +307,7 @@ nonisolated struct DFSBotGenerator: Sendable {
             // the projection-floor tightening pass:
             //   SG 40 GP → playoff rotation regulars only (~half a season)
             //   Classic 30 GP → established roster guys, not call-ups
-            let minGP = effectiveSport == "NHL" ? (isSingleGame ? 40 : 30) : 20
+            let minGP = effectiveSport == "NHL" ? min(isSingleGame ? 40 : 30, nhlMaxGP / 2) : 20
             if effectiveSport == "NHL", let gp = p.gamesPlayed, gp < minGP { isOut = true }
             // NHL: when recency data is available, require skaters to have played recently.
             // This catches DNPs that pass the GP threshold (retired mid-season, prolonged
@@ -338,7 +357,10 @@ nonisolated struct DFSBotGenerator: Sendable {
 
         // Strongly prefer confirmed active players (matched by real salary data).
         // NHL uses a lower threshold because RotoGrinders NHL pools are smaller.
-        let confirmed = eligible.filter { $0.isConfirmedActive }
+        // A confirmed starting goalie is always "confirmed" for the pool,
+        // whatever his salary match said — Shesterkin and Swayman sat at 0%
+        // because NYR/BOS prices hadn't matched.
+        let confirmed = eligible.filter { $0.isConfirmedActive || (effectiveSport == "NHL" && $0.position == "G" && $0.isStartingGoalie) }
         // Football "confirmed" = inferred depth-chart starter (QB1, RB1–2,
         // WR1–3, TE1 per team). A showdown has ~14 of them; a team without
         // a priced TE dips under lineupSize*2 and would fall back to the

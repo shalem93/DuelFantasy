@@ -944,6 +944,9 @@ struct DFSLobbyView: View {
                     scoringRow(label: "SH Goal Bonus", value: "+2 FPTS")
                     scoringRow(label: "SH Assist Bonus", value: "+2 FPTS")
                     scoringRow(label: "Hat Trick Bonus", value: "+3 FPTS")
+                    scoringRow(label: "5+ Shots on Goal Bonus", value: "+3 FPTS")
+                    scoringRow(label: "3+ Blocked Shots Bonus", value: "+3 FPTS")
+                    scoringRow(label: "3+ Points Bonus", value: "+3 FPTS")
                     Divider()
                     Text("Goalie Scoring")
                         .font(.caption.weight(.bold))
@@ -954,6 +957,7 @@ struct DFSLobbyView: View {
                     scoringRow(label: "Save", value: "+0.7 FPTS")
                     scoringRow(label: "Goal Against", value: "-3.5 FPTS")
                     scoringRow(label: "OT Loss", value: "+2 FPTS")
+                    scoringRow(label: "35+ Saves Bonus", value: "+3 FPTS")
                 case "PGA":
                     Text("Hole Scoring")
                         .font(.caption.weight(.bold))

@@ -2948,7 +2948,7 @@ final class DFSViewModel {
             let previousID = tournament?.id
             tournaments = slate.tournaments
             singleGamePlayers = slate.singleGamePlayers
-            await debugBotDiversitySim()
+            Task { await debugBotDiversitySim() }
             await debugGameLogDump()
             await debugOpenContest()
             await debugBestBallSportProbe()
@@ -3910,7 +3910,25 @@ final class DFSViewModel {
     /// stats, so diversity tuning can be measured instead of eyeballed.
     private func debugBotDiversitySim() async {
         let env = ProcessInfo.processInfo.environment
-        guard env["DF_DEBUG_BOTSIM"] == "1", env["DF_DEBUG_SPORT"] == sport else { return }
+        guard env["DF_DEBUG_BOTSIM"] == "1" || env["DF_DEBUG_BOTSIM"] == "main", env["DF_DEBUG_SPORT"] == sport else { return }
+        if env["DF_DEBUG_BOTSIM"] == "main" {
+            // Main/window slate variant: ownership per goalie is what matters.
+            // Runs before `players` is assigned — wait for the pool.
+            for _ in 0..<40 where players.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
+            guard let t = tournaments.first(where: { !$0.isSingleGame && $0.entryCount >= 2000 && (env["DF_DEBUG_BOTSIM_TID"] == nil || $0.id == env["DF_DEBUG_BOTSIM_TID"]) }) else { return }
+            let pool = computePool(for: t)
+            let lineups = await generateBotLineupsOffMain(
+                count: 2000, from: pool, salaryCap: t.salaryCap, lineupSize: t.lineupSize,
+                rosterSlots: t.rosterSlots, isSingleGame: false
+            )
+            var own: [String: Int] = [:]
+            for l in lineups { for id in l { own[id, default: 0] += 1 } }
+            print("[BOTSIM] \(t.id): pool \(pool.count), \(lineups.count) lineups, starters \(pool.filter { $0.position == "G" && $0.isStartingGoalie }.count)")
+            for g in pool where g.position == "G" {
+                print(String(format: "[BOTSIM]   G %@ %@ $%d start=%d proj=%.1f own=%.1f%%", g.name, g.team, g.salary, g.isStartingGoalie ? 1 : 0, g.projectedPoints, Double(own[g.id] ?? 0) / 20.0))
+            }
+            return
+        }
         guard let t = tournaments.first(where: { $0.isSingleGame && $0.entryCount >= 2000 }),
               let gid = t.gameID, let pool = singleGamePlayers[gid], !pool.isEmpty else {
             print("[BOTSIM] \(sport): no SG pool — tournaments \(tournaments.map(\.id)), sg pools \(singleGamePlayers.mapValues(\.count))")
