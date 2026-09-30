@@ -308,7 +308,11 @@ nonisolated struct DFSBotGenerator: Sendable {
             //   SG 40 GP → playoff rotation regulars only (~half a season)
             //   Classic 30 GP → established roster guys, not call-ups
             let minGP = effectiveSport == "NHL" ? min(isSingleGame ? 40 : 30, nhlMaxGP / 2) : 20
-            if effectiveSport == "NHL", let gp = p.gamesPlayed, gp < minGP { isOut = true }
+            // …but a player on tonight's DK board who dressed last game is in
+            // the lineup no matter his career GP — rookies (Martone $8.7K,
+            // McGroarty, Bump) sat at 0% owned behind the call-up filter.
+            let nhlConfirmedRegular = p.isConfirmedActive && p.playedRecently
+            if effectiveSport == "NHL", let gp = p.gamesPlayed, gp < minGP, !nhlConfirmedRegular { isOut = true }
             // NHL: when recency data is available, require skaters to have played recently.
             // This catches DNPs that pass the GP threshold (retired mid-season, prolonged
             // healthy scratch, etc.) — goalies are exempt since they cycle starts.
