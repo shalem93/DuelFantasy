@@ -629,7 +629,10 @@ struct BestBallRosterView: View {
                     let half = fx.period <= 1 ? "1st" : (fx.period == 2 ? "2nd" : "ET")
                     return ("\(half) \(fx.clock)\(score)", true)
                 }
-                let label = fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
+                let label: String = {
+                    if sport == "NHL" { return fx.period > 3 ? "OT" : "P\(max(1, fx.period))" }
+                    return fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
+                }()
                 return ("\(label) \(fx.clock)\(score)", true)
             case "post":
                 // Result from the player's team's side: "Final W 24-17" /

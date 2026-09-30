@@ -2326,7 +2326,16 @@ final class BestBallViewModel {
         case "NFL": sportPath = "football/nfl"
         case "CFB": sportPath = "football/college-football"
         case "MLB": sportPath = "baseball/mlb"
+        case "NHL": sportPath = "hockey/nhl"
+        case "NBA": sportPath = "basketball/nba"
         default: sportPath = nil
+        }
+        // The map is keyed by team abbreviation and shared across leagues:
+        // opening an NHL league after a CFB one showed Reinhart "FLA vs FAU
+        // Final W 66-21" (the Gators' game). Never keep another sport's map.
+        if let k = dayFixturesKey, !k.hasPrefix(league.sport + "|") {
+            dayFixtures = [:]
+            dayFixturesKey = nil
         }
         guard let sportPath else { return }
         let df = DateFormatter()

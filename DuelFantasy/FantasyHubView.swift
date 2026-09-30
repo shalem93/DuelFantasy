@@ -204,8 +204,17 @@ struct FantasyHubView: View {
             // field) — the card sat empty for ~30s and looked like it was
             // missing. Re-fires when auth lands so the mint/entry fetch has a token.
             .task(id: mlbPostseasonTiersViewModel.accessToken) {
+                // Wait for auth: a token-less first load found no entry,
+                // marked itself done, and never looked again — a submitted
+                // entry was missing from ACTIVE CONTESTS all night.
+                guard mlbPostseasonTiersViewModel.accessToken != nil else { return }
                 if !mlbPostseasonTiersViewModel.hasAttemptedLoad || mlbPostseasonTiersViewModel.tournament == nil {
                     await mlbPostseasonTiersViewModel.loadTournament()
+                }
+                await mlbPostseasonTiersViewModel.restoreUserPicksIfMissing()
+                // Live standings/score so the card has a rank.
+                if mlbPostseasonTiersViewModel.hasSubmitted, mlbPostseasonTiersViewModel.isLocked {
+                    await mlbPostseasonTiersViewModel.refreshLive()
                 }
             }
             .task(id: survivorViewModel.accessToken) {
