@@ -2421,7 +2421,7 @@ final class DFSViewModel {
         if keepField { LockedTournamentDiskCache.remove(tid) }
         _ = await settleUnsettledPastTournament(
             tournamentID: tid, userEntry: myEntry, token: token,
-            userID: uid, forceRegenerateBots: !keepField
+            userID: uid, forceRegenerateBots: !keepField, replaceLocalHistory: true
         )
         print("[DFS-\(sport)] Admin \(keepField ? "re-score" : "re-grade") for \(tid) — reversed \(staleRR) RR, re-settled via past-event path")
     }
@@ -9591,7 +9591,8 @@ final class DFSViewModel {
         token: String,
         userID: String,
         forceRegenerateBots: Bool = false,
-        persistResults: Bool = true
+        persistResults: Bool = true,
+        replaceLocalHistory: Bool = false
     ) async -> [DFSTournamentResultRecord]? {
         PerfBreadcrumb.set("dfs.settlePast \(tournamentID)")
         // Prevent concurrent settlements of the same tournament
@@ -10761,9 +10762,17 @@ final class DFSViewModel {
         // Create dfsHistory entries for user lineups that aren't recorded yet.
         // For multi-lineup tournaments, live settlement may have only recorded ONE lineup
         // (the active one), so we need to create entries for the remaining lineups.
-        let existingHistoryForTournament = dfsHistory.filter { $0.tournamentId == tournamentID }
+        // Admin re-grade: the stale rows it removed up front come straight
+        // back before we get here — ContentView's history fan-out is a UNION
+        // of every VM's blob, so a removal never survives the next onChange.
+        // The "already recorded → skip" gate below then kept the old +1000
+        // locally while the server got the corrected +45: home pill stale,
+        // contest standings right. Treat the tournament as unrecorded and
+        // drop the old rows in the same write as the new ones.
+        let existingHistoryForTournament = replaceLocalHistory
+            ? [] : dfsHistory.filter { $0.tournamentId == tournamentID }
         let existingLineupNumbers = Set(existingHistoryForTournament.compactMap { $0.lineupNumber })
-        let fullyRecorded = settledTournaments.contains(tournamentID)
+        let fullyRecorded = !replaceLocalHistory && settledTournaments.contains(tournamentID)
             && existingHistoryForTournament.count >= allUserEntries.count
 
         let userFieldEntries = field.enumerated().filter { $0.element.isCurrentUser }
@@ -10795,6 +10804,11 @@ final class DFSViewModel {
             if !newResults.isEmpty {
                 rrScore += totalRRDelta
                 var updatedHistory = dfsHistory
+                if replaceLocalHistory {
+                    let stale = updatedHistory.filter { $0.tournamentId == tournamentID }
+                    updatedHistory.removeAll { $0.tournamentId == tournamentID }
+                    print("[DFS-\(sport)] re-grade \(tournamentID): replaced \(stale.count) local rows (RR \(stale.reduce(0) { $0 + $1.rrDelta })) with \(newResults.count) (RR \(totalRRDelta))")
+                }
                 updatedHistory.append(contentsOf: newResults)
                 updatedHistory.sort { $0.loggedAt > $1.loggedAt }
                 dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(500)))
