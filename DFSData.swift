@@ -666,7 +666,11 @@ func buildMultiTournamentSlate(
             }
             .map { player in
                 let sgSalary: Int
-                if let showdown = showdownSalaries,
+                // This game's own DK showdown prices first — MLB only ships the
+                // per-game map, and reading just the flat `showdownSalaries`
+                // here priced a 1-game playoff day off the curve (five hitters
+                // pinned at the $11,000 cap, Nola above DK's real top).
+                if let showdown = perGameShowdownSalaries?[game.id] ?? showdownSalaries,
                    let dkPrice = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: showdown) {
                     sgSalary = dkPrice
                 } else if isMLBSlate && player.position.uppercased() == "SP" {
@@ -694,6 +698,8 @@ func buildMultiTournamentSlate(
                 return sgPlayer
             }
             .sorted(by: { $0.salary > $1.salary })
+        let sgSource = perGameShowdownSalaries?[game.id] != nil ? "per-game DK showdown" : (showdownSalaries != nil ? "flat showdown map" : "curve")
+        print("[DFS-Slate] \(game.awayTeam) @ \(game.homeTeam) (1-game day): \(sgPool.count) showdown players priced from \(sgSource); top: \(sgPool.prefix(4).map { "\($0.name) $\($0.salary)" }.joined(separator: ", "))")
         sgPlayers[game.id] = sgPool
         for size in fieldSizes {
             tournaments.append(DFSTournament(

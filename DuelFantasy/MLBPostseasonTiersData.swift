@@ -184,7 +184,11 @@ nonisolated struct ESPNMLBPostseasonTiersDataProvider: PlayoffTiersDataProviding
                 }
             }
         }
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/teams/\(team.id)/athletes/statistics"),
+        // Pin the REGULAR season: once the postseason starts this endpoint
+        // defaults to postseason totals (2 games played), the ≥40-game /
+        // ≥8-start gates then empty the pool, and every submitted pick for a
+        // player who dropped out rendered as "No pick".
+        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/teams/\(team.id)/athletes/statistics?season=\(MLBPostseasonTiers.year)&seasontype=2"),
               let (data, _) = try? await session.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = json["results"] as? [[String: Any]] else { return [] }

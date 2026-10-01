@@ -389,6 +389,17 @@ final class PlayoffTiersViewModel {
             }
             if let player = foundPlayer {
                 userPicks[pick.tier] = player
+            } else {
+                // The submitted pick is the record of truth; a pool that no
+                // longer carries the player (feed hiccup, roster move) must
+                // not render the slot as "No pick". Scores still key by id.
+                userPicks[pick.tier] = PlayoffTiersPlayer(
+                    id: pick.playerID, name: pick.playerName, team: pick.playerTeam,
+                    position: "", tier: pick.tier, projectedPoints: 0,
+                    gamesPlayed: 0, totalFantasyPoints: livePlayerPoints[pick.playerID] ?? 0,
+                    perGameAvg: 0, imageURL: nil, isEliminated: eliminatedTeams.contains(pick.playerTeam)
+                )
+                print("[PlayoffTiers] pick \(pick.playerName) (tier \(pick.tier)) not in the current pool — kept from the entry")
             }
         }
         print("[PlayoffTiers] Restored \(userPicks.count) picks via late-bind fetch")
