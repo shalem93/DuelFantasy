@@ -587,7 +587,15 @@ final class DFSViewModel {
     }
 
     // MARK: - Persisted History (synced from AppStorage in ContentView)
-    var dfsHistoryData: Data = Data()
+    /// Rows kept per history blob. Was 500 — with more contests than that the
+    /// oldest fell off the end, so "Played" stuck at 500 and their RR vanished
+    /// from every total. The blob lives on disk (FileBlob), not UserDefaults.
+    static let historyRowCap = 5000
+    var dfsHistoryData: Data = Data() {
+        didSet { if dfsHistoryData != oldValue { dfsHistoryVersion &+= 1 } }
+    }
+    /// Cheap change counter for memoizing derived totals across VMs.
+    private(set) var dfsHistoryVersion: Int = 0
     var settledTournamentData: Data = Data()  // persisted Set<String> of settled tournament IDs
 
     // MARK: - Auth (synced from ContentView)
@@ -6057,7 +6065,7 @@ final class DFSViewModel {
             }
             var updated = dfsHistory
             updated.removeAll { $0.tournamentId == badTID }
-            dfsHistoryData = encodedDFSHistory(Array(updated.prefix(500)))
+            dfsHistoryData = encodedDFSHistory(Array(updated.prefix(Self.historyRowCap)))
             if var result = latestResult {
                 result = DFSResult(
                     id: result.id, tournamentTitle: result.tournamentTitle,
@@ -6156,7 +6164,7 @@ final class DFSViewModel {
             latestResult = pushed
             var updated = dfsHistory
             updated.insert(pushed, at: 0)
-            dfsHistoryData = encodedDFSHistory(Array(updated.prefix(500)))
+            dfsHistoryData = encodedDFSHistory(Array(updated.prefix(Self.historyRowCap)))
             return
         }
 
@@ -6273,7 +6281,7 @@ final class DFSViewModel {
             }
         }
 
-        dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(500)))
+        dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(Self.historyRowCap)))
 
         // Persist full leaderboard to Supabase
         await persistLeaderboardToServer(
@@ -8978,7 +8986,7 @@ final class DFSViewModel {
                     if didChange {
                         updated.append(contentsOf: newEntries)
                         updated.sort { $0.loggedAt > $1.loggedAt }
-                        dfsHistoryData = encodedDFSHistory(Array(updated.prefix(500)))
+                        dfsHistoryData = encodedDFSHistory(Array(updated.prefix(Self.historyRowCap)))
                     }
                 }
 
@@ -10811,7 +10819,7 @@ final class DFSViewModel {
                 }
                 updatedHistory.append(contentsOf: newResults)
                 updatedHistory.sort { $0.loggedAt > $1.loggedAt }
-                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(500)))
+                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(Self.historyRowCap)))
             }
         }
         // Build result records for ALL entries and persist to server
@@ -11476,7 +11484,7 @@ final class DFSViewModel {
                 var updatedHistory = dfsHistory
                 updatedHistory.append(contentsOf: newResults)
                 updatedHistory.sort { $0.loggedAt > $1.loggedAt }
-                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(500)))
+                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(Self.historyRowCap)))
             }
         }
         // Build result records for ALL entries and persist to server
@@ -11575,7 +11583,7 @@ final class DFSViewModel {
             }
             if updatedHistory.count != dfsHistory.count {
                 updatedHistory.sort { $0.loggedAt > $1.loggedAt }
-                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(500)))
+                dfsHistoryData = encodedDFSHistory(Array(updatedHistory.prefix(Self.historyRowCap)))
             }
         } catch {
             print("[DFS] Failed to fetch result for tournament \(tournamentID): \(error.localizedDescription)")
@@ -11647,9 +11655,7 @@ final class DFSViewModel {
         await healPrematurePGASettlements()
 
         do {
-            let serverResults = try await SupabaseService.shared.fetchUserDFSHistory(
-                userID: userID, limit: 500, accessToken: token
-            )
+            let serverResults = try await Self.fetchAllUserDFSHistory(userID: userID, accessToken: token)
             if serverResults.isEmpty { return }
 
             // The tournament-metadata fetch is resilient: if it times out or
@@ -11684,6 +11690,21 @@ final class DFSViewModel {
     /// stale and any subsequent `.onChange(of: dfsHistoryData)` fan-out
     /// overwrites the freshly-ingested per-VM data with the pre-sync blob.
     @MainActor
+    /// Every result row for the user, newest first, paged in 1000s (the
+    /// server caps a single request at 1000 rows) up to `historyRowCap`.
+    static func fetchAllUserDFSHistory(userID: String, accessToken: String) async throws -> [DFSTournamentResultRecord] {
+        let page = 1000
+        var out: [DFSTournamentResultRecord] = []
+        while out.count < historyRowCap {
+            let batch = try await SupabaseService.shared.fetchUserDFSHistory(
+                userID: userID, limit: page, offset: out.count, accessToken: accessToken
+            )
+            out.append(contentsOf: batch)
+            if batch.count < page { break }
+        }
+        return out
+    }
+
     static func syncAllSportsHistoryFromServer(
         vms: [DFSViewModel],
         userID: String,
@@ -11705,9 +11726,7 @@ final class DFSViewModel {
 
         let serverResults: [DFSTournamentResultRecord]
         do {
-            serverResults = try await SupabaseService.shared.fetchUserDFSHistory(
-                userID: userID, limit: 500, accessToken: accessToken
-            )
+            serverResults = try await Self.fetchAllUserDFSHistory(userID: userID, accessToken: accessToken)
         } catch {
             print("[DFS-SharedSync] fetchUserDFSHistory failed: \(error.localizedDescription)")
             return
@@ -11717,12 +11736,21 @@ final class DFSViewModel {
             return
         }
 
-        let tournaments: [DFSTournamentRecord]
+        var tournaments: [DFSTournamentRecord]
         do {
             tournaments = try await SupabaseService.shared.fetchRecentTournaments(accessToken: accessToken)
         } catch {
             print("[DFS-SharedSync] fetchRecentTournaments failed (\(error.localizedDescription)) — proceeding with empty metadata")
             tournaments = []
+        }
+        // The recent-200 metadata misses older contests (history now keeps
+        // thousands of rows); fetch the rest by id so they don't import as
+        // a bare "Tournament".
+        let known = Set(tournaments.map(\.id))
+        let missing = Array(Set(serverResults.map(\.tournamentID)).subtracting(known))
+        if !missing.isEmpty,
+           let extra = try? await SupabaseService.shared.fetchTournaments(ids: missing, accessToken: accessToken) {
+            tournaments.append(contentsOf: extra)
         }
 
         // Dispatch the slice to each VM in parallel. No network here —
@@ -11811,7 +11839,7 @@ final class DFSViewModel {
             }.map { $0.value }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            let blob = (try? encoder.encode(Array(merged.prefix(500)))) ?? Data()
+            let blob = (try? encoder.encode(Array(merged.prefix(Self.historyRowCap)))) ?? Data()
             print("[DFS-SharedSync] merged history: \(merged.count) rows across \(vms.count) VMs (canonical-owner filter applied)")
             onMergedHistory(blob)
         }
@@ -12069,7 +12097,7 @@ final class DFSViewModel {
                 var merged = localHistory
                 merged.append(contentsOf: newEntries)
                 merged.sort { $0.loggedAt > $1.loggedAt }
-                dfsHistoryData = encodedDFSHistory(Array(merged.prefix(500)))
+                dfsHistoryData = encodedDFSHistory(Array(merged.prefix(Self.historyRowCap)))
             }
 
             // Cleanup pass: trim local history rows that exceed the server's
@@ -12999,7 +13027,7 @@ final class DFSViewModel {
 
     private func encodedDFSHistory(_ value: [DFSResult]) -> Data {
         let cleaned = deduplicatedHistory(value)
-        return (try? JSONEncoder().encode(Array(cleaned.prefix(500)))) ?? Data()
+        return (try? JSONEncoder().encode(Array(cleaned.prefix(Self.historyRowCap)))) ?? Data()
     }
 
     /// Public entry point for one-time cleanup of raw history data (used by ContentView on init).

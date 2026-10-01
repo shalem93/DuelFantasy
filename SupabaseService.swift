@@ -1933,6 +1933,23 @@ nonisolated final class SupabaseService {
         return records
     }
 
+    /// Tournament metadata for specific ids, in batches that keep the URL short.
+    func fetchTournaments(ids: [String], accessToken: String) async throws -> [DFSTournamentRecord] {
+        var out: [DFSTournamentRecord] = []
+        for chunk in stride(from: 0, to: ids.count, by: 100).map({ Array(ids[$0..<min($0 + 100, ids.count)]) }) {
+            var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournaments"), resolvingAgainstBaseURL: false)
+            components?.queryItems = [
+                URLQueryItem(name: "id", value: "in.(\(chunk.joined(separator: ",")))"),
+                // Never select the field blob here (same reason as fetchRecentTournaments).
+                URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game")
+            ]
+            guard let url = components?.url else { throw URLError(.badURL) }
+            let batch: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+            out.append(contentsOf: batch)
+        }
+        return out
+    }
+
     func fetchProfiles(userIDs: [String], accessToken: String) async throws -> [DFSProfileRecord] {
         guard !userIDs.isEmpty else { return [] }
         let joined = userIDs.joined(separator: ",")

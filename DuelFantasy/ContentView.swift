@@ -523,7 +523,26 @@ struct ContentView: View {
     /// history), so Pick'em screen showed e.g. "+366" while the Contests
     /// page (which already merges all sports) showed "+501". The mismatch
     /// was the difference between NBA-only and full cross-sport totals.
+    /// Memo for `dfsRRDelta`: 13 VMs × up to `historyRowCap` rows with a regex
+    /// per row is too much to redo on every body evaluation of the pill.
+    private final class DFSRRMemo { var key: [Int] = []; var value: Int = 0; var primed = false }
+    @State private var dfsRRMemo = DFSRRMemo()
+
     private var dfsRRDelta: Int {
+        let sources: [DFSViewModel] = [
+            dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
+            eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
+            ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
+            ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
+        ]
+        let key = sources.map(\.dfsHistoryVersion)
+        if dfsRRMemo.primed && dfsRRMemo.key == key { return dfsRRMemo.value }
+        let value = computeDFSRRDelta()
+        dfsRRMemo.key = key; dfsRRMemo.value = value; dfsRRMemo.primed = true
+        return value
+    }
+
+    private func computeDFSRRDelta() -> Int {
         let sources: [DFSViewModel] = [
             dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
             eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
@@ -593,8 +612,12 @@ struct ContentView: View {
     /// connection), show the post-settle snapshot from last session so the
     /// number is correct from the first frame; switch to live once settled.
     private var shownDfsRR: Int {
-        if dfsSettleReady || lastStableDfsRR == Int.min { return dfsRRDelta }
-        return lastStableDfsRR
+        // Live, always. Every VM gets the on-disk history blob synchronously in
+        // syncAuthToViewModel, so this is right from the first frame — the same
+        // derivation My Contests shows. The old "disk snapshot until the launch
+        // settle sweep finishes" gate showed last session's number for minutes
+        // and never picked up a re-grade done before the sweep completed.
+        dfsRRDelta
     }
 
     /// Diagnostic: dump the per-sport row breakdown + the WC/PGA rows in detail
@@ -946,18 +969,6 @@ struct ContentView: View {
             // as the user starts scrolling Pick'em, and thirteen sports'
             // settlement chunks saturated the main actor.
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            // Safety valve: if the sweep below hasn't finished in two minutes
-            // (a hung provider, a slow phone), stop pinning the home pill to
-            // last session's snapshot — a live number that may still tick up
-            // beats a stale one that never changes.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 120_000_000_000)
-                if !dfsSettleReady {
-                    print("[RR] launch settle sweep still running after 120s — showing live DFS RR")
-                    dfsSettleReady = true
-                    lastStableDfsRR = dfsRRDelta
-                }
-            }
             while !Task.isCancelled {
                 // Every sport's slate loads CONCURRENTLY, in parallel with the
                 // settle sweep below. Serial loads meant UFC/WNBA/NASCAR (last
@@ -1295,21 +1306,8 @@ struct ContentView: View {
         }
     }
 
-    /// Keep the persisted home-pill snapshot in step with the live DFS total
-    /// once the launch settle has finished. It used to be written ONLY at
-    /// launch-settle-done, so an admin re-grade (or any settlement) later in
-    /// the session left last session's number on disk — the next cold launch
-    /// showed the stale "+1000" until the whole 13-sport sweep re-ran, while
-    /// My Contests (live-derived) already showed the corrected row.
-    private func refreshStableDfsRRSnapshot() {
-        guard dfsSettleReady else { return }
-        let live = dfsRRDelta
-        if lastStableDfsRR != live { lastStableDfsRR = live }
-    }
-
     private func syncRRScore(_ value: Int) {
         if rrScore != value { rrScore = value }
-        refreshStableDfsRRSnapshot()
         for vm in [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
                    eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
                    nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel,
@@ -1354,7 +1352,7 @@ struct ContentView: View {
         }.map(\.value)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let blob = (try? encoder.encode(Array(merged.prefix(500)))) ?? Data()
+        let blob = (try? encoder.encode(Array(merged.prefix(DFSViewModel.historyRowCap)))) ?? Data()
         guard !blob.isEmpty, blob != dfsHistoryData else { return }
         syncHistoryData(blob)
     }
@@ -1383,7 +1381,6 @@ struct ContentView: View {
         if tennisBracketViewModel.dfsHistoryData != value { tennisBracketViewModel.dfsHistoryData = value }
         if golfTiersViewModel.dfsHistoryData != value { golfTiersViewModel.dfsHistoryData = value }
         if soccerTiersViewModel.dfsHistoryData != value { soccerTiersViewModel.dfsHistoryData = value }
-        refreshStableDfsRRSnapshot()
     }
 
     /// Write-back path for the per-VM settled-set observers. Same
