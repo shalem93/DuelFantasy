@@ -418,6 +418,22 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             showdownOnlyGames.append(game)
             perGameShowdown[game.id] = sdSalaries
         }
+        // Covered (classic) games need their OWN DK showdown prices too —
+        // without them the single-game pool priced off the classic→showdown
+        // curve (PITT@VT: $4K floor and Heintschel $10.1K where DK has a $1K
+        // floor and $11K). Carry-over games keep their existing prices.
+        await withTaskGroup(of: (String, [String: Int]).self) { group in
+            for game in coveredGames where !carryOverIDs.contains(game.id) {
+                group.addTask {
+                    let sd = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
+                        sport: "cfb", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam,
+                        startTime: game.startTime
+                    )
+                    return (game.id, sd)
+                }
+            }
+            for await (gid, sd) in group where !sd.isEmpty { perGameShowdown[gid] = sd }
+        }
         let showdownOnlyIDs = Set(showdownOnlyGames.map(\.id))
         if showdownOnlyDay, showdownOnlyGames.isEmpty {
             throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])
@@ -474,7 +490,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             tournaments: tournaments,
             includedGames: coveredGames + showdownOnlyGames,
             players: coveredPlayers,
-            singleGamePlayers: sgPlayers
+            singleGamePlayers: sgPlayers,
+            // Lets a pre-lock contest replace a curve-priced server snapshot.
+            realShowdownGameIDs: Set(perGameShowdown.keys)
         )
         NCAAFBSlateCache.shared.set(slate)
         return slate

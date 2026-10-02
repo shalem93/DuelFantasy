@@ -793,6 +793,12 @@ func buildMultiTournamentSlate(
         }
         let gamePlayers = (mainPlayers + showdownOnlyPlayers)
             .filter { $0.gameID == game.id }
+            // CFB with a real DK showdown for this game: only DK-priced
+            // players belong in it (no curve-priced extras).
+            .filter { player in
+                guard league.uppercased() == "CFB", let sd = perGameShowdownSalaries?[game.id] else { return true }
+                return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd) != nil
+            }
             // MLB showdown matches DK: include the game's two probable
             // starters (the main pool only carries probable SPs) but no
             // relievers.
