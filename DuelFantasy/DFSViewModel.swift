@@ -738,7 +738,15 @@ final class DFSViewModel {
         if let cached = activePlayersCache, cached.key == key { return cached.value }
         PerfBreadcrumb.set("dfs.activePlayers rebuild \(sport)")
         let basePool = computeActivePool()
+        var seenIDs = Set<String>()
+        // One row per id: a golfer reaching the pool from two sources
+        // (Eckroat) rendered twice in Your Lineup, and duplicate ids also
+        // break ForEach identity and the id-keyed dictionaries downstream.
         let value = applyCanonicalSalaries(to: normalizeMLBTwoWayBatters(basePool))
+            .filter { seenIDs.insert($0.id).inserted }
+        if value.count < basePool.count {
+            print("[DFS-\(sport)] activePlayers: dropped \(basePool.count - value.count) duplicate-id rows")
+        }
         // computeActivePool may have written the SG conversion cache (bumping
         // poolRevision) — re-read the key so this memo isn't instantly stale.
         activePlayersCache = ("\(poolRevision)|\(activeTournamentID ?? "-")|\(activeLineupNumber)", value)
