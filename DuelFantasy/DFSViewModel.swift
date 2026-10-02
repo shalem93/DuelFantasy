@@ -926,10 +926,10 @@ final class DFSViewModel {
     /// though the pool now had DK's real prices. When this game's pool is
     /// real-DK-priced, the contest isn't locked, and the snapshot disagrees
     /// on several players, hand back the pool's prices as the new canonical.
-    private func freshCanonicalSalaries(for tournamentID: String, server: [String: Int]) -> [String: Int]? {
+    private func freshCanonicalSalaries(for tournamentID: String, server: [String: Int], allowLocked: Bool = false) -> [String: Int]? {
         guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
               let gid = t.gameID, realShowdownGameIDs.contains(gid),
-              !isTournamentLocked(t),
+              allowLocked || !isTournamentLocked(t),
               let pool = singleGamePlayers[gid], !pool.isEmpty else { return nil }
         let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
         let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
@@ -10078,7 +10078,20 @@ final class DFSViewModel {
         }
 
         // serverTournament already fetched above (carries salaries + bot field).
-        let tournamentSalaries = serverTournament?.playerSalaries ?? [:]
+        var tournamentSalaries = serverTournament?.playerSalaries ?? [:]
+        // Admin re-grade rebuilding the bot field: if the snapshot was frozen
+        // off the price curve (first submit landed before DK's showdown slate
+        // was up — PHI@ATL bots carried Harper/Schwarber at $11,000), rebuild
+        // from DK's real pregame showdown prices instead. Prices are pregame
+        // info, so this stays outcome-blind.
+        if forceRegenerateBots,
+           let fresh = freshCanonicalSalaries(for: tournamentID, server: tournamentSalaries, allowLocked: true) {
+            tournamentSalaries = fresh
+            tournamentPlayerSalaries[tournamentID] = fresh
+            if let t = tournaments.first(where: { $0.id == tournamentID }) {
+                await pushCanonicalSalaries(fresh, tournament: t, token: token)
+            }
+        }
         let userStoredSalaries = userEntry.lineupPlayerSalaries ?? [:]
 
         // Resolve names for saved bot lineups — their player IDs may not be
