@@ -143,6 +143,8 @@ final class DFSViewModel {
     }
     /// Per-game single-game player pools with adjusted salaries, keyed by ESPN event ID
     var singleGamePlayers: [String: [DFSPlayer]] = [:] { didSet { poolRevision &+= 1 } }
+    /// Games whose SG pool carries DK's real showdown prices (see DFSSlate).
+    var realShowdownGameIDs: Set<String> = []
     /// Tracks which tournament IDs the user has entered today (for entry limit enforcement)
     var enteredTournamentIDs: Set<String> = [] { didSet { poolRevision &+= 1 } }
     /// Cached entry records for all of the user's entries today (keyed by tournament ID).
@@ -915,6 +917,35 @@ final class DFSViewModel {
             return eveningPlayers
         }
         return players
+    }
+
+    /// Pre-lock: the server's frozen price snapshot is written by the FIRST
+    /// submit of the day. On a 1-game MLB day that happened before DK's
+    /// showdown slate was up, so the snapshot carried curve prices (Harper
+    /// $11,000, Nola $13,300) and every later edit got pinned to them even
+    /// though the pool now had DK's real prices. When this game's pool is
+    /// real-DK-priced, the contest isn't locked, and the snapshot disagrees
+    /// on several players, hand back the pool's prices as the new canonical.
+    private func freshCanonicalSalaries(for tournamentID: String, server: [String: Int]) -> [String: Int]? {
+        guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
+              let gid = t.gameID, realShowdownGameIDs.contains(gid),
+              !isTournamentLocked(t),
+              let pool = singleGamePlayers[gid], !pool.isEmpty else { return nil }
+        let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
+        guard moved >= 3 else { return nil }
+        print("[DFS-\(sport)] \(tournamentID): server price snapshot is stale (\(moved) players differ from DK showdown) — replacing pre-lock")
+        return local
+    }
+
+    private func pushCanonicalSalaries(_ salaries: [String: Int], tournament t: DFSTournament, token: String) async {
+        let record = DFSTournamentRecord(
+            id: t.id, title: t.title, league: t.league,
+            lockTime: lockTimeForTournament(t), playerSalaries: salaries,
+            isSingleGame: t.isSingleGame, playerPositions: nil, windowGameIDs: t.windowGameIDs
+        )
+        do { try await SupabaseService.shared.upsertTournament(record: record, accessToken: token) }
+        catch { print("[DFS-\(sport)] \(t.id): failed to push refreshed price snapshot: \(error.localizedDescription)") }
     }
 
     /// Apply the contest's frozen salary snapshot to a player pool. This keeps
@@ -2972,6 +3003,7 @@ final class DFSViewModel {
             let previousID = tournament?.id
             tournaments = slate.tournaments
             singleGamePlayers = slate.singleGamePlayers
+            realShowdownGameIDs = slate.realShowdownGameIDs
             Task { await debugBotDiversitySim() }
             Task { await debugSlotRepro() }
             await debugGameLogDump()
@@ -4856,7 +4888,12 @@ final class DFSViewModel {
                 let serverTournament = await fetchTournamentRecordCached(tournament.id, token: token).record
                 adoptServerWindow(serverTournament, tournamentID: tournament.id)
                 if let sals = serverTournament?.playerSalaries, !sals.isEmpty {
-                    tournamentPlayerSalaries[tournament.id] = sals
+                    if let fresh = freshCanonicalSalaries(for: tournament.id, server: sals) {
+                        tournamentPlayerSalaries[tournament.id] = fresh
+                        await pushCanonicalSalaries(fresh, tournament: tournament, token: token)
+                    } else {
+                        tournamentPlayerSalaries[tournament.id] = sals
+                    }
                 }
                 // Grade with the captain/showdown format this slate was DRAFTED
                 // as, not a re-derived guess. If the persisted flag disagrees
@@ -7233,6 +7270,8 @@ final class DFSViewModel {
                 let serverCanonical = existingTournament?.playerSalaries ?? [:]
                 let serverCanonicalIsValid: Bool = {
                     guard serverCanonical.count >= 5 else { return false }
+                    // Stale curve snapshot vs. real DK prices in hand → rewrite it.
+                    if freshCanonicalSalaries(for: resolvedTournamentID, server: serverCanonical) != nil { return false }
                     let distinctVals = Set(serverCanonical.values).count
                     // RG slates have many distinct salary values; a
                     // fallback "everyone at floor" looks like 1-3 values.

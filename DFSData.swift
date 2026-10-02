@@ -103,6 +103,10 @@ struct DFSSlate {
     let players: [DFSPlayer]
     /// Per-game player pools with adjusted single-game salaries, keyed by ESPN event ID
     let singleGamePlayers: [String: [DFSPlayer]]
+    /// Games whose single-game pool is priced from DK's own showdown slate
+    /// (not the classic→showdown curve). Lets a pre-lock contest replace a
+    /// server price snapshot that was frozen off the curve.
+    var realShowdownGameIDs: Set<String> = []
 
     /// Convenience: the first (main) tournament, for backward compatibility
     var tournament: DFSTournament { tournaments.first! }
@@ -115,11 +119,12 @@ struct DFSSlate {
         self.singleGamePlayers = [:]
     }
 
-    init(tournaments: [DFSTournament], includedGames: [DFSSlateGame], players: [DFSPlayer], singleGamePlayers: [String: [DFSPlayer]] = [:]) {
+    init(tournaments: [DFSTournament], includedGames: [DFSSlateGame], players: [DFSPlayer], singleGamePlayers: [String: [DFSPlayer]] = [:], realShowdownGameIDs: Set<String> = []) {
         self.tournaments = tournaments
         self.includedGames = includedGames
         self.players = players
         self.singleGamePlayers = singleGamePlayers
+        self.realShowdownGameIDs = realShowdownGameIDs
     }
 }
 
@@ -4042,7 +4047,8 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
             tournaments: tournaments,
             includedGames: includedGames,
             players: sortedPlayersFiltered,
-            singleGamePlayers: sgPlayers
+            singleGamePlayers: sgPlayers,
+            realShowdownGameIDs: Set(mlbPerGameShowdownSalaries.keys)
         )
         return slate
     }
