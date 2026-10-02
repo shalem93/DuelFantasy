@@ -2345,6 +2345,24 @@ actor RotoGrindersSalaryProvider {
         return best.map { (key: $0.key, value: $0.value) }
     }
 
+    /// ESPN team code → DK/RG codes for the same team that a prefix check
+    /// misses (Northwestern: ESPN "NU", DK "NW" — PSU@NW priced off the curve).
+    static let teamCodeAliases: [String: Set<String>] = [
+        "NU": ["NW", "NWU"], "NW": ["NU"],
+        "UCONN": ["CONN"], "CONN": ["UCONN"],
+        "M-OH": ["MIAOH", "MOH"], "MIAOH": ["M-OH", "MOH"],
+        "TA&M": ["TAMU", "TXAM"], "TAMU": ["TA&M"],
+        "OLEMISS": ["MISS"], "MISS": ["OLEMISS"],
+    ]
+
+    nonisolated static func teamCodesMatch(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        if a.hasPrefix(b) || b.hasPrefix(a) { return true }
+        if let alias = teamCodeAliases[a], alias.contains(b) { return true }
+        if let alias = teamCodeAliases[b], alias.contains(a) { return true }
+        return false
+    }
+
     func fetchShowdownSalariesForGame(
         sport: String,
         awayHashtag: String,
@@ -2364,11 +2382,7 @@ actor RotoGrindersSalaryProvider {
         // NY↔NYK, SA↔SAS, MIA↔MIA, etc. without false positives between
         // similarly-prefixed but distinct teams (NBA codes are unique in
         // their first 2-3 chars within any given matchup).
-        func codesMatch(_ a: String, _ b: String) -> Bool {
-            if a == b { return true }
-            if a.hasPrefix(b) || b.hasPrefix(a) { return true }
-            return false
-        }
+        func codesMatch(_ a: String, _ b: String) -> Bool { Self.teamCodesMatch(a, b) }
         func teamsMatch(_ g: RGSlateGame) -> Bool {
             guard let a = g.teamAwayHashtag?.uppercased(),
                   let h = g.teamHomeHashtag?.uppercased() else { return false }
@@ -2847,11 +2861,7 @@ actor RotoGrindersSalaryProvider {
         // NY↔NYK, SA↔SAS, MIA↔MIA, etc. without false positives between
         // similarly-prefixed but distinct teams (NBA codes are unique in
         // their first 2-3 chars within any given matchup).
-        func codesMatch(_ a: String, _ b: String) -> Bool {
-            if a == b { return true }
-            if a.hasPrefix(b) || b.hasPrefix(a) { return true }
-            return false
-        }
+        func codesMatch(_ a: String, _ b: String) -> Bool { Self.teamCodesMatch(a, b) }
         func teamsMatch(_ g: RGSlateGame) -> Bool {
             guard let a = g.teamAwayHashtag?.uppercased(),
                   let h = g.teamHomeHashtag?.uppercased() else { return false }
