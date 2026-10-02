@@ -452,7 +452,12 @@ struct DFSLineupBuilderView: View {
                 unique.insert("SFLEX")
             }
         }
-        return unique.sorted { (order[$0] ?? 99) < (order[$1] ?? 99) }
+        // NHL reads C, W, D, G like the roster, with UTIL (all skaters) last.
+        let nhlOrder: [String: Int] = ["C": 0, "W": 1, "D": 2, "G": 3, "UTIL": 9]
+        let rank: (String) -> Int = viewModel.sport == "NHL"
+            ? { nhlOrder[$0] ?? 8 }
+            : { order[$0] ?? 99 }
+        return unique.sorted { rank($0) < rank($1) }
     }
 
     private func positionPill(label: String, position: String?) -> some View {

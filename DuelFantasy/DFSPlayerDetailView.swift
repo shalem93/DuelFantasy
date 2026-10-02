@@ -26,8 +26,23 @@ struct DFSPlayerDetailView: View {
         let year = Calendar.current.component(.year, from: now)
         let month = Calendar.current.component(.month, from: now)
         if isFootball, month < 8 { return year - 1 }
+        // ESPN labels split seasons by their END year (2026 = 2025-26), so
+        // from August on the current hockey/basketball season is next year's.
+        if isSplitSeason, month >= 8 { return year + 1 }
         return year
     }
+    private var isSplitSeason: Bool {
+        isNHL || player.id.hasPrefix("nba-") || player.id.hasPrefix("ncaam-")
+    }
+    /// "25-26" for split seasons, "2026" otherwise.
+    private func seasonLabel(_ year: Int) -> String {
+        guard isSplitSeason else { return String(year) }
+        return String(format: "%02d-%02d", (year - 1) % 100, year % 100)
+    }
+    /// The id the game log is fetched with. Pools sometimes carry an id ESPN's
+    /// gamelog doesn't know (DK-only pool entries, roster-feed gaps — Ovechkin
+    /// came back empty); resolved once by name through ESPN search.
+    @State private var resolvedLogID: String?
     private var supportsSeasonToggle: Bool { !isUFC && !isNASCAR }
     @Environment(\.dismiss) private var dismiss
 
@@ -319,8 +334,8 @@ struct DFSPlayerDetailView: View {
             Spacer()
             if supportsSeasonToggle {
                 Picker("Season", selection: $showLastSeason) {
-                    Text(String(currentSeasonYear)).tag(false)
-                    Text(String(currentSeasonYear - 1)).tag(true)
+                    Text(seasonLabel(currentSeasonYear)).tag(false)
+                    Text(seasonLabel(currentSeasonYear - 1)).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 140)
@@ -1518,6 +1533,32 @@ struct DFSPlayerDetailView: View {
         .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
     }
 
+    /// ESPN athlete id for a player name via ESPN's public search.
+    nonisolated static func searchESPNAthleteID(name: String, sportPrefix: String) async -> String? {
+        let league: String
+        switch sportPrefix {
+        case "nhl": league = "l:90"
+        case "nba": league = "l:46"
+        case "mlb": league = "l:10"
+        case "nfl": league = "l:28"
+        default: return nil
+        }
+        var comps = URLComponents(string: "https://site.web.api.espn.com/apis/search/v2")
+        comps?.queryItems = [URLQueryItem(name: "query", value: name), URLQueryItem(name: "limit", value: "5"), URLQueryItem(name: "type", value: "player")]
+        guard let url = comps?.url,
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        for group in (json["results"] as? [[String: Any]]) ?? [] {
+            for item in (group["contents"] as? [[String: Any]]) ?? [] {
+                // uid "s:70~l:90~a:3101"
+                guard let uid = item["uid"] as? String, uid.contains("~\(league)~"),
+                      let a = uid.range(of: "~a:") else { continue }
+                return String(uid[a.upperBound...])
+            }
+        }
+        return nil
+    }
+
     private func loadGameLogs(reloadNews: Bool = true) async {
         isLoading = true
         errorMessage = nil
@@ -1526,13 +1567,23 @@ struct DFSPlayerDetailView: View {
             ? (showLastSeason ? currentSeasonYear - 1 : currentSeasonYear)
             : nil
         do {
-            gameLogs = try await provider.fetchGameLog(playerID: player.id, position: player.position, season: season)
+            let logID = resolvedLogID ?? player.id
+            gameLogs = try await provider.fetchGameLog(playerID: logID, position: player.position, season: season)
+            if gameLogs.isEmpty, resolvedLogID == nil,
+               let espnID = await Self.searchESPNAthleteID(name: player.name, sportPrefix: String(player.id.prefix { $0 != "-" })),
+               "\(player.id.prefix { $0 != "-" })-\(espnID)" != player.id {
+                let id = "\(player.id.prefix { $0 != "-" })-\(espnID)"
+                resolvedLogID = id
+                print("[GameLog] \(player.name): \(player.id) empty — retrying as \(id)")
+                gameLogs = try await provider.fetchGameLog(playerID: id, position: player.position, season: season)
+            }
+            let fetchID = resolvedLogID ?? player.id
             if gameLogs.isEmpty, supportsSeasonToggle, !showLastSeason, !autoFellBack {
                 // Nothing this season yet (preseason, or ESPN hasn't posted
                 // the first game) — show last season once, and flip the
                 // toggle so it's obvious which year is on screen.
                 autoFellBack = true
-                let lastSeason = try await provider.fetchGameLog(playerID: player.id, position: player.position, season: currentSeasonYear - 1)
+                let lastSeason = try await provider.fetchGameLog(playerID: fetchID, position: player.position, season: currentSeasonYear - 1)
                 if !lastSeason.isEmpty {
                     gameLogs = lastSeason
                     showLastSeason = true
