@@ -3879,6 +3879,15 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
             if estimatedCount > 0 { logMsg += ", \(estimatedCount) estimated" }
             if !salaryRange.isEmpty { logMsg += " (range $\(salaryRange.min() ?? 0)-$\(salaryRange.max() ?? 0))" }
             print(logMsg)
+        } else if !events.contains(where: { ($0.competitions.first?.status.type.state ?? "pre") == "pre" }) {
+            // Every game has started: DK pulls started slates from its lobby,
+            // so a 1-game playoff day lost all salary sources right after
+            // first pitch and the locked contest sat on "Loading contest…"
+            // forever. Nothing is draftable anymore — entered lineups and bots
+            // carry their own frozen prices — so build the slate with
+            // estimated prices just to make the contest viewable.
+            print("[MLB-DFS] No salary feed after lock (all games started) — building view-only slate")
+            finalPlayers = deduped
         } else {
             throw NSError(domain: "MLBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's MLB slate"])
         }
