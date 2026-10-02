@@ -272,6 +272,11 @@ struct BestBallPlayerDetailSheet: View {
         return (latest.week, pts, fum)
     }
 
+    /// Games this player has in the league's current week, across loaded logs.
+    private var leagueWeekGameCount: Int {
+        logsBySeason.values.joined().filter { isInLeagueWeek($0) }.count
+    }
+
     private func isInLeagueWeek(_ g: DFSPlayerGameLog) -> Bool {
         guard let lw = leagueWeekPoints else { return false }
         let (start, end) = BestBallSeasonHelper.weekDateRange(sport: sport, week: lw.week)
@@ -280,7 +285,11 @@ struct BestBallPlayerDetailSheet: View {
     }
 
     private func fantasyPoints(_ g: DFSPlayerGameLog) -> Double {
-        if let lw = leagueWeekPoints, isInLeagueWeek(g) { return lw.points }
+        // The league's number is a WEEK total. It can stand in for a game only
+        // when that game is the player's only one that week (football); NHL/NBA
+        // play several, and every game in the week was showing the week total
+        // (Pettersson: 37.1 on both 9/29 and 10/1).
+        if let lw = leagueWeekPoints, isInLeagueWeek(g), leagueWeekGameCount == 1 { return lw.points }
         switch sport {
         case "NFL", "CFB":
             // Football field mapping in DFSPlayerGameLog:
