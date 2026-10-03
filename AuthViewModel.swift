@@ -241,6 +241,7 @@ final class AuthViewModel: ObservableObject {
         }
         session = nil
         UserDefaults.standard.removeObject(forKey: sessionKey)
+        LocalUserData.wipe(keepingKey: sessionKey)
     }
 
     /// Permanently deletes the user's account and all associated server data,
@@ -256,6 +257,7 @@ final class AuthViewModel: ObservableObject {
             try await SupabaseService.shared.deleteCurrentUser(accessToken: token)
             session = nil
             UserDefaults.standard.removeObject(forKey: sessionKey)
+            LocalUserData.wipe(keepingKey: sessionKey)
             return true
         } catch {
             errorMessage = "Couldn't delete account: \(error.localizedDescription)"
@@ -282,6 +284,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     private func persistSession(_ session: SupabaseAuthSession) {
+        LocalUserData.claim(for: session.user.id, keepingKey: sessionKey)
         guard let encoded = try? JSONEncoder().encode(session) else {
             print("[Auth] persistSession: encoding failed")
             return
@@ -316,5 +319,52 @@ final class AuthViewModel: ObservableObject {
             return isSignUp ? "An account with this email may already exist. Try signing in." : "Invalid email or password."
         }
         return message
+    }
+}
+
+
+/// Everything the app caches on the device belongs to whoever is signed in:
+/// DFS/Pick'em history, Fantasy past results, survivor/Best Ball snapshots,
+/// RR buckets. Signing out and into a different account showed the OLD
+/// account's Fantasy past results, so the device's data is owned by one user
+/// id and wiped whenever a different user signs in (or on sign-out).
+enum LocalUserData {
+    private static let ownerKey = "local_data_owner_uid"
+
+    /// Device-level keys that aren't anyone's data (one-time migration
+    /// flags, settings) — wiping them would just re-run migrations.
+    private static func isDeviceLevel(_ key: String) -> Bool {
+        let k = key.lowercased()
+        return k.hasPrefix("apple") || k.hasPrefix("ns") || k.hasPrefix("com.apple")
+            || k.contains("version") || k.contains("migrat") || k.contains("heal")
+            || k == "odds_api_key" || k.contains("force_update") || k.contains("update_check")
+    }
+
+    @MainActor static func claim(for uid: String, keepingKey: String) {
+        let defaults = UserDefaults.standard
+        let owner = defaults.string(forKey: ownerKey)
+        if let owner, owner != uid {
+            print("[LocalUserData] account switch \(owner.prefix(8)) → \(uid.prefix(8)) — wiping device caches")
+            wipe(keepingKey: keepingKey)
+        }
+        defaults.set(uid, forKey: ownerKey)
+    }
+
+    @MainActor static func wipe(keepingKey: String) {
+        let defaults = UserDefaults.standard
+        if let domain = Bundle.main.bundleIdentifier {
+            for key in Array(defaults.persistentDomain(forName: domain)?.keys ?? [String: Any]().keys)
+            where key != keepingKey && !isDeviceLevel(key) {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        // FileBlob store (history blobs, fantasy caches, bot snapshots).
+        let fm = FileManager.default
+        if let base = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+            let dir = base.appendingPathComponent("DuelFantasy", isDirectory: true)
+            for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+                try? fm.removeItem(at: file)
+            }
+        }
     }
 }

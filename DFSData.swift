@@ -2350,6 +2350,7 @@ actor RotoGrindersSalaryProvider {
     /// misses (Northwestern: ESPN "NU", DK "NW" — PSU@NW priced off the curve).
     static let teamCodeAliases: [String: Set<String>] = [
         "NU": ["NW", "NWU"], "NW": ["NU"],
+        "ALA": ["BAMA"], "BAMA": ["ALA"],
         "UCONN": ["CONN"], "CONN": ["UCONN"],
         "M-OH": ["MIAOH", "MOH"], "MIAOH": ["M-OH", "MOH"],
         "TA&M": ["TAMU", "TXAM"], "TAMU": ["TA&M"],
@@ -2387,8 +2388,20 @@ actor RotoGrindersSalaryProvider {
         func teamsMatch(_ g: RGSlateGame) -> Bool {
             guard let a = g.teamAwayHashtag?.uppercased(),
                   let h = g.teamHomeHashtag?.uppercased() else { return false }
-            return (codesMatch(a, awayN) && codesMatch(h, homeN))
-                || (codesMatch(a, homeN) && codesMatch(h, awayN))
+            if (codesMatch(a, awayN) && codesMatch(h, homeN))
+                || (codesMatch(a, homeN) && codesMatch(h, awayN)) { return true }
+            // ESPN and DK disagree on plenty of school codes (ALA/BAMA,
+            // NU/NW, NCSU/NCST…). One matching side plus the identical
+            // kickoff is the same game — a team plays once a day.
+            let oneSide = codesMatch(a, awayN) || codesMatch(h, homeN)
+                || codesMatch(a, homeN) || codesMatch(h, awayN)
+            guard oneSide, let startTime, let raw = g.date else { return false }
+            let fmt = DateFormatter()
+            fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            fmt.timeZone = TimeZone(secondsFromGMT: 0)
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            guard let dk = fmt.date(from: raw) else { return false }
+            return abs(dk.timeIntervalSince(startTime)) < 300
         }
 
         let single = pickSingleGameShowdownSlate(
