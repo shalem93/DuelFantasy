@@ -12,7 +12,7 @@ enum DFSTournamentType: String, Codable, Equatable {
         if tournamentID.contains("-eve") { return .evening }
         // Time-window slates (NFL "Afternoon Only", CFB "Night Only",
         // MLB "Early Only") share the evening type's plumbing.
-        if tournamentID.contains("-aft-") || tournamentID.contains("-night-") || tournamentID.contains("-early-") { return .evening }
+        if tournamentID.contains("-aft-") || tournamentID.contains("-night-") || tournamentID.contains("-early-") || tournamentID.contains("-late-") { return .evening }
         return .main
     }
 
@@ -21,6 +21,7 @@ enum DFSTournamentType: String, Codable, Equatable {
         if tournamentID.contains("-aft-") { return "Afternoon Only" }
         if tournamentID.contains("-night-") { return "Night Only" }
         if tournamentID.contains("-early-") { return "Early Only" }
+        if tournamentID.contains("-late-") { return "Late Night" }
         if tournamentID.contains("-eve") { return "Evening" }
         return nil
     }

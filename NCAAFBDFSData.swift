@@ -337,10 +337,19 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
                     let c = etCal.dateComponents([.hour, .minute], from: d)
                     return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
                 } ?? (games.map(kickHourET).min() ?? 0)
-                // DK's "10:00pm (Late Night)" is a subset of its Night slate —
-                // fold it into Night rather than adding a fourth card.
-                let token = startHour >= 18.0 ? "night" : (startHour >= 14.0 ? "aft" : "early")
-                let title = token == "night" ? "Night Only" : (token == "aft" ? "Afternoon Only" : "Early Only")
+                // DK's "10:30pm (Late Night)" is its own set of games (BAY@ASU,
+                // TXST@SDSU, CINCY@ARIZ, SJSU@HAW) — not a subset of Night —
+                // so it gets its own "Late Night" card like DK's lobby.
+                let token = startHour >= 21.5 ? "late"
+                    : (startHour >= 18.0 ? "night" : (startHour >= 14.0 ? "aft" : "early"))
+                let title: String = {
+                    switch token {
+                    case "late": return "Late Night"
+                    case "night": return "Night Only"
+                    case "aft": return "Afternoon Only"
+                    default: return "Early Only"
+                    }
+                }()
                 if let existing = startByToken[token], existing <= startHour { continue }
                 startByToken[token] = startHour
                 dkWindowSlates.removeAll { $0.token == token }

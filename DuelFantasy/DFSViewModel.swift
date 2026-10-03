@@ -903,7 +903,7 @@ final class DFSViewModel {
                 return players.filter { ids.contains($0.gameID ?? "") }
             }
         }
-        if t.id.contains("-aft-") || t.id.contains("-night-") {
+        if t.id.contains("-aft-") || t.id.contains("-night-") || t.id.contains("-late-") {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
             func hourET(_ d: Date) -> Double {
@@ -916,6 +916,8 @@ final class DFSViewModel {
             let nightHour: Double = sport == "MLB" ? 21.0 : 19.0
             let ids: Set<String> = t.id.contains("-aft-")
                 ? Set(slateGames.filter { hourET($0.startTime) >= 15.0 && hourET($0.startTime) < 18.5 }.map(\.id))
+                : t.id.contains("-late-")
+                ? Set(slateGames.filter { hourET($0.startTime) >= 21.5 || hourET($0.startTime) < 4.0 }.map(\.id))
                 : Set(slateGames.filter { hourET($0.startTime) >= nightHour }.map(\.id))
             if !ids.isEmpty {
                 return players.filter { ids.contains($0.gameID ?? "") }
