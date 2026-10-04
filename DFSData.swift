@@ -9661,15 +9661,22 @@ nonisolated struct ESPNPlayerGameLogProvider {
                     // Home: score is "homeScore-awayScore", so opponent's goals = awayScore
                     goalsAgainst = opponentScore
                 }
-                let isShutout = goalsAgainst == 0 && isWin
+                // ESPN now serves real goaltending columns (GA, SA, SV, SO,
+                // WINS, OTL). Use them when present; the old "30 − GA"
+                // estimate made every 1-GA win read as an identical
+                // "29 SV · 1 GA · W · 22.8" row (Wallstedt: 26 and 19 saves).
+                let hasGoalieColumns = labelIndex["SV"] != nil
+                let realGA = hasGoalieColumns ? intStat("GA") : goalsAgainst
+                let realWin = hasGoalieColumns ? (intStat("WINS") > 0 || isWin) : isWin
+                let isShutout = hasGoalieColumns ? intStat("SO") > 0 : (goalsAgainst == 0 && isWin)
+                let otLoss = hasGoalieColumns && intStat("OTL") > 0
+                let estimatedSaves = hasGoalieColumns ? intStat("SV") : max(0, 30 - goalsAgainst)
 
-                // Estimate saves based on typical ~30 shots per game
-                let estimatedSaves = max(0, 30 - goalsAgainst)
-
-                // FanDuel Goalie: W*12 + SO*8 + SV*0.8 + GA*(-4)
-                // DraftKings goalie: W 6 · SV 0.7 · GA −3.5 · SO +4
-                let fantasy = (isWin ? 6.0 : 0.0) + (isShutout ? 4.0 : 0.0)
-                    + Double(estimatedSaves) * 0.7 - Double(goalsAgainst) * 3.5
+                // DraftKings goalie scoring (shared with Best Ball/DFS live).
+                let fantasy = BestBallScoringEngine.nhlGoaliePoints(
+                    win: realWin, saves: estimatedSaves, goalsAgainst: realGA,
+                    shutout: isShutout, otLoss: otLoss
+                )
 
                 gameLogs.append(DFSPlayerGameLog(
                     id: eventID,
@@ -9677,9 +9684,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
                     sortDate: parsedDate,
                     opponent: opponent,
                     minutes: score,          // Show score as context
-                    points: estimatedSaves,  // Saves (estimated)
-                    rebounds: goalsAgainst,  // Goals against
-                    assists: isWin ? 1 : 0,  // Win
+                    points: estimatedSaves,  // Saves (real when ESPN has goalie columns)
+                    rebounds: realGA,        // Goals against
+                    assists: realWin ? 1 : 0, // Win
                     steals: isShutout ? 1 : 0, // Shutout
                     blocks: 0,
                     turnovers: isLoss ? 1 : 0, // Loss

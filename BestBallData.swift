@@ -2908,6 +2908,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 // NHL: the winning goalie of record gets DK's +6. Computed once
                 // per game from the header (nil until the game is final).
                 let winningGoalieID: String? = sport == "NHL" ? BestBallScoringEngine.nhlWinningGoalieID(summary: json) : nil
+                let otLosingGoalieID: String? = sport == "NHL" ? BestBallScoringEngine.nhlOTLosingGoalieID(summary: json) : nil
 
                 for group in playerGroups {
                     guard let statistics = group["statistics"] as? [[String: Any]] else { continue }
@@ -2933,6 +2934,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                             if winningGoalieID == athleteID, lookup["SV"] != nil || lookup["SA"] != nil {
                                 fpts += 6.0
                                 lookup["W"] = 1
+                            }
+                            if otLosingGoalieID == athleteID, lookup["SV"] != nil || lookup["SA"] != nil {
+                                fpts += 2.0   // DK overtime-loss bonus
                             }
                             totalPoints[fullID, default: 0] += fpts
 
@@ -3098,6 +3102,12 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: [])
                     }
 
+                    // Goalie W / OT-loss aren't box-score columns — credit them
+                    // from the summary like fetchWeeklyPointsWithStats does.
+                    // Without this the Leaders board scored every NHL goalie
+                    // with no +6 win (Wallstedt: 24.5 for two wins = 36.5).
+                    let winningGoalieID: String? = sport == "NHL" ? BestBallScoringEngine.nhlWinningGoalieID(summary: json) : nil
+                    let otLosingGoalieID: String? = sport == "NHL" ? BestBallScoringEngine.nhlOTLosingGoalieID(summary: json) : nil
                     var entries: [(fullID: String, fpts: Double, lookup: [String: Double])] = []
                     for playerGroup in playerGroups {
                         guard let statistics = playerGroup["statistics"] as? [[String: Any]] else { continue }
@@ -3115,7 +3125,11 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 }
                                 // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
                                 if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
-                                let fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                                var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                                if lookup["SV"] != nil || lookup["SA"] != nil {
+                                    if winningGoalieID == athleteID { fpts += 6.0 }
+                                    if otLosingGoalieID == athleteID { fpts += 2.0 }
+                                }
                                 entries.append((fullID, fpts, lookup))
                             }
                         }

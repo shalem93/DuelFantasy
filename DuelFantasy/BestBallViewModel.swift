@@ -256,7 +256,7 @@ final class BestBallViewModel {
         let dingers = league.isDingersOnly
         let scorer = scoringProvider
         func diskKey(_ cacheKey: String) -> String {
-            "bb_leaders_week_" + cacheKey.replacingOccurrences(of: "|", with: "_") + (dingers ? "_hr" : "")
+            "bb_leaders_week_v2_" + cacheKey.replacingOccurrences(of: "|", with: "_") + (dingers ? "_hr" : "")
         }
         var perWeek: [Int: [String: Double]] = [:]
         var toFetch: [(week: Int, start: Date, end: Date, over: Bool)] = []
