@@ -36,6 +36,8 @@ struct BestBallLeagueDetailView: View {
     @State private var hasTriggeredCatchUp = false
     /// Payout breakdown popover from the entry-fee pill in the toolbar.
     @State private var showPayouts = false
+    /// League rules sheet (lineup + scoring) from the toolbar info button.
+    @State private var showLeagueInfo = false
 
     var body: some View {
         Group {
@@ -61,6 +63,18 @@ struct BestBallLeagueDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let league {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.light()
+                        showLeagueInfo = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("League rules")
+                    .sheet(isPresented: $showLeagueInfo) {
+                        BestBallLeagueInfoSheet(league: league)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Haptics.light()
@@ -1676,5 +1690,72 @@ struct BestBallPayoutsCard: View {
         }
         .padding(16)
         .frame(width: 300, alignment: .leading)
+    }
+}
+
+
+/// League rules at a glance: starting lineup by position, roster/bench size,
+/// and the sport's scoring formula — what members otherwise had to dig into
+/// the commish settings (or ask) to find out.
+struct BestBallLeagueInfoSheet: View {
+    let league: BestBallLeague
+    @Environment(\.dismiss) private var dismiss
+
+    private var lineup: (starters: Int, constraints: [BestBallPositionRequirement]) {
+        BestBallLineupConfig.requirements(for: league)
+    }
+
+    /// "FLEX (RB/WR/TE)" for slots that take more than one position.
+    private func slotLabel(_ req: BestBallPositionRequirement) -> String {
+        guard req.eligible.count > 1, req.label.contains("FLEX") || req.label == "UTIL" else { return req.label }
+        let order = ["QB", "RB", "WR", "TE", "PG", "SG", "SF", "PF", "G", "F", "C", "W", "D", "GK", "DEF", "MID", "FWD"]
+        let names = req.eligible.sorted { (order.firstIndex(of: $0) ?? 99) < (order.firstIndex(of: $1) ?? 99) }
+        return "\(req.label) (\(names.joined(separator: "/")))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Starting Lineup") {
+                    ForEach(Array(lineup.constraints.enumerated()), id: \.offset) { _, req in
+                        HStack {
+                            Text(slotLabel(req))
+                            Spacer()
+                            Text("\(req.count)").fontWeight(.semibold)
+                        }
+                    }
+                    HStack {
+                        Text("Total starters").fontWeight(.semibold)
+                        Spacer()
+                        Text("\(lineup.starters)").fontWeight(.bold)
+                    }
+                }
+                Section {
+                    HStack { Text("Roster size"); Spacer(); Text("\(league.rosterSize)") }
+                    HStack { Text("Bench"); Spacer(); Text("\(max(0, league.rosterSize - lineup.starters))") }
+                    HStack { Text("Teams"); Spacer(); Text("\(league.maxMembers)") }
+                    if league.sport == "CFB", let pool = league.cfbPool, pool != "all" {
+                        HStack { Text("Player pool"); Spacer(); Text(pool.uppercased()) }
+                    }
+                } header: {
+                    Text("Roster")
+                } footer: {
+                    Text("Best ball: your highest-scoring eligible players fill the lineup automatically each week — no setting lineups.")
+                }
+                Section("Scoring") {
+                    Text(BestBallLineupConfig.scoringDescription(for: league.sport, scoringMode: league.scoringMode))
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("League Rules")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
