@@ -742,10 +742,28 @@ final class DFSViewModel {
         // One row per id: a golfer reaching the pool from two sources
         // (Eckroat) rendered twice in Your Lineup, and duplicate ids also
         // break ForEach identity and the id-keyed dictionaries downstream.
+        // Same person under two ids — one feed spells "Stützle" as
+        // "Stuetzle", another "Stutzle" — showed Tim Stützle twice. Keep one
+        // per (team, folded name): the one already in the lineup, else the
+        // better-projected one.
+        func nameKey(_ p: DFSPlayer) -> String {
+            var n = p.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            for (a, b) in [("ue", "u"), ("oe", "o"), ("ae", "a")] { n = n.replacingOccurrences(of: a, with: b) }
+            return p.team.uppercased() + "|" + n.filter(\.isLetter)
+        }
+        var keepByName: [String: DFSPlayer] = [:]
+        for p in basePool where !p.team.isEmpty {
+            let k = nameKey(p)
+            guard let cur = keepByName[k], cur.id != p.id else { keepByName[k] = p; continue }
+            let pSel = selectedPlayerIDs.contains(p.id), cSel = selectedPlayerIDs.contains(cur.id)
+            if pSel != cSel { if pSel { keepByName[k] = p } }
+            else if p.projectedPoints > cur.projectedPoints { keepByName[k] = p }
+        }
         let value = applyCanonicalSalaries(to: normalizeMLBTwoWayBatters(basePool))
             .filter { seenIDs.insert($0.id).inserted }
+            .filter { p in p.team.isEmpty || keepByName[nameKey(p)]?.id == p.id || selectedPlayerIDs.contains(p.id) }
         if value.count < basePool.count {
-            print("[DFS-\(sport)] activePlayers: dropped \(basePool.count - value.count) duplicate-id rows")
+            print("[DFS-\(sport)] activePlayers: dropped \(basePool.count - value.count) duplicate rows (same id or same player under two spellings)")
         }
         // computeActivePool may have written the SG conversion cache (bumping
         // poolRevision) — re-read the key so this memo isn't instantly stale.

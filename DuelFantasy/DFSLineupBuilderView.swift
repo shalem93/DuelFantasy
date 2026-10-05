@@ -370,8 +370,15 @@ struct DFSLineupBuilderView: View {
                             .foregroundStyle(.red)
                             .background(.white)
                             .clipShape(Circle())
+                            // 16pt glyph, 32pt target: a near miss landed on
+                            // the badge's tap-to-MVP button underneath, which
+                            // re-ordered the chips instead of removing.
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
                     }
-                    .offset(x: 8, y: -6)
+                    .buttonStyle(.plain)
+                    .zIndex(1)
+                    .offset(x: 16, y: -14)
                 }
             }
 
