@@ -115,9 +115,8 @@ struct FantasyHubView: View {
     }
 
     /// Admin accounts that may remove a corrupt fantasy result.
-    private static let adminEmails: Set<String> = ["shalem93@gmail.com", "sam@builderlabs.co"]
     private var isAdmin: Bool {
-        Self.adminEmails.contains(golfTiersViewModel.userEmail.lowercased())
+        AdminAccess.isAdmin(email: golfTiersViewModel.userEmail, userID: golfTiersViewModel.userID)
     }
 
     /// A fantasy result is hidden when its base tournament (ignoring any

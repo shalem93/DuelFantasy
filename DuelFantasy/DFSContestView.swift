@@ -2957,12 +2957,8 @@ struct DFSContestView: View {
 
     /// Admin accounts that can see the destructive delete affordance — it
     /// never reaches regular users.
-    private static let adminEmails: Set<String> = [
-        "shalem93@gmail.com",
-        "sam@builderlabs.co"
-    ]
     private var isAdmin: Bool {
-        Self.adminEmails.contains(auth.userEmail.lowercased())
+        AdminAccess.isAdmin(email: auth.userEmail, userID: auth.userID)
     }
 
     /// Sum of the RR delta across every one of the user's lineups in a contest,

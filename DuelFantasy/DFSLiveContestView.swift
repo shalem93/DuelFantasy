@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Accounts that see admin tools (re-grade, delete, exclude). Matched by
+/// email or, for accounts whose email the app doesn't know, by user id.
+enum AdminAccess {
+    static let emails: Set<String> = ["shalem93@gmail.com", "sam@builderlabs.co"]
+    /// Sam.i.am (Samuel's second account).
+    static let userIDs: Set<String> = ["d864eaba-a1e8-49ea-a23b-b4d8b988e823"]
+
+    static func isAdmin(email: String, userID: String?) -> Bool {
+        emails.contains(email.lowercased()) || userID.map(userIDs.contains) == true
+    }
+}
+
 struct DFSLiveContestView: View {
     @Bindable var viewModel: DFSViewModel
     /// Optional expected tournament ID. When provided, the view shows the
@@ -19,9 +31,8 @@ struct DFSLiveContestView: View {
     }
 
     /// Admin accounts that may force-regenerate a live contest's bot field.
-    private static let adminEmails: Set<String> = ["shalem93@gmail.com", "sam@builderlabs.co"]
     private var isAdmin: Bool {
-        Self.adminEmails.contains(viewModel.userEmail.lowercased())
+        AdminAccess.isAdmin(email: viewModel.userEmail, userID: viewModel.userID)
     }
 
     private var isPGA: Bool {
