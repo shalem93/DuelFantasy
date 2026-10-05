@@ -925,29 +925,6 @@ private struct CommishSettingsSheet: View {
                                 }
                             }
                         }
-                    } else if league.sport == "NBA" {
-                        settingsCard(title: "Scoring Configuration") {
-                            VStack(spacing: 14) {
-                                HStack {
-                                    Text("Scoring Starters")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Stepper("\(editPitcherSlots + editBatterSlots)", value: Binding(
-                                        get: { editPitcherSlots + editBatterSlots },
-                                        set: { newVal in
-                                            editPitcherSlots = 0
-                                            editBatterSlots = newVal
-                                            if editRosterSize < newVal {
-                                                editRosterSize = newVal
-                                            }
-                                        }
-                                    ), in: 6...12)
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(maxWidth: 140)
-                                }
-                            }
-                        }
                     } else if league.sport == "NFL" || league.sport == "CFB" {
                         settingsCard(title: "Starting Lineup") {
                             // NFL config is only editable before the
