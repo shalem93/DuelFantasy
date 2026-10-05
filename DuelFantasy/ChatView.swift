@@ -170,6 +170,7 @@ struct ChatListView: View {
     @State private var dmConversations: [ChatMessageRecord] = []
     @State private var dmDisplayNames: [String: String] = [:]  // leagueId → other user's display name
     @State private var latestMessageDates: [String?: Date] = [:]  // leagueId → latest message date
+    @State private var latestMessages: [String?: ChatMessageRecord] = [:]  // leagueId → newest message (preview)
     @State private var groupChatInfos: [GroupChatInfo] = []
 
     private var brandPurple: Color {
@@ -203,7 +204,8 @@ struct ChatListView: View {
                         iconColor: brandPurple,
                         title: "All Chat",
                         subtitle: "Everyone in DuelFantasy",
-                        showUnreadDot: hasUnread(leagueId: nil)
+                        showUnreadDot: hasUnread(leagueId: nil),
+                        leagueId: nil
                     )
                 }
 
@@ -223,7 +225,8 @@ struct ChatListView: View {
                                     iconColor: .blue,
                                     title: displayName,
                                     subtitle: String(convo.body.prefix(40)) + (convo.body.count > 40 ? "..." : ""),
-                                    showUnreadDot: hasUnread(leagueId: convo.leagueId)
+                                    showUnreadDot: hasUnread(leagueId: convo.leagueId),
+                                    leagueId: convo.leagueId
                                 )
                             }
                         }
@@ -238,14 +241,15 @@ struct ChatListView: View {
                 // League chats
                 if !bestBallViewModel.myLeagues.isEmpty {
                     Section {
-                        ForEach(bestBallViewModel.myLeagues) { league in
+                        ForEach(byRecency(bestBallViewModel.myLeagues, id: \.id)) { league in
                             NavigationLink(value: ChatRoom(id: league.id, title: league.title, leagueId: league.id, sport: league.sport)) {
                                 chatRow(
                                     icon: sportIcon(league.sport),
                                     iconColor: sportColor(league.sport),
                                     title: league.title,
                                     subtitle: "\(league.sport) Best Ball",
-                                    showUnreadDot: hasUnread(leagueId: league.id)
+                                    showUnreadDot: hasUnread(leagueId: league.id),
+                                    leagueId: league.id
                                 )
                             }
                         }
@@ -260,7 +264,7 @@ struct ChatListView: View {
                 // Group Chats (from Tiers / Bracket games)
                 if !groupChatInfos.isEmpty {
                     Section {
-                        ForEach(groupChatInfos) { info in
+                        ForEach(byRecency(groupChatInfos, id: \.leagueId)) { info in
                             NavigationLink(value: ChatRoom(
                                 id: info.leagueId,
                                 title: info.name,
@@ -272,7 +276,8 @@ struct ChatListView: View {
                                     iconColor: info.iconColor,
                                     title: info.name,
                                     subtitle: "\(info.gameTypeLabel) • \(info.tournamentName)",
-                                    showUnreadDot: hasUnread(leagueId: info.leagueId)
+                                    showUnreadDot: hasUnread(leagueId: info.leagueId),
+                                    leagueId: info.leagueId
                                 )
                             }
                         }
@@ -296,6 +301,15 @@ struct ChatListView: View {
                 }
                 await loadDMConversations()
                 await loadGroupChats()
+                await loadUnreadIndicators()
+            }
+            // Coming back from a room: refresh previews/times so the row
+            // shows the message you just sent and re-sorts by recency.
+            .onAppear {
+                Task { await loadUnreadIndicators() }
+            }
+            .refreshable {
+                await loadDMConversations()
                 await loadUnreadIndicators()
             }
         }
@@ -444,41 +458,92 @@ struct ChatListView: View {
             roomIds.append(group.leagueId)
         }
         // Fetch latest message dates from server
-        if let dates = try? await SupabaseService.shared.fetchLatestMessageDates(leagueIds: roomIds, accessToken: token) {
-            latestMessageDates = dates
-        }
+        let latest = await SupabaseService.shared.fetchLatestMessages(leagueIds: roomIds, accessToken: token)
+        latestMessages = latest
+        latestMessageDates = latest.mapValues(\.createdAt)
         // For DMs, use the createdAt from fetchDMConversations (already fetched, most recent message per DM)
         for convo in dmConversations {
             latestMessageDates[convo.leagueId] = convo.createdAt
+            latestMessages[convo.leagueId] = convo
         }
     }
 
-    private func chatRow(icon: String, iconColor: Color, title: String, subtitle: String, showUnreadDot: Bool = false) -> some View {
-        HStack(spacing: 12) {
+    /// Rooms ordered newest-message-first (rooms with no messages keep
+    /// their original order at the bottom), like Messages.
+    private func byRecency<T>(_ items: [T], id: (T) -> String) -> [T] {
+        items.enumerated().sorted { a, b in
+            let da = latestMessageDates[id(a.element)], db = latestMessageDates[id(b.element)]
+            switch (da, db) {
+            case let (x?, y?): return x > y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset < b.offset
+            }
+        }.map(\.element)
+    }
+
+    /// Messages-style timestamp: "4:27 PM" today, "Yesterday", weekday
+    /// within the week, otherwise a short date.
+    private func previewTime(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if cal.isDateInYesterday(date) { return "Yesterday" }
+        if let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: Date())).day, days < 7 {
+            return date.formatted(.dateTime.weekday(.wide))
+        }
+        return date.formatted(.dateTime.month(.defaultDigits).day().year(.twoDigits))
+    }
+
+    private func chatRow(icon: String, iconColor: Color, title: String, subtitle: String, showUnreadDot: Bool = false, leagueId: String?? = .none) -> some View {
+        // `leagueId` present → show that room's newest message + time
+        // instead of the static subtitle (falls back when the room is empty).
+        let latest: ChatMessageRecord? = {
+            guard case let .some(lid) = leagueId else { return nil }
+            return latestMessages[lid]
+        }()
+        let preview: String = {
+            guard let latest else { return subtitle }
+            let body = latest.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            let mine = latest.userId == auth.userID
+            let sender = mine ? "You" : latest.username
+            return "\(sender): \(body)"
+        }()
+        return HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.title2)
                 .foregroundStyle(iconColor)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .background(iconColor.opacity(0.15))
                 .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            if showUnreadDot {
-                Circle()
-                    .fill(brandPurple)
-                    .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let latest {
+                        Text(previewTime(latest.createdAt))
+                            .font(.subheadline)
+                            .foregroundStyle(showUnreadDot ? brandPurple : .secondary)
+                    }
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    Text(preview)
+                        .font(.subheadline)
+                        .foregroundStyle(showUnreadDot ? .primary : .secondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if showUnreadDot {
+                        Circle()
+                            .fill(brandPurple)
+                            .frame(width: 10, height: 10)
+                            .padding(.top, 4)
+                    }
+                }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private func sportIcon(_ sport: String) -> String {

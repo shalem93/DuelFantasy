@@ -3719,6 +3719,32 @@ nonisolated final class SupabaseService {
 
     /// Fetch the latest message timestamp for each given chat room (by league_id).
     /// Pass `nil` inside the array to query "All Chat" (league_id IS NULL).
+    /// The newest message in each room (body + sender + time) for the chat
+    /// list's Messages-style previews. One tiny request per room.
+    func fetchLatestMessages(leagueIds: [String?], accessToken: String) async -> [String?: ChatMessageRecord] {
+        var result: [String?: ChatMessageRecord] = [:]
+        await withTaskGroup(of: (String?, ChatMessageRecord?).self) { group in
+            for lid in leagueIds {
+                group.addTask {
+                    var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/chat_messages"), resolvingAgainstBaseURL: false)
+                    components?.queryItems = [
+                        URLQueryItem(name: "select", value: "id,user_id,username,body,created_at,league_id"),
+                        URLQueryItem(name: "order", value: "created_at.desc"),
+                        URLQueryItem(name: "limit", value: "1"),
+                        lid.map { URLQueryItem(name: "league_id", value: "eq.\($0)") } ?? URLQueryItem(name: "league_id", value: "is.null")
+                    ]
+                    guard let url = components?.url else { return (lid, nil) }
+                    let rows: [ChatMessageRecord]? = try? await self.request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+                    return (lid, rows?.first)
+                }
+            }
+            for await (lid, msg) in group {
+                if let msg { result[lid] = msg }
+            }
+        }
+        return result
+    }
+
     func fetchLatestMessageDates(leagueIds: [String?], accessToken: String) async throws -> [String?: Date] {
         var result: [String?: Date] = [:]
         // Fetch in parallel-ish — one request per room, but they're tiny (limit 1)
