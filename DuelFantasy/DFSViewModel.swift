@@ -10387,9 +10387,28 @@ final class DFSViewModel {
         // This preserves the original pre-game lineups instead of regenerating with hindsight.
         // When forceRegenerateBots is true, skip saved bots — they produced all-zero scores
         // (likely due to player-ID mismatch) and need to be regenerated from the scoring snapshot.
-        let savedBotField: [BotFieldEntry]? = forceRegenerateBots ? nil : serverTournament?.botField
+        var savedBotField: [BotFieldEntry]? = forceRegenerateBots ? nil : serverTournament?.botField
         if forceRegenerateBots {
             print("[DFS] Force-regenerating bots for \(tournamentID) — ignoring \(serverTournament?.botField?.count ?? 0) saved bots")
+        }
+        // Window contests (NFL Afternoon Only, CFB Night/Late Night) score
+        // only their window's games. A saved field drafted from the whole
+        // day's pool (NFL Aft Oct 4 2026: bots full of 1pm Dak/CeeDee at a
+        // $3,000 placeholder) then graded every foreign pick as 0 and handed
+        // the user #1 / +1000, while the live view — scoring all-day points
+        // — showed the same field crushing him (#312). A bot with 2+ picks
+        // outside the window's box scores is foreign; more than 10% foreign
+        // bots means the field came from the wrong pool — rebuild it from
+        // the window (outcome-blind, like every settlement regen).
+        if gatedGames.count < pastSlateGames.count, let saved = savedBotField, !saved.isEmpty {
+            let inWindow = Set(snapshot.playerLiveStats.keys)
+            let foreignBots = saved.filter { bot in
+                bot.playerIDs.filter { !inWindow.contains($0) }.count >= 2
+            }.count
+            if foreignBots * 10 > saved.count {
+                print("[DFS] Settlement: \(foreignBots)/\(saved.count) saved bots for window contest \(tournamentID) draft players outside its games — regenerating from the window pool")
+                savedBotField = nil
+            }
         }
         let pastGameIDs = Set(pastSlateGames.map(\.id))
         let knownNFLPlayers = sportPrefix == "nfl"

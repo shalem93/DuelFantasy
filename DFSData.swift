@@ -8045,6 +8045,14 @@ nonisolated struct ESPNPlayerGameLogProvider {
         return Array(rows.sorted { $0.sortDate > $1.sortDate }.prefix(limit))
     }
 
+    nonisolated static let espnMinuteDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm'Z'"
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
     private func dstGameLogRow(eventID: String, ours: String, isoFormatter: ISO8601DateFormatter, displayFormatter: DateFormatter) async -> DFSPlayerGameLog? {
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=\(eventID)"),
               let (data, response) = try? await session.data(from: url),
@@ -8112,7 +8120,11 @@ nonisolated struct ESPNPlayerGameLogProvider {
         pts += paBonus
 
         let dateStr = (comp["date"] as? String) ?? (header["date"] as? String) ?? ""
-        let date = isoFormatter.date(from: dateStr) ?? ISO8601DateFormatter().date(from: dateStr) ?? .distantPast
+        // ESPN sends "2026-10-04T20:25Z" (no seconds), which the ISO8601
+        // formatter rejects — every DST row fell back to .distantPast and
+        // read "12/31".
+        let date = isoFormatter.date(from: dateStr) ?? ISO8601DateFormatter().date(from: dateStr)
+            ?? Self.espnMinuteDateFormatter.date(from: dateStr) ?? .distantPast
         let extras: [String: Int] = ["DST": 1, "SACK": sacks, "INT": ints, "FR": fumRec, "TD": defTD, "SAF": safeties, "PA": oppScore]
         return DFSPlayerGameLog(
             extraStats: extras,
