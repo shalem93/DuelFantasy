@@ -895,9 +895,15 @@ nonisolated enum BestBallScoringEngine {
         eplDEF: Int = 3,
         eplMID: Int = 4,
         eplFWD: Int = 2,
-        eplFLEX: Int = 1
+        eplFLEX: Int = 1,
+        // The league itself, when known: NBA/NHL leagues carry their own
+        // positional counts (nba_*_starters — PG→C, SG→W, SF→D, PF→G for
+        // hockey) that the sport-level overload below never sees. Scoring
+        // without it used the legacy 2C/2W/2D/1G+FLEX shape in an NHL
+        // league configured 1C/1W/1D/1G/2FLEX.
+        league: BestBallLeague? = nil
     ) -> (total: Double, scoringIDs: [String]) {
-        let (starters, constraints) = BestBallLineupConfig.requirements(
+        let (starters, constraints) = league.map { BestBallLineupConfig.requirements(for: $0) } ?? BestBallLineupConfig.requirements(
             for: sport,
             pitcherSlots: pitcherSlots, batterSlots: batterSlots,
             scoringMode: scoringMode,

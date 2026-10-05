@@ -195,7 +195,7 @@ private struct BestBallMatchupContent: View {
                 mlbMatchupSection(title: "PITCHERS", badge: "P", slots1: pitchers1, slots2: pitchers2)
                 mlbMatchupSection(title: "BATTERS", badge: "UTIL", slots1: batters1, slots2: batters2)
                     .padding(.top, 12)
-            } else if sport == "NFL" || sport == "CFB" || sport == "EPL", let league = viewModel.currentLeague {
+            } else if ["NFL", "CFB", "EPL", "NHL", "NBA"].contains(sport), let league = viewModel.currentLeague {
                 // For NFL/EPL we render starters by their lineup slot
                 // (QB → RB → … / GK → DEF → MID → FWD → FLEX) so the matchup
                 // reads like a standard fantasy box score rather than a
@@ -397,7 +397,7 @@ private struct BestBallMatchupContent: View {
     ) -> Set<String> {
         if !scoringSet.isEmpty { return scoringSet }
         let slots = buildScoringSlots(roster: roster, scoringSet: scoringSet, weekScore: weekScore)
-        if sport == "NFL" || sport == "CFB" || sport == "EPL", let league = viewModel.currentLeague {
+        if ["NFL", "CFB", "EPL", "NHL", "NBA"].contains(sport), let league = viewModel.currentLeague {
             let constraints = BestBallLineupConfig.requirements(for: league).constraints
             return Set(orderedSlots(team: slots, constraints: constraints).map { $0.entry.pick.playerID })
         }
@@ -431,7 +431,7 @@ private struct BestBallMatchupContent: View {
             }
             return (f1, f2)
         }
-        if sport == "NFL" || sport == "CFB" || sport == "EPL", let league = viewModel.currentLeague {
+        if ["NFL", "CFB", "EPL", "NHL", "NBA"].contains(sport), let league = viewModel.currentLeague {
             let constraints = BestBallLineupConfig.requirements(for: league).constraints
             let fullLabels = constraints.flatMap { Array(repeating: $0.label, count: $0.count) }
             let eligibleByLabel = Dictionary(constraints.map { ($0.label, $0.eligible) }, uniquingKeysWith: { a, _ in a })

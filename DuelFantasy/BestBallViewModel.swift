@@ -486,7 +486,8 @@ final class BestBallViewModel {
                     eplDEF: league.eplDefStarters ?? 3,
                     eplMID: league.eplMidStarters ?? 4,
                     eplFWD: league.eplFwdStarters ?? 2,
-                    eplFLEX: league.eplFlexStarters ?? 1
+                    eplFLEX: league.eplFlexStarters ?? 1,
+                    league: league
                 )
                 // A partial pass (a scoreboard day or summary failed) that
                 // scores BELOW what's already shown is a subset, not a
@@ -1924,7 +1925,8 @@ final class BestBallViewModel {
                     eplDEF: league.eplDefStarters ?? 3,
                     eplMID: league.eplMidStarters ?? 4,
                     eplFWD: league.eplFwdStarters ?? 2,
-                    eplFLEX: league.eplFlexStarters ?? 1
+                    eplFLEX: league.eplFlexStarters ?? 1,
+                    league: league
                 )
 
                 memberData[member.id] = MemberScoringData(
@@ -2182,7 +2184,8 @@ final class BestBallViewModel {
                     eplDEF: league.eplDefStarters ?? 3,
                     eplMID: league.eplMidStarters ?? 4,
                     eplFWD: league.eplFwdStarters ?? 2,
-                    eplFLEX: league.eplFlexStarters ?? 1
+                    eplFLEX: league.eplFlexStarters ?? 1,
+                    league: league
                 )
 
                 // Find opponent (skip for dingers-only)

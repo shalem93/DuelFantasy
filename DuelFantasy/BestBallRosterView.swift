@@ -691,7 +691,11 @@ struct BestBallRosterView: View {
         let candidates = hasScores
             ? sortedRoster.filter { scoringPlayerIDs.contains($0.playerID) }
             : sortedRoster
-        guard sport == "NFL" || sport == "CFB" || sport == "EPL", let league = viewModel.currentLeague else {
+        // NHL/NBA leagues are positional too (C/W/D/G or PG…C + FLEX) —
+        // label their scored starters by slot; they still show no projected
+        // lineup before the week has scores.
+        guard sport == "NFL" || sport == "CFB" || sport == "EPL" || ((sport == "NHL" || sport == "NBA") && hasScores),
+              let league = viewModel.currentLeague else {
             // Other sports keep the old behavior: no starters until scored.
             return hasScores ? candidates.map { ($0, nil) } : []
         }
