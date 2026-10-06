@@ -7726,7 +7726,12 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
         if isNHL {
             let isGoalie = position.uppercased() == "G"
-            return parseNHLGameLog(json: json, limit: limit, isGoalie: isGoalie)
+            let log = parseNHLGameLog(json: json, limit: limit, isGoalie: isGoalie)
+            if isGoalie || log.isEmpty { return log }
+            // The gamelog has no blocked-shots column, so every skater row
+            // was scored without DK's BLK ×1.3 (+3 at 3+) — Batherson's
+            // 10/5 line read 11.5 in the log vs 12.8 in the contest.
+            return await addNHLBlockedShots(log, espnID: espnID, season: season)
         }
 
         if cleanedID.hasPrefix("nfl-") || cleanedID.hasPrefix("cfb-") {
@@ -9566,6 +9571,83 @@ nonisolated struct ESPNPlayerGameLogProvider {
         }
 
         return Array(gameLogs.sorted { $0.sortDate > $1.sortDate }.prefix(limit))
+    }
+
+    /// Finished games' blocked shots never change — cache per athlete+event.
+    nonisolated(unsafe) private static var nhlBlocksCache: [String: Int] = [:]
+    private static let nhlBlocksLock = NSLock()
+
+    /// Fill each skater row's blocked shots from ESPN's per-game core stats
+    /// (one small request per game, 8 at a time, cached) and rescore with
+    /// the shared DK engine so the log matches contest scoring.
+    private func addNHLBlockedShots(_ log: [DFSPlayerGameLog], espnID: String, season: Int?) async -> [DFSPlayerGameLog] {
+        let seasonYear: Int = season ?? {
+            let c = Calendar.current.dateComponents([.year, .month], from: Date())
+            return (c.month ?? 1) >= 8 ? (c.year ?? 2026) + 1 : (c.year ?? 2026)
+        }()
+        guard let logURL = URL(string: "https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/seasons/\(seasonYear)/athletes/\(espnID)/eventlog?lang=en&limit=200"),
+              let (data, _) = try? await session.data(from: logURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = (json["events"] as? [String: Any])?["items"] as? [[String: Any]] else { return log }
+        var statsRefByEvent: [String: String] = [:]
+        for item in items {
+            guard let ref = (item["statistics"] as? [String: Any])?["$ref"] as? String,
+                  let evRef = (item["event"] as? [String: Any])?["$ref"] as? String,
+                  let evID = evRef.split(separator: "/").last?.split(separator: "?").first else { continue }
+            statsRefByEvent[String(evID)] = ref.replacingOccurrences(of: "http://", with: "https://")
+        }
+        let wanted = log.map(\.id).filter { statsRefByEvent[$0] != nil }
+        var blocks: [String: Int] = [:]
+        Self.nhlBlocksLock.lock()
+        for id in wanted { if let b = Self.nhlBlocksCache["\(espnID)|\(id)"] { blocks[id] = b } }
+        Self.nhlBlocksLock.unlock()
+        let missing = wanted.filter { blocks[$0] == nil }
+        var index = 0
+        while index < missing.count {
+            let batch = Array(missing[index..<min(index + 8, missing.count)])
+            index += 8
+            await withTaskGroup(of: (String, Int?).self) { group in
+                for evID in batch {
+                    guard let ref = statsRefByEvent[evID], let url = URL(string: ref) else { continue }
+                    group.addTask {
+                        guard let (d, _) = try? await URLSession.shared.data(from: url),
+                              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                              let cats = (j["splits"] as? [String: Any])?["categories"] as? [[String: Any]] else { return (evID, nil) }
+                        for cat in cats {
+                            for st in (cat["stats"] as? [[String: Any]]) ?? [] where (st["name"] as? String) == "blockedShots" {
+                                return (evID, Int((st["value"] as? Double) ?? 0))
+                            }
+                        }
+                        return (evID, 0)
+                    }
+                }
+                for await (evID, b) in group {
+                    guard let b else { continue }
+                    blocks[evID] = b
+                    Self.nhlBlocksLock.lock()
+                    Self.nhlBlocksCache["\(espnID)|\(evID)"] = b
+                    Self.nhlBlocksLock.unlock()
+                }
+            }
+        }
+        guard !blocks.isEmpty else { return log }
+        return log.map { g in
+            guard let blk = blocks[g.id] else { return g }
+            // Skater field map (parseNHLGameLog): points=G rebounds=A
+            // assists=SOG steals=BLK turnovers=SH points.
+            let fantasy = BestBallScoringEngine.nhlSkaterPoints(
+                goals: g.points, assists: g.rebounds, sog: g.assists, blocks: blk, shPoints: g.turnovers
+            )
+            var out = DFSPlayerGameLog(
+                id: g.id, date: g.date, sortDate: g.sortDate, opponent: g.opponent, minutes: g.minutes,
+                points: g.points, rebounds: g.rebounds, assists: g.assists,
+                steals: blk, blocks: g.blocks, turnovers: g.turnovers,
+                fgm: g.fgm, fga: g.fga, threePM: g.threePM, threePA: blk, ftm: g.ftm, fta: g.fta,
+                fantasyPoints: fantasy
+            )
+            out.extraStats = g.extraStats
+            return out
+        }
     }
 
     private func parseNHLGameLog(json: [String: Any], limit: Int, isGoalie: Bool) -> [DFSPlayerGameLog] {
