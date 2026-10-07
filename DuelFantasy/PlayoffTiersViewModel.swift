@@ -40,6 +40,18 @@ final class PlayoffTiersViewModel {
         UserDefaults.standard.set(data, forKey: key)
     }
     var fieldEntries: [PlayoffTiersEntry] = []
+
+    // Ownership: share of the field (bots + users) that picked each player.
+    @ObservationIgnored private var ownershipCache: (count: Int, value: [String: Double])?
+    var ownership: [String: Double] {
+        if let c = ownershipCache, c.count == fieldEntries.count { return c.value }
+        var counts: [String: Int] = [:]
+        for e in fieldEntries { for p in e.picks { counts[p.playerID, default: 0] += 1 } }
+        let n = Double(max(1, fieldEntries.count))
+        let value = counts.mapValues { Double($0) / n }
+        ownershipCache = (fieldEntries.count, value)
+        return value
+    }
     var eliminatedTeams: Set<String> = []
 
     var isLoading: Bool = false

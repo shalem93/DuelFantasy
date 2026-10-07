@@ -5,6 +5,36 @@ struct PlayoffTiersLiveView: View {
     @State private var refreshTick: Int = 0
     @State private var selectedEntry: PlayoffTiersLeaderboardEntry?
     @State private var visibleCount: Int = 25
+    /// Game-log card for a tapped player (Your Picks / an entry's lineup).
+    @State private var logPlayer: BBPlayerRef?
+    @State private var entryLogPlayer: BBPlayerRef?
+
+    private func playerRef(id: String, name: String, team: String) -> BBPlayerRef {
+        let position = viewModel.tiers.joined().first(where: { $0.id == id })?.position
+            ?? (id.hasSuffix("-sp") ? "SP" : "")
+        return BBPlayerRef(playerID: id.hasSuffix("-sp") ? String(id.dropLast(3)) : id,
+                           name: name, team: team, position: position)
+    }
+
+    /// "27%" — share of the field holding this player.
+    private func ownershipText(_ id: String) -> String? {
+        guard let pct = viewModel.ownership[id], !viewModel.fieldEntries.isEmpty else { return nil }
+        return pct < 0.01 && pct > 0 ? "<1%" : "\(Int((pct * 100).rounded()))%"
+    }
+
+    private func ownershipBadge(_ id: String) -> some View {
+        Group {
+            if let t = ownershipText(id) {
+                Text(t)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(brandPurple)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(brandPurple.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+        }
+    }
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
@@ -53,6 +83,9 @@ struct PlayoffTiersLiveView: View {
         }
         .sheet(item: $selectedEntry) { entry in
             entryDetailSheet(entry)
+        }
+        .sheet(item: $logPlayer) { ref in
+            BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: viewModel.config.sport)
         }
     }
 
@@ -267,9 +300,12 @@ struct PlayoffTiersLiveView: View {
                             .clipShape(Capsule())
                     }
                 }
-                Text("\(player.team) \u{2022} \(player.position)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("\(player.team) \u{2022} \(player.position)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ownershipBadge(player.id)
+                }
             }
 
             Spacer()
@@ -283,8 +319,16 @@ struct PlayoffTiersLiveView: View {
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.secondary)
             }
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Haptics.light()
+            logPlayer = playerRef(id: player.id, name: player.name, team: player.team)
+        }
     }
 
     private func emptyPickRow(tier: Int) -> some View {
@@ -510,9 +554,12 @@ struct PlayoffTiersLiveView: View {
                                                 .clipShape(Capsule())
                                         }
                                     }
-                                    Text(pick.playerTeam)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    HStack(spacing: 4) {
+                                        Text(pick.playerTeam)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        ownershipBadge(pick.playerID)
+                                    }
                                 }
 
                                 Spacer()
@@ -528,6 +575,11 @@ struct PlayoffTiersLiveView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                Haptics.light()
+                                entryLogPlayer = playerRef(id: pick.playerID, name: pick.playerName, team: pick.playerTeam)
+                            }
 
                             if pick.tier < 6 {
                                 Divider().padding(.leading, 54)
@@ -556,6 +608,9 @@ struct PlayoffTiersLiveView: View {
             )
             .navigationTitle(entry.entryName)
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $entryLogPlayer) { ref in
+                BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: viewModel.config.sport)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { selectedEntry = nil }
