@@ -4051,6 +4051,13 @@ final class DFSViewModel {
             for g in pool where g.position == "G" {
                 print(String(format: "[BOTSIM]   G %@ %@ $%d start=%d proj=%.1f own=%.1f%%", g.name, g.team, g.salary, g.isStartingGoalie ? 1 : 0, g.projectedPoints, Double(own[g.id] ?? 0) / 20.0))
             }
+            // Optional position dump (DF_DEBUG_BOTSIM_POS=3B): every pool player
+            // at that position with the generator-relevant flags.
+            if let pos = env["DF_DEBUG_BOTSIM_POS"] {
+                for p in pool.filter({ $0.position == pos }).sorted(by: { $0.salary > $1.salary }) {
+                    print(String(format: "[BOTSIM]   %@ %@ %@ $%d bo=%d conf=%d rec=%d gp=%d proj=%.1f own=%.1f%%", pos, p.name, p.team, p.salary, p.battingOrder ?? -1, p.isConfirmedActive ? 1 : 0, p.playedRecently ? 1 : 0, p.gamesPlayed ?? -1, p.projectedPoints, Double(own[p.id] ?? 0) / 20.0))
+                }
+            }
             return
         }
         guard let t = tournaments.first(where: { $0.isSingleGame && $0.entryCount >= 2000 }),

@@ -3395,10 +3395,14 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
             for team in teamRefs {
                 group.addTask { @Sendable in
                     let base = "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/teams/\(team.id)/athletes/statistics"
-                    let priorYear = Calendar.current.component(.year, from: Date()) - 1
+                    let thisYear = Calendar.current.component(.year, from: Date())
+                    // Current season pinned to the REGULAR season: the bare
+                    // endpoint flips to postseason totals in October, so a
+                    // 0-for-8 Wild Card start projected José Ramírez at 4.1
+                    // and the main-slate bots left him at 0% owned.
                     let urls = [
-                        "\(base)?season=\(priorYear)&seasontype=2",
-                        base
+                        "\(base)?season=\(thisYear - 1)&seasontype=2",
+                        "\(base)?season=\(thisYear)&seasontype=2"
                     ]
 
                     var ratings: [String: Double] = [:]
@@ -6240,9 +6244,14 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
     private func fetchNHLRatings(teamID: String) async -> [String: (fppg: Double, gamesPlayed: Int)] {
         let base = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/teams/\(teamID)/athletes/statistics"
         let priorYear = Calendar.current.component(.year, from: Date()) - 1
+        // Bare endpoint = whatever ESPN calls "current", which is postseason
+        // totals once the playoffs start; pin the current season's regular
+        // season (ESPN keys NHL seasons by end year) as the override.
+        let comps = Calendar.current.dateComponents([.year, .month], from: Date())
+        let currentSeason = (comps.month ?? 1) >= 8 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
         let urls = [
             "\(base)?season=\(priorYear)&seasontype=2",
-            base
+            "\(base)?season=\(currentSeason)&seasontype=2"
         ]
 
         var ratings: [String: (fppg: Double, gamesPlayed: Int)] = [:]
