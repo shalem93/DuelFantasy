@@ -1162,10 +1162,31 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                     return byName
                 }
             }
-            let names = sortedPlayers.map(\.name)
-            let dk = await RotoGrindersSalaryProvider.shared.fetchDKSalaries(sport: "nba", slatePlayerNames: names)
-            return dk.isEmpty ? nil : dk
+            // Multi-game day: NO flat map. fetchDKSalaries returns DK's
+            // CLASSIC prices, and feeding them in as "showdown" prices made
+            // every NBA single-game pool main-slate priced (WSH@NY: Towns
+            // $8,600, the six priciest players fit under $50K). Each game
+            // uses its own DK showdown below, or the converted estimate.
+            return nil
         }()
+        // Per-game DK showdown prices for multi-game days (preseason DK runs
+        // none, so those games fall back to the classic→showdown estimate).
+        var nbaPerGameShowdown: [String: [String: Int]] = [:]
+        if !isSingleGame {
+            nbaPerGameShowdown = await withTaskGroup(of: (String, [String: Int]).self) { group in
+                for game in includedGames {
+                    group.addTask {
+                        let sd = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
+                            sport: "nba", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam, startTime: game.startTime
+                        )
+                        return (game.id, sd)
+                    }
+                }
+                var out: [String: [String: Int]] = [:]
+                for await (gid, sd) in group where !sd.isEmpty { out[gid] = sd }
+                return out
+            }
+        }
 
         // Phase 2.5: augment the player pool with any RG-slate player not
         // already in our ESPN-derived list. Without this, slate-builder
@@ -1229,7 +1250,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: dkShowdownSalaries
+            showdownSalaries: dkShowdownSalaries,
+            perGameShowdownSalaries: nbaPerGameShowdown.isEmpty ? nil : nbaPerGameShowdown
         )
 
         let slate = DFSSlate(

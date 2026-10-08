@@ -956,10 +956,22 @@ final class DFSViewModel {
     /// on several players, hand back the pool's prices as the new canonical.
     private func freshCanonicalSalaries(for tournamentID: String, server: [String: Int], allowLocked: Bool = false) -> [String: Int]? {
         guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
-              let gid = t.gameID, realShowdownGameIDs.contains(gid),
+              let gid = t.gameID,
               allowLocked || !isTournamentLocked(t),
               let pool = singleGamePlayers[gid], !pool.isEmpty else { return nil }
         let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        // The snapshot is replaceable when this game's pool carries DK's real
+        // showdown prices, OR when the snapshot is just the CLASSIC prices
+        // (NBA single games were frozen at main-slate prices by a pricing
+        // bug — a snapshot matching `players` 1:1 never was a showdown price).
+        let mainByID = Dictionary(players.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        let snapshotIsClassic: Bool = {
+            let shared = local.keys.filter { server[$0] != nil && mainByID[$0] != nil }
+            guard shared.count >= 6 else { return false }
+            let same = shared.filter { server[$0] == mainByID[$0] && local[$0] != mainByID[$0] }.count
+            return same * 10 >= shared.count * 8
+        }()
+        guard realShowdownGameIDs.contains(gid) || snapshotIsClassic else { return nil }
         let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
         guard moved >= 3 else { return nil }
         print("[DFS-\(sport)] \(tournamentID): server price snapshot is stale (\(moved) players differ from DK showdown) — replacing pre-lock")
