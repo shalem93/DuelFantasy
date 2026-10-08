@@ -7735,12 +7735,23 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
         if isNHL {
             let isGoalie = position.uppercased() == "G"
-            let log = parseNHLGameLog(json: json, limit: limit, isGoalie: isGoalie)
-            if isGoalie || log.isEmpty { return log }
+            var log = parseNHLGameLog(json: json, limit: limit, isGoalie: isGoalie)
             // The gamelog has no blocked-shots column, so every skater row
             // was scored without DK's BLK ×1.3 (+3 at 3+) — Batherson's
             // 10/5 line read 11.5 in the log vs 12.8 in the contest.
-            return await addNHLBlockedShots(log, espnID: espnID, season: season)
+            if !isGoalie && !log.isEmpty {
+                log = await addNHLBlockedShots(log, espnID: espnID, season: season)
+            }
+            // ESPN's gamelog only lists FINISHED games (and lags after the
+            // horn) — put tonight's in-progress / just-final line on top.
+            let comps = Calendar.current.dateComponents([.year, .month], from: Date())
+            let currentSeason = (comps.month ?? 1) >= 8 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
+            if season == nil || season == currentSeason,
+               let live = await fetchLiveNHLGameLogRow(espnID: espnID, season: currentSeason, isGoalie: isGoalie,
+                                                        existingEventIDs: Set(log.map(\.id))) {
+                log = Array(([live] + log).prefix(limit))
+            }
+            return log
         }
 
         if cleanedID.hasPrefix("nfl-") || cleanedID.hasPrefix("cfb-") {
@@ -9580,6 +9591,86 @@ nonisolated struct ESPNPlayerGameLogProvider {
         }
 
         return Array(gameLogs.sorted { $0.sortDate > $1.sortDate }.prefix(limit))
+    }
+
+    /// Tonight's NHL line from the live box score, in the same field layout
+    /// parseNHLGameLog uses (skater: points=G rebounds=A assists=SOG
+    /// steals=BLK; goalie: points=SV rebounds=GA assists=W steals=SO
+    /// turnovers=L), scored with the shared DK engine. nil when the player's
+    /// newest event is already in the log or hasn't started.
+    private func fetchLiveNHLGameLogRow(espnID: String, season: Int, isGoalie: Bool, existingEventIDs: Set<String>) async -> DFSPlayerGameLog? {
+        guard let logURL = URL(string: "https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/seasons/\(season)/athletes/\(espnID)/eventlog?lang=en&limit=200"),
+              let (data, _) = try? await session.data(from: logURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = (json["events"] as? [String: Any])?["items"] as? [[String: Any]] else { return nil }
+        // Newest event that isn't already a gamelog row.
+        let eventIDs: [String] = items.compactMap { item in
+            guard let ref = (item["event"] as? [String: Any])?["$ref"] as? String else { return nil }
+            return ref.split(separator: "?").first?.split(separator: "/").last.map(String.init)
+        }
+        guard let eventID = eventIDs.last(where: { !existingEventIDs.contains($0) }),
+              let sumURL = URL(string: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary?event=\(eventID)"),
+              let (sumData, _) = try? await session.data(from: sumURL),
+              let summary = try? JSONSerialization.jsonObject(with: sumData) as? [String: Any] else { return nil }
+        let competition = ((summary["header"] as? [String: Any])?["competitions"] as? [[String: Any]])?.first
+        let statusType = (competition?["status"] as? [String: Any])?["type"] as? [String: Any]
+        let state = (statusType?["state"] as? String) ?? "pre"
+        guard state == "in" || state == "post" else { return nil }
+
+        var myTeamID: String?
+        var line: [String: Double] = [:]
+        for block in ((summary["boxscore"] as? [String: Any])?["players"] as? [[String: Any]]) ?? [] {
+            let teamID = (block["team"] as? [String: Any])?["id"] as? String
+            for category in (block["statistics"] as? [[String: Any]]) ?? [] {
+                guard let labels = category["labels"] as? [String] else { continue }
+                for athlete in (category["athletes"] as? [[String: Any]]) ?? [] {
+                    guard ((athlete["athlete"] as? [String: Any])?["id"] as? String) == espnID,
+                          let values = athlete["stats"] as? [String] else { continue }
+                    myTeamID = teamID
+                    for (i, label) in labels.enumerated() where i < values.count {
+                        line[label] = Double(values[i]) ?? line[label]
+                    }
+                }
+            }
+        }
+        guard let myTeamID, !line.isEmpty else { return nil }
+        var opponent = "?", atVs = "vs", myScore = 0, oppScore = 0
+        for competitor in (competition?["competitors"] as? [[String: Any]]) ?? [] {
+            let teamID = (competitor["team"] as? [String: Any])?["id"] as? String
+            let score = Int((competitor["score"] as? String) ?? "") ?? 0
+            if teamID == myTeamID {
+                atVs = (competitor["homeAway"] as? String) == "away" ? "@" : "vs"
+                myScore = score
+            } else {
+                opponent = ((competitor["team"] as? [String: Any])?["abbreviation"] as? String) ?? "?"
+                oppScore = score
+            }
+        }
+        let dateLabel = state == "in" ? "LIVE" : "Final"
+        let sortDate = Date()
+        if isGoalie {
+            let sv = Int(line["SV"] ?? 0), ga = Int(line["GA"] ?? 0)
+            let won = state == "post" && BestBallScoringEngine.nhlWinningGoalieID(summary: summary) == espnID
+            let otl = state == "post" && BestBallScoringEngine.nhlOTLosingGoalieID(summary: summary) == espnID
+            let lost = state == "post" && !won && myScore < oppScore
+            let shutout = won && ga == 0
+            let fantasy = BestBallScoringEngine.nhlGoaliePoints(win: won, saves: sv, goalsAgainst: ga, shutout: shutout, otLoss: otl)
+            return DFSPlayerGameLog(
+                id: eventID, date: dateLabel, sortDate: sortDate, opponent: "\(atVs) \(opponent)",
+                minutes: "\(myScore)-\(oppScore)", points: sv, rebounds: ga, assists: won ? 1 : 0,
+                steals: shutout ? 1 : 0, blocks: 0, turnovers: lost ? 1 : 0,
+                fgm: 0, fga: 0, threePM: 0, threePA: 0, ftm: 0, fta: 0, fantasyPoints: fantasy
+            )
+        }
+        // "S" is shots on goal in the box score (its "SOG" column is 0).
+        let g = Int(line["G"] ?? 0), a = Int(line["A"] ?? 0)
+        let sog = Int(line["S"] ?? line["SOG"] ?? 0), blk = Int(line["BS"] ?? 0)
+        let fantasy = BestBallScoringEngine.nhlSkaterPoints(goals: g, assists: a, sog: sog, blocks: blk, shPoints: 0)
+        return DFSPlayerGameLog(
+            id: eventID, date: dateLabel, sortDate: sortDate, opponent: "\(atVs) \(opponent)",
+            minutes: "", points: g, rebounds: a, assists: sog, steals: blk, blocks: 0, turnovers: 0,
+            fgm: g, fga: a, threePM: sog, threePA: blk, ftm: 0, fta: 0, fantasyPoints: fantasy
+        )
     }
 
     /// Finished games' blocked shots never change — cache per athlete+event.

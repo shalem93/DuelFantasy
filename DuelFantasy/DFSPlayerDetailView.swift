@@ -499,7 +499,7 @@ struct DFSPlayerDetailView: View {
             if isNHLGoalie {
                 // Goalie averages: SV* (estimated ~30-GA), GA, W count, SO count, FPTS
                 HStack(spacing: 0) {
-                    avgStat(label: "SV*", value: String(format: "%.0f", avgs.pts))
+                    avgStat(label: "SV", value: String(format: "%.0f", avgs.pts))
                     Spacer()
                     avgStat(label: "GA", value: String(format: "%.1f", avgs.reb))
                     Spacer()
@@ -519,6 +519,9 @@ struct DFSPlayerDetailView: View {
                     avgStat(label: "PTS", value: String(format: "%.1f", avgs.pts + avgs.reb))
                     Spacer()
                     avgStat(label: "S", value: String(format: "%.1f", avgs.ast))
+                    Spacer()
+                    avgStat(label: "BLK", value: String(format: "%.1f",
+                        gameLogs.isEmpty ? 0 : Double(gameLogs.reduce(0) { $0 + $1.steals }) / Double(gameLogs.count)))
                     Spacer()
                     avgStat(label: "FPTS", value: String(format: "%.1f", avgs.fpts), highlight: true)
                 }
@@ -775,7 +778,9 @@ struct DFSPlayerDetailView: View {
                 Text("PTS")
                     .frame(width: 30, alignment: .trailing)
                 Text("S")
-                    .frame(width: 28, alignment: .trailing)
+                    .frame(width: 26, alignment: .trailing)
+                Text("BLK")
+                    .frame(width: 32, alignment: .trailing)
                 Spacer()
                 Text("FPTS")
                     .frame(width: 42, alignment: .trailing)
@@ -796,6 +801,8 @@ struct DFSPlayerDetailView: View {
         return HStack(spacing: 0) {
             Text(log.date)
                 .frame(width: 38, alignment: .leading)
+                .foregroundStyle(log.date == "LIVE" ? Color.red : Color.primary)
+                .fontWeight(log.date == "LIVE" ? .bold : .regular)
             Text(log.opponent)
                 .frame(width: 52, alignment: .leading)
                 .lineLimit(1)
@@ -810,7 +817,9 @@ struct DFSPlayerDetailView: View {
                 .frame(width: 30, alignment: .trailing)
                 .fontWeight(pts > 0 ? .semibold : .regular)
             Text("\(log.assists)")
-                .frame(width: 28, alignment: .trailing)
+                .frame(width: 26, alignment: .trailing)
+            Text("\(log.steals)")
+                .frame(width: 32, alignment: .trailing)
             Spacer()
             Text(String(format: "%.1f", log.fantasyPoints))
                 .frame(width: 42, alignment: .trailing)
@@ -862,6 +871,8 @@ struct DFSPlayerDetailView: View {
         return HStack(spacing: 0) {
             Text(log.date)
                 .frame(width: 34, alignment: .leading)
+                .foregroundStyle(log.date == "LIVE" ? Color.red : Color.primary)
+                .fontWeight(log.date == "LIVE" ? .bold : .regular)
             Text(log.opponent)
                 .frame(width: 44, alignment: .leading)
                 .lineLimit(1)
