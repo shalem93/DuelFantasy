@@ -978,6 +978,21 @@ final class DFSViewModel {
         return local
     }
 
+    /// Pre-lock single-game contest whose stored prices are just the CLASSIC
+    /// main-slate prices (the NBA pricing bug froze entered WSH@NY lineups at
+    /// Towns $8,600). Callers then use the live showdown pool instead.
+    func canonicalIsClassicLeak(_ canonical: [String: Int], tournamentID: String) -> Bool {
+        guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
+              let gid = t.gameID, !isTournamentLocked(t),
+              let pool = singleGamePlayers[gid], !pool.isEmpty else { return false }
+        let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        let mainByID = Dictionary(players.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        let shared = local.keys.filter { canonical[$0] != nil && mainByID[$0] != nil }
+        guard shared.count >= 3 else { return false }
+        let same = shared.filter { canonical[$0] == mainByID[$0] && local[$0] != mainByID[$0] }.count
+        return same * 10 >= shared.count * 8
+    }
+
     private func pushCanonicalSalaries(_ salaries: [String: Int], tournament t: DFSTournament, token: String) async {
         let record = DFSTournamentRecord(
             id: t.id, title: t.title, league: t.league,
@@ -1013,6 +1028,7 @@ final class DFSViewModel {
         } else {
             return pool
         }
+        if canonicalIsClassicLeak(canonical, tournamentID: tid) { return pool }
         // DK's MLB batter ceiling — a real hitter never prices above this.
         let mlbBatterSlots: Set<String> = ["C", "1B", "2B", "3B", "SS", "OF", "UTIL"]
         return pool.map { p in
@@ -1616,7 +1632,7 @@ final class DFSViewModel {
         // Override salaries with draft-time values. Prefer the slate-wide tournament
         // snapshot (captured at contest creation, covers every player) so the user's
         // lineup matches every bot lineup. Falls back to the per-entry saved salaries.
-        let canonicalSalaries: [String: Int] = {
+        let rawCanonicalSalaries: [String: Int] = {
             guard let tid = activeTournamentID else { return [:] }
             if let slate = tournamentPlayerSalaries[tid], !slate.isEmpty {
                 return slate
@@ -1627,6 +1643,8 @@ final class DFSViewModel {
             }
             return [:]
         }()
+        let canonicalSalaries = (activeTournamentID.map { canonicalIsClassicLeak(rawCanonicalSalaries, tournamentID: $0) } ?? false)
+            ? [:] : rawCanonicalSalaries
         if !canonicalSalaries.isEmpty {
             pool = pool.map { p in
                 guard let draftSalary = canonicalSalaries[p.id] else { return p }

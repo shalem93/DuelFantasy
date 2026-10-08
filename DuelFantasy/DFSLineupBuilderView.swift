@@ -6,6 +6,7 @@ struct DFSLineupBuilderView: View {
     @State private var showSortOptions = false
     /// Waiting on the entry save; the builder stays open until it lands.
     @State private var isSubmitting = false
+    @State private var confirmWithdraw = false
     @State private var submitError: String?
     @State private var inspectedPlayer: DFSPlayer?
     @State private var showSearch = false
@@ -793,6 +794,35 @@ struct DFSLineupBuilderView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .disabled(!viewModel.canSubmitLineup || isSubmitting)
+
+            // Editing a submitted public lineup before lock → offer to pull it.
+            if viewModel.activePrivateContest == nil,
+               let editNum = viewModel.editingLineupNumber,
+               let tid = viewModel.tournament?.id,
+               viewModel.entryRecord(for: tid, lineupNumber: editNum) != nil,
+               !viewModel.isTournamentLocked {
+                Button(role: .destructive) {
+                    Haptics.light()
+                    confirmWithdraw = true
+                } label: {
+                    Text("Withdraw Lineup #\(editNum)")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .confirmationDialog("Withdraw this lineup?", isPresented: $confirmWithdraw, titleVisibility: .visible) {
+                    Button("Withdraw & Refund Entry", role: .destructive) {
+                        Haptics.medium()
+                        Task {
+                            await viewModel.unregisterEntry(tournamentID: tid, lineupNumber: editNum)
+                            dismiss()
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your entry fee is refunded. You can enter again any time before lock.")
+                }
+            }
 
             if let submitError {
                 Label(submitError, systemImage: "exclamationmark.triangle.fill")
