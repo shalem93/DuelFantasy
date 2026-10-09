@@ -597,7 +597,9 @@ nonisolated struct DFSBotGenerator: Sendable {
             && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
         // padding, and greedy fallbacks cannot reintroduce excluded backups.
-        let players = enforceNFLDepth ? sourcePlayers.filter(NFLDFSBotPolicy.isEligible) : sourcePlayers
+        let players = enforceNFLDepth
+            ? NFLDFSBotPolicy.promotingPastUnavailable(sourcePlayers).filter(NFLDFSBotPolicy.isEligible)
+            : sourcePlayers
         guard !enforceNFLDepth || players.count >= lineupSize else { return [] }
         // PGA bots have no position constraints — use salary-weighted random generation
         if effectiveSport == "PGA" {

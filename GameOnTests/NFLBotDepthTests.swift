@@ -113,6 +113,21 @@ struct NFLBotDepthTests {
         let august = ISO8601DateFormatter().date(from: "2026-08-20T23:00:00Z")!
         #expect(!NFLDFSBotPolicy.isRegularSeason(on: august))
     }
+
+    @Test func slateScratchPromotesTheBackupQB() {
+        // ESPN's chart still listed Mayfield QB1; DK's board had him OUT.
+        let pool = [
+            player("mayfield", team: "TB", rank: 1, injury: "O"),
+            player("daniels", team: "TB", rank: 2),
+            player("stick", team: "TB", rank: 3),
+            player("prescott", team: "DAL", rank: 1),
+        ]
+        let promoted = NFLDFSBotPolicy.promotingPastUnavailable(pool)
+        let eligible = Set(promoted.filter(NFLDFSBotPolicy.isEligible).map(\.id))
+        #expect(eligible == ["daniels", "prescott"])
+        #expect(promoted.first { $0.id == "stick" }?.nflDepthRank == 2)
+    }
 }
 
-private final class NFLDepthFixtureBundle: NSObject {}
+private final class NFLDepthFixtureBundle: NSObject {
+}

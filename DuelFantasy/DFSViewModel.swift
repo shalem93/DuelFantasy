@@ -3650,7 +3650,7 @@ final class DFSViewModel {
             let teams = Set(pool.map(\.team)).subtracting([""])
             let chartTeams = Set(pool.filter { $0.nflDepthRank != nil }.map(\.team))
             if teams.isEmpty || !teams.isSubset(of: chartTeams)
-                || pool.filter(NFLDFSBotPolicy.isEligible).count < t.lineupSize { return true }
+                || NFLDFSBotPolicy.promotingPastUnavailable(pool).filter(NFLDFSBotPolicy.isEligible).count < t.lineupSize { return true }
         }
         if sport == "MLB", t.isSingleGame {
             // Keep waiting after lock if either team's announcement is missing.

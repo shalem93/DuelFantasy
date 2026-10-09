@@ -88,6 +88,28 @@ nonisolated enum NFLDFSBotPolicy {
         }
     }
 
+    /// Re-rank each team's depth after removing players the slate marks
+    /// unavailable. Depth ranks come from ESPN's chart, which can lag a
+    /// late scratch — DK's board flagged Baker Mayfield OUT, the chart still
+    /// had him QB1, and Jalon Daniels (QB2) stayed ineligible: TB had NO
+    /// draftable quarterback and the starter sat at 0% in a 2-QB showdown.
+    static func promotingPastUnavailable(_ players: [DFSPlayer]) -> [DFSPlayer] {
+        var out = players
+        let groups = Dictionary(grouping: players.indices.filter { (players[$0].nflDepthRank ?? 0) > 0 }) {
+            "\(players[$0].team)|\(players[$0].position)"
+        }
+        for (_, idxs) in groups {
+            let ordered = idxs.sorted { (players[$0].nflDepthRank ?? 99) < (players[$1].nflDepthRank ?? 99) }
+            var rank = 0
+            for i in ordered {
+                if isUnavailable(players[i].injuryStatus ?? "") { continue }
+                rank += 1
+                if rank != players[i].nflDepthRank { out[i].nflDepthRank = rank }
+            }
+        }
+        return out
+    }
+
     static func weight(_ player: DFSPlayer) -> Double {
         switch (player.position, player.nflDepthRank ?? 0) {
         case ("RB", 2): return 0.6
