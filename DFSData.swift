@@ -5347,9 +5347,7 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
                         return nil
                     }
 
-                    guard let (data, response) = try? await self.session.data(from: url),
-                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    guard let payload = await ESPNJSON.fetchObject(url, session: self.session) else {
                         return nil
                     }
 
@@ -10082,6 +10080,28 @@ private final class LiveScoreCache: @unchecked Sendable {
     }
 }
 
+/// ESPN's `site.api.espn.com` edge intermittently answers "Access Denied"
+/// HTML (seen Oct 9 2026 on the WSH@NY summary: one request 471 KB of JSON,
+/// the next a denial page), which left settled box scores as dashes.
+/// `site.web.api.espn.com` serves the same payloads — fall back to it.
+nonisolated enum ESPNJSON {
+    static func fetchObject(_ url: URL, session: URLSession = .shared) async -> [String: Any]? {
+        if let obj = await attempt(url, session) { return obj }
+        guard url.host == "site.api.espn.com",
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        comps.host = "site.web.api.espn.com"
+        guard let alt = comps.url else { return nil }
+        return await attempt(alt, session)
+    }
+
+    private static func attempt(_ url: URL, _ session: URLSession) async -> [String: Any]? {
+        guard let (data, response) = try? await session.data(from: url),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return obj
+    }
+}
+
 nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable {
     private let session: URLSession
     init(session: URLSession = .shared) {
@@ -10112,9 +10132,7 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
                         return nil
                     }
 
-                    guard let (data, response) = try? await self.session.data(from: url),
-                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    guard let payload = await ESPNJSON.fetchObject(url, session: self.session) else {
                         return nil
                     }
 
@@ -11008,9 +11026,7 @@ nonisolated struct ESPNWNBADFSLiveScoringProvider: DFSLiveScoringProvider, Senda
                         return nil
                     }
 
-                    guard let (data, response) = try? await self.session.data(from: url),
-                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    guard let payload = await ESPNJSON.fetchObject(url, session: self.session) else {
                         return nil
                     }
 
