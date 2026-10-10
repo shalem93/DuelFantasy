@@ -6263,19 +6263,23 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
     /// shortHandedGoals, shortHandedAssists, saves, goalsAgainst, wins, shutouts
     private func fetchNHLRatings(teamID: String) async -> [String: (fppg: Double, gamesPlayed: Int)] {
         let base = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/teams/\(teamID)/athletes/statistics"
-        let priorYear = Calendar.current.component(.year, from: Date()) - 1
-        // Bare endpoint = whatever ESPN calls "current", which is postseason
-        // totals once the playoffs start; pin the current season's regular
-        // season (ESPN keys NHL seasons by end year) as the override.
+        // ESPN keys NHL seasons by END year (2027 = 2026-27). The prior
+        // season used to be "calendar year − 1" = 2025 = TWO seasons ago, so
+        // in October most players fell through to a 2–3 game current sample
+        // cut to 40% — Leonard/Gavrikov/Liljegren projected ~3 and sat at 0%
+        // in a showdown. Both seasons are pinned to the regular season (the
+        // bare endpoint flips to postseason totals in the playoffs).
         let comps = Calendar.current.dateComponents([.year, .month], from: Date())
         let currentSeason = (comps.month ?? 1) >= 8 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
         let urls = [
-            "\(base)?season=\(priorYear)&seasontype=2",
+            "\(base)?season=\(currentSeason - 1)&seasontype=2",
             "\(base)?season=\(currentSeason)&seasontype=2"
         ]
 
         var ratings: [String: (fppg: Double, gamesPlayed: Int)] = [:]
-        for urlStr in urls {
+        var perSeason: [[String: (fppg: Double, gamesPlayed: Int)]] = [[:], [:]]
+        for (seasonIndex, urlStr) in urls.enumerated() {
+            ratings = [:]
             guard let url = URL(string: urlStr) else { continue }
             guard let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse,
@@ -6340,18 +6344,29 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
                             + shGoals * 2.0 + shAssists * 2.0
                         fppg = totalFP / gamesPlayed
                     }
-                    // Penalize players with very few games — likely AHL call-ups
-                    // or recently recalled players who may not dress tonight.
-                    if gamesPlayed < 5 {
-                        fppg *= 0.4  // Heavy discount for tiny sample
-                    } else if gamesPlayed < 15 {
-                        fppg *= 0.7  // Moderate discount for small sample
-                    }
                     ratings[athleteID] = (fppg: fppg, gamesPlayed: Int(gamesPlayed))
                 }
             }
+            perSeason[seasonIndex] = ratings
         }
-        return ratings
+        // Blend: last season counts as ~20 games of evidence, this season's
+        // games add on top, so a 3-game start nudges rather than replaces a
+        // full season. Players with only a tiny sample anywhere (call-ups,
+        // traded players the team's prior list doesn't carry) get a mild
+        // discount instead of the old ×0.4 that zeroed them out of bot pools.
+        let prior = perSeason[0], current = perSeason[1]
+        var merged: [String: (fppg: Double, gamesPlayed: Int)] = [:]
+        for id in Set(prior.keys).union(current.keys) {
+            let p = prior[id], c = current[id]
+            let priorWeight = p.map { Double(min($0.gamesPlayed, 20)) } ?? 0
+            let curWeight = Double(c?.gamesPlayed ?? 0)
+            let total = priorWeight + curWeight
+            guard total > 0 else { continue }
+            var fppg = ((p?.fppg ?? 0) * priorWeight + (c?.fppg ?? 0) * curWeight) / total
+            if total < 5 { fppg *= 0.8 } else if total < 10 { fppg *= 0.9 }
+            merged[id] = (fppg: fppg, gamesPlayed: (p?.gamesPlayed ?? 0) + (c?.gamesPlayed ?? 0))
+        }
+        return merged
     }
 
     /// Fetch the set of ESPN athlete IDs who appeared in each team's most recent

@@ -257,7 +257,11 @@ nonisolated struct DFSBotGenerator: Sendable {
             let skaterProj = players.filter { $0.position != "G" && $0.projectedPoints > 0 }
                 .map(\.projectedPoints).sorted()
             let p40 = skaterProj.isEmpty ? 0 : skaterProj[Int(Double(skaterProj.count) * 0.4)]
-            projFloor = min(isSingleGame ? 7.0 : 8.0, p40)
+            // Showdown: only trim the bottom ~15% (and never above 3.0). A 40th-percentile cut on
+            // a ~35-skater game left 18 distinct players across 1,999 bots
+            // (NYR@WSH Oct 9 2026) — every depth skater with points sat at 0%.
+            let p15 = skaterProj.isEmpty ? 0 : skaterProj[Int(Double(skaterProj.count) * 0.15)]
+            projFloor = isSingleGame ? min(3.0, p15) : min(8.0, p40)
         } else if effectiveSport == "NFL" || effectiveSport == "CFB" {
             // Salary IS the signal for football (showdown weighting is
             // salary-based, preseason fades handle rest-risk). The generic
@@ -513,7 +517,13 @@ nonisolated struct DFSBotGenerator: Sendable {
                     }
                     return true
                 }
-                if likelyStarters.count >= lineupSize * 2 && coversAllSlots(likelyStarters)
+                // NHL never takes the 6.0-projection trim: hockey skaters
+                // project 3–10, so it kept only ~17 of 27 dressed, DK-priced
+                // skaters and left every depth player with points at 0%
+                // (Leonard/Gavrikov/Liljegren, NYR@WSH). NHL's eligibility
+                // already requires dressed-last-game + on tonight's DK board.
+                if effectiveSport != "NHL",
+                   likelyStarters.count >= lineupSize * 2 && coversAllSlots(likelyStarters)
                     && (!isFootballSport || hasSlotDepth(likelyStarters)) {
                     strictBotPool = likelyStarters
                 } else {
@@ -577,6 +587,10 @@ nonisolated struct DFSBotGenerator: Sendable {
             print("[DFS-\(effectiveSport)] Bot pool collapsed to \(strictBotPool.count)/\(eligible.count) — relaxed activity gates to \(relaxed.count) healthy players")
             return relaxed.count >= lineupSize ? relaxed : players
         }()
+        if ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM"] != nil, isSingleGame {
+            print(String(format: "[BOTSIM] pools(%@): floor %.1f eligible %d strict %d botPool %d — out: %@", effectiveSport, projFloor, eligible.count, strictBotPool.count, botPool.count,
+                  players.filter { p in !botPool.contains(where: { $0.id == p.id }) && p.isConfirmedActive }.map { "\($0.name)(\(String(format: "%.1f", $0.projectedPoints)))" }.joined(separator: ", ")))
+        }
         let value = BotGenPools(
             eligible: eligible, botPool: botPool,
             upgradePool: upgradePool, mlbHasBattingOrders: mlbHasBattingOrders

@@ -4090,7 +4090,8 @@ final class DFSViewModel {
             }
             return
         }
-        guard let t = tournaments.first(where: { $0.isSingleGame && $0.entryCount >= 2000 }),
+        guard let t = tournaments.first(where: { $0.isSingleGame && $0.entryCount >= 2000
+                && (env["DF_DEBUG_BOTSIM_TID"] == nil || $0.id == env["DF_DEBUG_BOTSIM_TID"]) }),
               let gid = t.gameID, let pool = singleGamePlayers[gid], !pool.isEmpty else {
             print("[BOTSIM] \(sport): no SG pool — tournaments \(tournaments.map(\.id)), sg pools \(singleGamePlayers.mapValues(\.count))")
             return
