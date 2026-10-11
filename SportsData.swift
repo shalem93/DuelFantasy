@@ -491,6 +491,7 @@ struct ESPNTodayGameProvider: GameProvider {
         // timeout (60s) is way too generous for a spinner-blocking load — if
         // ESPN doesn't answer in ~12s, treat it as a soft failure and move on.
         let config = URLSessionConfiguration.ephemeral
+        ESPNFallbackURLProtocol.install(in: config)
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 15
         let timedSession = URLSession(configuration: config)
@@ -1753,6 +1754,7 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
 
         // Short timeout session so a single slow endpoint doesn't block everything.
         let config = URLSessionConfiguration.default
+        ESPNFallbackURLProtocol.install(in: config)
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 15
         let timedSession = URLSession(configuration: config)

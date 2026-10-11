@@ -25,6 +25,8 @@ struct GameOnApp: App {
         // diagnostics at launch and uploads them to the `crash_reports` table.
         CrashReporter.shared.start()
         HangWatchdog.shared.start()
+        // Retry ESPN requests on site.web.api when site.api refuses them.
+        URLProtocol.registerClass(ESPNFallbackURLProtocol.self)
     }
 
     var body: some Scene {

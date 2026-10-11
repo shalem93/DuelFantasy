@@ -285,6 +285,7 @@ nonisolated enum CFBByeWeekProvider {
         // 6-connections-per-host session took 30s+ mid-draft and timed
         // out partially on slow networks.
         let config = URLSessionConfiguration.default
+        ESPNFallbackURLProtocol.install(in: config)
         config.httpMaximumConnectionsPerHost = 24
         config.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: config)
@@ -2623,6 +2624,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
     /// 6-connections-per-host cap would stretch pool loads by ~10s.
     private static let coreStatsSession: URLSession = {
         let config = URLSessionConfiguration.default
+        ESPNFallbackURLProtocol.install(in: config)
         config.httpMaximumConnectionsPerHost = 24
         return URLSession(configuration: config)
     }()
