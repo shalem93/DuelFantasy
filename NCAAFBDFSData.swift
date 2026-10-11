@@ -960,10 +960,26 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("cfb_gamelog_lastseason_v1.json")
         }
+        /// Current-season summaries on disk too ([games, avg, fetchedAt,
+        /// lastGame or -1]), honoring the same max age. Without this every
+        /// cold launch re-fetched ~1,200 game logs before the CFB tab could
+        /// show anything — a late-night open sat loading long enough that
+        /// users killed the app (and the burst tripped ESPN's rate limit).
+        private var current: [String: [Double]] = [:]
+        private var currentDirty = false
+        private static var currentFileURL: URL? {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("cfb_gamelog_current_v1.json")
+        }
         private init() {
             if let url = Self.fileURL, let data = try? Data(contentsOf: url),
                let decoded = try? JSONDecoder().decode([String: [Double]].self, from: data) {
                 persistent = decoded
+            }
+            if let url = Self.currentFileURL, let data = try? Data(contentsOf: url),
+               let decoded = try? JSONDecoder().decode([String: [Double]].self, from: data) {
+                let cutoff = Date().timeIntervalSince1970 - 24 * 3600
+                current = decoded.filter { $0.value.count == 4 && $0.value[2] > cutoff }
             }
         }
         func get(_ key: String, maxAge: TimeInterval?) -> Summary? {
@@ -976,22 +992,41 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             if maxAge == nil, let v = persistent[key], v.count == 2 {
                 return Summary(games: Int(v[0]), avgFPTS: v[1], fetchedAt: .distantPast)
             }
+            if let maxAge, let v = current[key], v.count == 4 {
+                let fetchedAt = Date(timeIntervalSince1970: v[2])
+                guard Date().timeIntervalSince(fetchedAt) <= maxAge else { return nil }
+                let s = Summary(games: Int(v[0]), avgFPTS: v[1], fetchedAt: fetchedAt,
+                                lastGame: v[3] < 0 ? nil : Date(timeIntervalSince1970: v[3]))
+                store[key] = s
+                return s
+            }
             return nil
         }
-        func set(_ key: String, _ s: Summary, persist: Bool = false) {
+        func set(_ key: String, _ s: Summary, persist: Bool = false, persistCurrent: Bool = false) {
             lock.lock(); defer { lock.unlock() }
             store[key] = s
             if persist, s.games > 0 {
                 persistent[key] = [Double(s.games), s.avgFPTS]
                 persistentDirty = true
             }
+            if persistCurrent {
+                current[key] = [Double(s.games), s.avgFPTS, s.fetchedAt.timeIntervalSince1970,
+                                s.lastGame?.timeIntervalSince1970 ?? -1]
+                currentDirty = true
+            }
         }
         func flush() {
             lock.lock(); defer { lock.unlock() }
-            guard persistentDirty, let url = Self.fileURL,
-                  let data = try? JSONEncoder().encode(persistent) else { return }
-            try? data.write(to: url, options: .atomic)
-            persistentDirty = false
+            if persistentDirty, let url = Self.fileURL,
+               let data = try? JSONEncoder().encode(persistent) {
+                try? data.write(to: url, options: .atomic)
+                persistentDirty = false
+            }
+            if currentDirty, let url = Self.currentFileURL,
+               let data = try? JSONEncoder().encode(current) {
+                try? data.write(to: url, options: .atomic)
+                currentDirty = false
+            }
         }
     }
 
@@ -1019,7 +1054,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let cache = GameLogSummaryCache.shared
         if let hit = cache.get(key, maxAge: isCurrentSeason ? 3 * 3600 : nil) { return hit }
         let provider = ESPNPlayerGameLogProvider(session: session)
-        let log = (try? await provider.fetchGameLog(playerID: playerID, position: position, limit: 15, season: season)) ?? []
+        let log = (try? await provider.fetchGameLog(playerID: playerID, position: position, limit: 15, season: season, includeLive: false)) ?? []
         let games = log.count
         let avg = games > 0 ? log.reduce(0.0) { $0 + $1.fantasyPoints } / Double(games) : 0
         // Only COMPLETED games count toward recency. ESPN's log already lists
@@ -1031,7 +1066,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let completedCutoff = Date().addingTimeInterval(-5 * 3600)
         let summary = GameLogSummaryCache.Summary(games: games, avgFPTS: avg, fetchedAt: Date(),
                                                   lastGame: log.map(\.sortDate).filter { $0 < completedCutoff }.max())
-        cache.set(key, summary, persist: !isCurrentSeason)
+        cache.set(key, summary, persist: !isCurrentSeason, persistCurrent: isCurrentSeason)
         return summary
     }
 

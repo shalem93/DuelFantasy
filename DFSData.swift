@@ -7683,7 +7683,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
     /// Fetches the last 15 game logs for a player given their DFS player ID (e.g. "nba-12345" or "ncaam-67890").
     /// Pass `season` to pin a specific season (e.g. 2025); nil = ESPN's most recent season with data.
-    @concurrent func fetchGameLog(playerID: String, position: String = "", limit: Int = 15, season: Int? = nil) async throws -> [DFSPlayerGameLog] {
+    /// `includeLive: false` skips the extra live-row/enrichment requests —
+    /// slate builds summarize ~1,000 CFB logs and only want finished games.
+    @concurrent func fetchGameLog(playerID: String, position: String = "", limit: Int = 15, season: Int? = nil, includeLive: Bool = true) async throws -> [DFSPlayerGameLog] {
         // Two-way player SP entries have IDs like "mlb-12345-sp" — strip suffix for ESPN lookup
         let isTwoWaySP = playerID.hasSuffix("-sp")
         let cleanedID = isTwoWaySP ? String(playerID.dropLast(3)) : playerID
@@ -7781,7 +7783,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             // horn) — put tonight's in-progress / just-final line on top.
             let comps = Calendar.current.dateComponents([.year, .month], from: Date())
             let currentSeason = (comps.month ?? 1) >= 8 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
-            if season == nil || season == currentSeason,
+            if includeLive, season == nil || season == currentSeason,
                let live = await fetchLiveNHLGameLogRow(espnID: espnID, season: currentSeason, isGoalie: isGoalie,
                                                         existingEventIDs: Set(log.map(\.id))) {
                 log = Array(([live] + log).prefix(limit))
@@ -7795,7 +7797,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             // shows nothing for today. Pull the in-progress line separately
             // and put it on top.
             let currentSeason = Calendar.current.component(.year, from: Date())
-            if season == nil || season == currentSeason,
+            if includeLive, season == nil || season == currentSeason,
                let live = await fetchLiveFootballGameLogRow(
                     espnID: espnID, sportPath: sportPath,
                     existingEventIDs: Set(log.map(\.id))) {

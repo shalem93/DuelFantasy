@@ -2867,9 +2867,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
         for (dateKey, gameIDs) in gamesByDate {
             for gameID in gameIDs {
                 guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/summary?event=\(gameID)") else { continue }
-                guard let (data, response) = try? await session.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                guard let json = await ESPNJSON.fetchObject(url, session: session) else {
                     fetchIncomplete = true
                     continue
                 }
@@ -3068,11 +3066,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                     guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/summary?event=\(fetch.gameID)") else {
                         return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: [])
                     }
-                    guard let (data, response) = try? await self.session.data(from: url),
-                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: [])
-                    }
-                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    guard let json = await ESPNJSON.fetchObject(url, session: self.session) else {
                         return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: [])
                     }
 
