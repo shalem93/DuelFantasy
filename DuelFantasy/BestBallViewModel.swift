@@ -2044,6 +2044,17 @@ final class BestBallViewModel {
 
     /// Catches up scoring for all past weeks that haven't been scored yet, up to the real current week.
     /// Also re-scores weeks that have incomplete data (0 points or missing matchup results).
+    /// Pull-to-refresh on My Team / Matchup: re-score the week on screen now
+    /// instead of waiting for the 30s poll (which stops once a week reads
+    /// final) — then reload so rows, totals and matchups pick it up.
+    func refreshSelectedWeekScores() async {
+        guard let league = currentLeague, let state = draftState,
+              let token = accessToken, league.status == "active" else { return }
+        await computeWeeklyScoresForWeek(leagueID: league.id, week: selectedWeek, league: league,
+                                         state: state, token: token, advanceWeek: false)
+        await loadLeagueDetail(leagueID: league.id)
+    }
+
     func catchUpScoring(leagueID: String) async {
         guard let league = currentLeague, let state = draftState,
               let token = accessToken, league.status == "active" else {

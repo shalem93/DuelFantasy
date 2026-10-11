@@ -3004,12 +3004,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                     guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/scoreboard?dates=\(dateKey)\(extra)") else {
                         return (dateKey, [], false, false)
                     }
-                    guard let (data, response) = try? await self.session.data(from: url),
-                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        return (dateKey, [], false, false)
-                    }
                     var ids: [String] = []
-                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    guard let json = await ESPNJSON.fetchObject(url, session: self.session),
                           let events = json["events"] as? [[String: Any]] else {
                         return (dateKey, [], false, false)
                     }
@@ -3060,8 +3056,16 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
         var dailyStats: [String: [String: [String: Double]]] = [:]
 
         var boxesAvailable = true
+        // 10 summaries at a time: firing a whole Saturday (~70 games) at once
+        // tripped ESPN's "Access Denied" rate limit, and one refused CFB box
+        // fails the week's update (Wootton week 6 froze at 3:31pm with every
+        // late game — ASU/HAW, BYU/ISU, LSU/UK — missing).
+        let fetchChunks = stride(from: 0, to: allGameFetches.count, by: 10).map {
+            Array(allGameFetches[$0..<min($0 + 10, allGameFetches.count)])
+        }
+        for fetchChunk in fetchChunks {
         await withTaskGroup(of: BoxScoreResult.self) { group in
-            for fetch in allGameFetches {
+            for fetch in fetchChunk {
                 group.addTask {
                     guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/summary?event=\(fetch.gameID)") else {
                         return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: [])
@@ -3152,6 +3156,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                     }
                 }
             }
+        }
         }
 
         if sport == "CFB" {

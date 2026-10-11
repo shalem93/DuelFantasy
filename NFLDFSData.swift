@@ -23,6 +23,11 @@ nonisolated func footballFinalBoxScoreIsComplete(_ payload: [String: Any], allow
                 guard let raw, let number = Double(raw), number.isFinite else { return nil }
                 return number
             }
+            // A team with zero completions (Air Force 0/1 at NIU, Oct 10
+            // 2026) has an EMPTY receiving block — no totals, no rows. That's
+            // a complete box with nothing in it, not a missing one; treating
+            // it as incomplete froze every CFB Best Ball league's week 6.
+            if totals.isEmpty && rows.isEmpty { continue }
             guard let total = count(totals) else { return false }
             var sum = 0.0
             for row in rows {
