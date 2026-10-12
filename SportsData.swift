@@ -1872,9 +1872,11 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                             let awayScore = Int(away?.score ?? "") ?? 0
                             let homeScore = Int(home?.score ?? "") ?? 0
                             if awayScore == homeScore {
-                                if isSoccer {
-                                    results[matchID] = "Draw"
-                                }
+                                // Soccer: "Draw" is its own outcome. Elsewhere a
+                                // FINAL tie (NFL — Giants/Commanders Oct 11 2026)
+                                // is a push: refund, no W/L. The pick sat ungraded
+                                // forever because ties produced no result at all.
+                                results[matchID] = isSoccer ? "Draw" : "PUSH"
                                 continue
                             }
                             results[matchID] = awayScore > homeScore ? away?.team.displayName : home?.team.displayName
@@ -2179,7 +2181,7 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                     let awayScore = Int(scores.first(where: { ($0["name"] as? String) == away })?["score"] as? String ?? "") ?? 0
                     let matchID = "odds-\(eventID)"
                     if homeScore == awayScore {
-                        if sportKey.hasPrefix("soccer_") { winnersByMatchID[matchID] = "Draw" }
+                        winnersByMatchID[matchID] = sportKey.hasPrefix("soccer_") ? "Draw" : "PUSH"
                     } else {
                         winnersByMatchID[matchID] = homeScore > awayScore ? home : away
                     }
