@@ -86,6 +86,13 @@ struct FantasyHubView: View {
     // dropped writes AND returned corrupt reads (`decode: bad range`) for other
     // keys — scrambling the live RR aggregation. FileBlob auto-migrates it.
     @FileBlob("fantasyPastResultsCache") private var fantasyPastResultsCache: Data
+    /// Whose results `fantasyPastResultsCache` holds. Two accounts on one
+    /// phone (SmartManWhoop2 → Sam.i.am) showed the first account's Fantasy
+    /// history under the second: the cache only ever MERGED.
+    @AppStorage("fantasyPastResultsOwner") private var fantasyPastResultsOwner: String = ""
+    /// Tids the server confirmed for THIS user on the last successful fetch;
+    /// local history rows (shared device blob) must appear here to show.
+    @State private var verifiedServerFantasyTids: Set<String>?
     /// Persisted snapshot of the last-known ACTIVE (unsettled) fantasy
     /// tournament ids. The live `activeFantasyTournamentIDs` set is empty
     /// until the mode view models finish loading (several seconds after the
@@ -214,6 +221,17 @@ struct FantasyHubView: View {
                 // Live standings/score so the card has a rank.
                 if mlbPostseasonTiersViewModel.hasSubmitted, mlbPostseasonTiersViewModel.isLocked {
                     await mlbPostseasonTiersViewModel.refreshLive()
+                }
+            }
+            // NFL Best Ball Tournament: its ACTIVE CONTESTS row needs the
+            // user's entries, which only loaded inside the tournament screen —
+            // the row was missing until you opened BBT and backed out. Fetch
+            // entries here (cheap), then the full load for the rank.
+            .task(id: bbtViewModel.accessToken) {
+                guard bbtViewModel.accessToken != nil else { return }
+                await bbtViewModel.loadEntries()
+                if bbtViewModel.hasEntered && !bbtViewModel.hasAttemptedLoad {
+                    await bbtViewModel.loadAll()
                 }
             }
             .task(id: survivorViewModel.accessToken) {
@@ -1101,11 +1119,16 @@ struct FantasyHubView: View {
             }
             return decoded.filter { result in
                 guard let tid = result.tournamentId else { return false }
-                return fantasyKind(for: tid) != nil
+                guard fantasyKind(for: tid) != nil else { return false }
+                if let verified = verifiedServerFantasyTids {
+                    return verified.contains(tid) || verified.contains(tid.components(separatedBy: "#group-").first ?? tid)
+                }
+                return true
             }
         }()
         let serverCached: [DFSResult] = {
-            guard !fantasyPastResultsCache.isEmpty,
+            guard fantasyPastResultsOwner == (tennisBracketViewModel.userID ?? ""),
+                  !fantasyPastResultsCache.isEmpty,
                   let decoded = try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache) else {
                 return []
             }
@@ -1615,7 +1638,10 @@ struct FantasyHubView: View {
         // remounts — a cancelled/failed run used to encode an EMPTY array
         // over the cache, which is why past results vanished between
         // sessions and took a full slow re-fetch to reappear.
-        let existing: [DFSResult] = (try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache)) ?? []
+        // Another account's cache is not ours to merge into.
+        let existing: [DFSResult] = fantasyPastResultsOwner == userID
+            ? ((try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache)) ?? [])
+            : []
         var merged: [String: DFSResult] = [:]
         for r in existing { if let tid = r.tournamentId { merged[tid] = r } }
         for r in results { if let tid = r.tournamentId { merged[tid] = r } }   // fresh rows win
@@ -1625,7 +1651,11 @@ struct FantasyHubView: View {
         if !mergedResults.isEmpty || dfsRowsResult != nil {
             if let encoded = try? JSONEncoder().encode(mergedResults) {
                 fantasyPastResultsCache = encoded
+                fantasyPastResultsOwner = userID
             }
+        }
+        if dfsRowsResult != nil {
+            verifiedServerFantasyTids = Set(results.compactMap(\.tournamentId))
         }
         hasCompletedAtLeastOneFetch = true
     }
