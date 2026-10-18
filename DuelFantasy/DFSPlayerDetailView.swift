@@ -10,7 +10,6 @@ struct DFSPlayerDetailView: View {
 
     @State private var gameLogs: [DFSPlayerGameLog] = []
     @State private var newsItems: [ESPNPlayerNews] = []
-    @State private var expandedNews: Set<UUID> = []
     @State private var isLoading = true
     @State private var errorMessage: String?
     /// Season the game log shows. ESPN's gamelog endpoint without a season
@@ -90,7 +89,7 @@ struct DFSPlayerDetailView: View {
                 VStack(spacing: 16) {
                     playerHeader
                     if !newsItems.isEmpty {
-                        newsSection
+                        PlayerNewsCard(items: newsItems)
                     }
                     if isSoccer {
                         if let avgs = averages {
@@ -250,56 +249,6 @@ struct DFSPlayerDetailView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
-    }
-
-    // MARK: - News
-
-    private var newsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: "newspaper")
-                    .foregroundStyle(brandPurple)
-                Text("Player News")
-                    .font(.headline)
-            }
-
-            ForEach(newsItems) { item in
-                let expanded = expandedNews.contains(item.id)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.headline)
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let story = item.story ?? item.description {
-                        Text(story)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(expanded ? nil : 3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !item.published.isEmpty {
-                        Text(item.published)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard item.story ?? item.description != nil else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if expanded { expandedNews.remove(item.id) } else { expandedNews.insert(item.id) }
-                    }
-                }
-                if item.id != newsItems.last?.id {
-                    Divider()
-                }
-            }
-        }
-        .padding(16)
-        .background(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
 
     // MARK: - Averages

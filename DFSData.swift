@@ -8372,7 +8372,8 @@ nonisolated struct ESPNPlayerGameLogProvider {
     /// else uses the athlete overview's tagged stories. Video clips skipped.
     /// Kept separate from `fetchNews` — the scratch scan's verdict phrasing
     /// is tuned to that feed.
-    func fetchPlayerNotes(playerID: String, limit: Int = 5) async -> [ESPNPlayerNews] {
+    /// Only the last `maxAge` is shown, Rotowire notes ahead of articles.
+    func fetchPlayerNotes(playerID: String, limit: Int = 2, maxAge: TimeInterval = 7 * 24 * 3600) async -> [ESPNPlayerNews] {
         let cleanedID = playerID.hasSuffix("-sp") ? String(playerID.dropLast(3)) : playerID
         let (espnID, sportPath) = Self.parsePlayerID(cleanedID)
         let fantasyGame: String? = switch String(cleanedID.prefix { $0 != "-" }) {
@@ -8394,31 +8395,50 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
         var items: [[String: Any]] = []
         if let game = fantasyGame {
-            items = await fetchItems("https://site.api.espn.com/apis/fantasy/v2/games/\(game)/news/players?playerId=\(espnID)&limit=\(limit * 2)", key: "feed")
+            items = await fetchItems("https://site.api.espn.com/apis/fantasy/v2/games/\(game)/news/players?playerId=\(espnID)&limit=10", key: "feed")
         }
         if !items.contains(where: { ($0["type"] as? String) != "Media" }) {
             items = await fetchItems("https://site.web.api.espn.com/apis/common/v3/sports/\(sportPath)/athletes/\(espnID)/overview", key: "news")
         }
 
+        let cutoff = Date().addingTimeInterval(-maxAge)
         var results: [ESPNPlayerNews] = []
         for item in items where (item["type"] as? String) != "Media" {
             guard let headline = item["headline"] as? String, !headline.isEmpty else { continue }
             let raw = item["published"] as? String ?? item["lastModified"] as? String ?? ""
-            let date = Self.parseNewsDate(raw)
-            let description = (item["description"] as? String).flatMap { $0 == headline || $0.isEmpty ? nil : $0 }
-            let story = (item["story"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            guard let date = Self.parseNewsDate(raw), date >= cutoff else { continue }
+            let isNote = (item["type"] as? String) == "Rotowire"
+            let description = (item["description"] as? String).map(Self.plainText)
+                .flatMap { $0 == headline || $0.isEmpty ? nil : $0 }
+            // Rotowire's `story` is a short analysis paragraph; an article's
+            // is the full HTML body (<p><photo1></p>…) — use its blurb instead.
+            let story = isNote ? (item["story"] as? String).map(Self.plainText).flatMap { $0.isEmpty ? nil : $0 } : nil
             results.append(ESPNPlayerNews(
-                headline: headline,
+                headline: Self.plainText(headline),
                 description: description,
-                published: date.map { Self.relativeNewsDate($0) } ?? "",
+                published: Self.relativeNewsDate(date),
                 publishedAt: date,
                 story: story,
-                isPlayerNote: (item["type"] as? String) == "Rotowire"
+                isPlayerNote: isNote
             ))
         }
         return Array(results
-            .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+            .sorted { a, b in
+                a.isPlayerNote != b.isPlayerNote ? a.isPlayerNote
+                    : (a.publishedAt ?? .distantPast) > (b.publishedAt ?? .distantPast)
+            }
             .prefix(limit))
+    }
+
+    /// Strips tags/entities from ESPN copy that can carry inline HTML.
+    nonisolated static func plainText(_ html: String) -> String {
+        guard html.contains("<") || html.contains("&") else { return html }
+        var s = html.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        for (entity, char) in ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&nbsp;": " ", "&lt;": "<", "&gt;": ">"] {
+            s = s.replacingOccurrences(of: entity, with: char)
+        }
+        return s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// ESPN news timestamps come with ("…:28.000+00:00") and without

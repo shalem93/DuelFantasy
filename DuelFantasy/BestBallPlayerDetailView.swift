@@ -30,6 +30,7 @@ struct BestBallPlayerDetailSheet: View {
     @State private var logsBySeason: [Int: [DFSPlayerGameLog]] = [:]
     @State private var selectedSeason: Int = 0
     @State private var isLoading = true
+    @State private var newsItems: [ESPNPlayerNews] = []
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
@@ -66,6 +67,9 @@ struct BestBallPlayerDetailSheet: View {
             ScrollView {
                 VStack(spacing: 16) {
                     header
+                    if !newsItems.isEmpty {
+                        PlayerNewsCard(items: newsItems)
+                    }
                     if !isLoading, !selectedLogs.isEmpty {
                         averagesCard(selectedLogs)
                     }
@@ -113,6 +117,9 @@ struct BestBallPlayerDetailSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .task {
+                newsItems = await ESPNPlayerGameLogProvider().fetchPlayerNotes(playerID: player.playerID)
             }
             .task {
                 selectedSeason = seasons[0]
