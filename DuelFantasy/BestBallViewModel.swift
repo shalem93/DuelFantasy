@@ -433,7 +433,8 @@ final class BestBallViewModel {
     /// the league view, opened a moment later, showed 121.7 vs 95.4. During
     /// a live week, score my matchup's two rosters directly, update the
     /// card, and persist the totals so every device's card agrees.
-    func refreshLivePreviews() async {
+    /// `force` skips the 2-minute per-league throttle (pull to refresh).
+    func refreshLivePreviews(force: Bool = false) async {
         guard let token = accessToken else { return }
         for league in myLeagues where league.status == "active" {
             guard let myMembership = myMemberships.first(where: { $0.leagueId == league.id }) else { continue }
@@ -443,7 +444,7 @@ final class BestBallViewModel {
             let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
             let endPlusDay = Calendar.current.date(byAdding: .day, value: 1, to: end) ?? end
             guard Date() >= start, Date() <= endPlusDay else { continue }
-            if let last = livePreviewRefreshedAt[league.id], Date().timeIntervalSince(last) < 120 { continue }
+            if !force, let last = livePreviewRefreshedAt[league.id], Date().timeIntervalSince(last) < 120 { continue }
             livePreviewRefreshedAt[league.id] = Date()
 
             var opponentID: String?

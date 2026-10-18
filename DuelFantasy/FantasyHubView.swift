@@ -165,6 +165,7 @@ struct FantasyHubView: View {
             )
             .navigationTitle("Fantasy")
             .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await pullToRefresh() }
             .task {
                 // Preload playoff tiers data so navigation can correctly route
                 // to LobbyView vs LiveView when the user taps the card.
@@ -251,6 +252,35 @@ struct FantasyHubView: View {
                 pastResultDestinationView(for: dest)
             }
         }
+    }
+
+    /// Pull to refresh: re-fetch every ACTIVE CONTESTS row past its
+    /// staleness/throttle guards, in parallel so the spinner doesn't wait
+    /// on each mode in turn.
+    private func pullToRefresh() async {
+        async let bestBall: Void = {
+            await bestBallViewModel.loadMyLeagues()
+            await bestBallViewModel.refreshLivePreviews(force: true)
+        }()
+        async let bbt: Void = {
+            guard bbtViewModel.accessToken != nil else { return }
+            await bbtViewModel.loadEntries()
+            guard bbtViewModel.hasEntered else { return }
+            if bbtViewModel.hasAttemptedLoad {
+                await bbtViewModel.refreshScores()
+            } else {
+                await bbtViewModel.loadAll()
+            }
+        }()
+        async let mlbTiers: Void = {
+            guard mlbPostseasonTiersViewModel.accessToken != nil else { return }
+            await mlbPostseasonTiersViewModel.restoreUserPicksIfMissing()
+            if mlbPostseasonTiersViewModel.hasSubmitted, mlbPostseasonTiersViewModel.isLocked {
+                await mlbPostseasonTiersViewModel.refreshLive()
+            }
+        }()
+        async let results: Void = loadServerFantasyResults()
+        _ = await (bestBall, bbt, mlbTiers, results)
     }
 
     @ViewBuilder
