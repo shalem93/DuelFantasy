@@ -935,158 +935,18 @@ struct DFSPlayerDetailView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
-                if isSoccerGK {
-                    soccerGKGameLogContent
-                } else {
-                    soccerOutfieldGameLogContent
-                }
+                PagedGameLogTable(
+                    logs: gameLogs,
+                    columns: isSoccerGK ? GameLogColumn.soccerKeeper : GameLogColumn.soccerOutfield,
+                    points: { $0.fantasyPoints }
+                )
+                .id(showLastSeason)
             }
         }
         .padding(16)
         .background(.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-    }
-
-    /// Column spec for the outfield log: (label, width). Every DK-scored
-    /// category is a real column and the whole table scrolls horizontally —
-    /// the old layout squeezed 8 columns in and dumped the rest ("4 SH · 1
-    /// INT · 1 SA · 7 PAS") on a second line under each row.
-    private static let soccerOutfieldColumns: [(String, CGFloat)] = [
-        ("DATE", 40), ("OPP", 54), ("MIN", 34), ("G", 26), ("A", 26), ("SOT", 34),
-        ("SH", 30), ("TK", 30), ("INT", 32), ("DEF", 34), ("CRS", 34), ("SA", 30),
-        ("PAS", 36), ("FD", 30), ("FC", 30), ("YC", 28), ("RC", 28), ("FPTS", 46)
-    ]
-
-    private var soccerOutfieldGameLogContent: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    ForEach(Array(Self.soccerOutfieldColumns.enumerated()), id: \.offset) { i, col in
-                        Text(col.0)
-                            .frame(width: col.1, alignment: i < 2 ? .leading : .trailing)
-                    }
-                }
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-
-                ForEach(gameLogs) { log in
-                    soccerOutfieldRow(log)
-                }
-            }
-        }
-    }
-
-    private func soccerOutfieldRow(_ log: DFSPlayerGameLog) -> some View {
-        // points=Goals, rebounds=SOT, assists=Assists, turnovers=total shots,
-        // threePM=tackles, threePA=defensive actions sum, fgm=YC, fga=RC;
-        // INT/CRS/SA/PAS/FD/FC ride in extraStats.
-        let ex = log.extraStats ?? [:]
-        let w = Self.soccerOutfieldColumns.map(\.1)
-        func cell(_ value: Int, _ idx: Int, hot: Bool = false, color: Color? = nil) -> some View {
-            Text("\(value)")
-                .frame(width: w[idx], alignment: .trailing)
-                .fontWeight(hot ? .bold : .regular)
-                .foregroundStyle(color ?? (hot ? brandPurple : .primary))
-        }
-        return HStack(spacing: 0) {
-            Text(log.date).frame(width: w[0], alignment: .leading)
-            Text(log.opponent).frame(width: w[1], alignment: .leading).lineLimit(1)
-            Text(log.minutes).frame(width: w[2], alignment: .trailing)
-            cell(log.points, 3, hot: log.points > 0)
-            cell(log.assists, 4, hot: log.assists > 0)
-            cell(log.rebounds, 5)
-            cell(log.turnovers, 6)
-            cell(log.threePM, 7, hot: log.threePM >= 3)
-            cell(ex["INT"] ?? 0, 8)
-            cell(log.threePA, 9, hot: log.threePA >= 6)
-            cell(ex["CRS"] ?? 0, 10)
-            cell(ex["SA"] ?? 0, 11)
-            cell(ex["PAS"] ?? 0, 12)
-            cell(ex["FD"] ?? 0, 13)
-            cell(ex["FC"] ?? 0, 14)
-            cell(log.fgm, 15, color: log.fgm > 0 ? .yellow : .primary)
-            cell(log.fga, 16, color: log.fga > 0 ? .red : .primary)
-            Text(String(format: "%.1f", log.fantasyPoints))
-                .frame(width: w[17], alignment: .trailing)
-                .foregroundStyle(log.fantasyPoints >= 15 ? brandPurple : .primary)
-                .fontWeight(log.fantasyPoints >= 15 ? .semibold : .regular)
-        }
-        .font(.caption.monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(log.fantasyPoints >= 20 ? brandPurple.opacity(0.06) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
-    private var soccerGKGameLogContent: some View {
-        VStack(spacing: 0) {
-            // Header: DATE, OPP, MIN, SV, GA, CS, YC, FPTS
-            HStack(spacing: 0) {
-                Text("DATE")
-                    .frame(width: 38, alignment: .leading)
-                Text("OPP")
-                    .frame(width: 52, alignment: .leading)
-                Text("MIN")
-                    .frame(width: 30, alignment: .trailing)
-                Text("SV")
-                    .frame(width: 26, alignment: .trailing)
-                Text("G")
-                    .frame(width: 22, alignment: .trailing)
-                Text("A")
-                    .frame(width: 22, alignment: .trailing)
-                Text("CS")
-                    .frame(width: 24, alignment: .trailing)
-                Spacer()
-                Text("FPTS")
-                    .frame(width: 42, alignment: .trailing)
-            }
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-
-            ForEach(gameLogs) { log in
-                soccerGKRow(log)
-            }
-        }
-    }
-
-    private func soccerGKRow(_ log: DFSPlayerGameLog) -> some View {
-        // blocks=Saves, points=Goals, assists=Assists, ftm=CleanSheet
-        let cs = log.ftm > 0
-        return HStack(spacing: 0) {
-            Text(log.date)
-                .frame(width: 38, alignment: .leading)
-            Text(log.opponent)
-                .frame(width: 52, alignment: .leading)
-                .lineLimit(1)
-            Text(log.minutes)
-                .frame(width: 30, alignment: .trailing)
-            Text("\(log.blocks)")
-                .frame(width: 26, alignment: .trailing)
-            Text("\(log.points)")
-                .frame(width: 22, alignment: .trailing)
-                .fontWeight(log.points > 0 ? .bold : .regular)
-                .foregroundStyle(log.points > 0 ? brandPurple : .primary)
-            Text("\(log.assists)")
-                .frame(width: 22, alignment: .trailing)
-                .fontWeight(log.assists > 0 ? .bold : .regular)
-            Text(cs ? "✓" : "-")
-                .frame(width: 24, alignment: .trailing)
-                .foregroundStyle(cs ? brandPurple : .secondary)
-                .fontWeight(cs ? .bold : .regular)
-            Spacer()
-            Text(String(format: "%.1f", log.fantasyPoints))
-                .frame(width: 42, alignment: .trailing)
-                .foregroundStyle(log.fantasyPoints >= 15 ? brandPurple : .primary)
-                .fontWeight(log.fantasyPoints >= 15 ? .semibold : .regular)
-        }
-        .font(.caption.monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(log.fantasyPoints >= 20 ? brandPurple.opacity(0.06) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     // MARK: - UFC Averages
@@ -1408,6 +1268,15 @@ struct DFSPlayerDetailView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
+            } else if !isKicker && !isDST {
+                PagedGameLogTable(
+                    logs: gameLogs,
+                    // CFB logs carry no targets — no column of dashes.
+                    columns: GameLogColumn.football(position: player.position)
+                        .filter { player.id.hasPrefix("nfl-") || $0.label != "TGT" },
+                    points: { $0.fantasyPoints }
+                )
+                .id(showLastSeason)
             } else {
                 HStack(spacing: 0) {
                     Text("DATE").frame(width: 40, alignment: .leading)
@@ -1426,21 +1295,6 @@ struct DFSPlayerDetailView: View {
                         Text("TD").frame(width: 28, alignment: .trailing)
                         Text("SAF").frame(width: 30, alignment: .trailing)
                         Text("PA").frame(width: 30, alignment: .trailing)
-                    } else if isQB {
-                        Text("PaYD").frame(width: 40, alignment: .trailing)
-                        Text("PaTD").frame(width: 34, alignment: .trailing)
-                        Text("INT").frame(width: 26, alignment: .trailing)
-                        Text("RuYD").frame(width: 36, alignment: .trailing)
-                        Text("RuTD").frame(width: 34, alignment: .trailing)
-                    } else {
-                        // Carries next to rushing yards — volume is the read
-                        // yardage alone hides (14 for 40 vs 4 for 40).
-                        Text("CAR").frame(width: 28, alignment: .trailing)
-                        Text("RuYD").frame(width: 36, alignment: .trailing)
-                        Text("RuTD").frame(width: 34, alignment: .trailing)
-                        Text("REC").frame(width: 28, alignment: .trailing)
-                        Text("ReYD").frame(width: 36, alignment: .trailing)
-                        Text("ReTD").frame(width: 34, alignment: .trailing)
                     }
                     Text("FPTS").frame(width: 44, alignment: .trailing)
                 }
@@ -1474,19 +1328,6 @@ struct DFSPlayerDetailView: View {
                             Text("\(log.fgm)").frame(width: 28, alignment: .trailing)
                             Text("\(log.fga)").frame(width: 30, alignment: .trailing)
                             Text("\(log.fta)").frame(width: 30, alignment: .trailing)
-                        } else if isQB {
-                            Text("\(log.points)").frame(width: 40, alignment: .trailing)
-                            Text("\(log.rebounds)").frame(width: 34, alignment: .trailing)
-                            Text("\(log.assists)").frame(width: 26, alignment: .trailing)
-                            Text("\(log.steals)").frame(width: 36, alignment: .trailing)
-                            Text("\(log.blocks)").frame(width: 34, alignment: .trailing)
-                        } else {
-                            Text("\(log.extraStats?["CAR"] ?? 0)").frame(width: 28, alignment: .trailing)
-                            Text("\(log.steals)").frame(width: 36, alignment: .trailing)
-                            Text("\(log.blocks)").frame(width: 34, alignment: .trailing)
-                            Text("\(log.turnovers)").frame(width: 28, alignment: .trailing)
-                            Text("\(log.fgm)").frame(width: 36, alignment: .trailing)
-                            Text("\(log.fga)").frame(width: 34, alignment: .trailing)
                         }
                         Text(String(format: "%.1f", log.fantasyPoints))
                             .font(.caption.weight(.semibold).monospacedDigit())

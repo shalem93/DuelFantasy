@@ -295,64 +295,14 @@ struct BestBallPlayerDetailSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
             } else {
-                let cols = logColumns
-                HStack(spacing: 0) {
-                    Text("DATE").frame(width: 40, alignment: .leading)
-                    Text("OPP").frame(width: 52, alignment: .leading)
-                    Spacer(minLength: 0)
-                    ForEach(cols, id: \.label) { col in
-                        Text(col.label).frame(width: col.width, alignment: .trailing)
-                    }
-                    Text("FPTS").frame(width: 44, alignment: .trailing)
-                }
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.secondary)
-
-                let logs = selectedLogs
-                LazyVStack(spacing: 0) {
-                    ForEach(logs) { log in
-                        let pts = fantasyPoints(log)
-                        HStack(spacing: 0) {
-                            Text(log.date)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .frame(width: 40, alignment: .leading)
-                            Text(log.opponent)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .frame(width: 52, alignment: .leading)
-                            Spacer(minLength: 0)
-                            ForEach(cols, id: \.label) { col in
-                                Text(col.text(log))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                    .frame(width: col.width, alignment: .trailing)
-                            }
-                            Text(String(format: "%.1f", pts))
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(brandPurple)
-                                .frame(width: 44, alignment: .trailing)
-                        }
-                        .font(.caption.monospacedDigit())
-                        .padding(.vertical, 6)
-                        // No room for a fumbles column next to six football
-                        // stats — a note under the game instead.
-                        if isFootball, fumbles(log) > 0 {
-                            Text("\(fumbles(log)) fumble\(fumbles(log) == 1 ? "" : "s") lost")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 40)
-                                .padding(.top, -4)
-                                .padding(.bottom, 4)
-                        }
-                        if log.id != logs.last?.id {
-                            Divider()
-                        }
-                    }
-                }
+                PagedGameLogTable(
+                    logs: selectedLogs,
+                    columns: logColumns,
+                    points: { fantasyPoints($0) },
+                    pageSize: sport == "EPL" || isFootball ? 5 : max(logColumns.count, 1)
+                )
+                // A season switch starts back on the first column page.
+                .id(selectedSeason)
             }
         }
         .padding(16)
@@ -362,17 +312,6 @@ struct BestBallPlayerDetailSheet: View {
     }
 
     // MARK: - Columns
-
-    /// One stat column in the game log. `value` feeds the season averages;
-    /// `text` overrides the cell (IP strings, W/L marks, FG-style splits).
-    private struct StatColumn {
-        let label: String
-        var width: CGFloat = 32
-        var decimals = true
-        let value: (DFSPlayerGameLog) -> Double
-        var display: ((DFSPlayerGameLog) -> String)? = nil
-        func text(_ g: DFSPlayerGameLog) -> String { display?(g) ?? "\(Int(value(g)))" }
-    }
 
     private var isFootball: Bool { sport == "NFL" || sport == "CFB" }
     private var isMLBPitcher: Bool { sport == "MLB" && ["SP", "RP", "P"].contains(player.position.uppercased()) }
@@ -389,34 +328,20 @@ struct BestBallPlayerDetailSheet: View {
     /// Field mappings per sport are documented on `fantasyPoints`/the
     /// provider parsers (football: points=PaYd, rebounds=PaTD, assists=INT,
     /// steals=RuYd, blocks=RuTD, turnovers=REC, fgm=ReYd, fga=ReTD).
-    private var logColumns: [StatColumn] {
+    private var logColumns: [GameLogColumn] {
         switch sport {
         case "NFL", "CFB":
-            if player.position.uppercased() == "QB" {
-                return [
-                    StatColumn(label: "PaYD", width: 40, value: { Double($0.points) }),
-                    StatColumn(label: "PaTD", width: 34, value: { Double($0.rebounds) }),
-                    StatColumn(label: "INT", width: 26, value: { Double($0.assists) }),
-                    StatColumn(label: "RuYD", width: 36, value: { Double($0.steals) }),
-                    StatColumn(label: "RuTD", width: 34, value: { Double($0.blocks) })
-                ]
-            }
-            return [
-                    StatColumn(label: "CAR", width: 28, value: { Double($0.extraStats?["CAR"] ?? 0) }),
-                    StatColumn(label: "RuYD", width: 36, value: { Double($0.steals) }),
-                    StatColumn(label: "RuTD", width: 32, value: { Double($0.blocks) }),
-                    StatColumn(label: "REC", width: 28, value: { Double($0.turnovers) }),
-                    StatColumn(label: "ReYD", width: 36, value: { Double($0.fgm) }),
-                    StatColumn(label: "ReTD", width: 32, value: { Double($0.fga) })
-            ]
+            // CFB logs carry no targets — drop the column rather than a row of dashes.
+            return GameLogColumn.football(position: player.position, fumbles: { self.fumbles($0) })
+                .filter { sport == "NFL" || $0.label != "TGT" }
         case "NBA":
             return [
-                StatColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
-                StatColumn(label: "PTS", value: { Double($0.points) }),
-                StatColumn(label: "REB", value: { Double($0.rebounds) }),
-                StatColumn(label: "AST", value: { Double($0.assists) }),
-                StatColumn(label: "STL", width: 28, value: { Double($0.steals) }),
-                StatColumn(label: "BLK", width: 28, value: { Double($0.blocks) })
+                GameLogColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                GameLogColumn(label: "PTS", value: { Double($0.points) }),
+                GameLogColumn(label: "REB", value: { Double($0.rebounds) }),
+                GameLogColumn(label: "AST", value: { Double($0.assists) }),
+                GameLogColumn(label: "STL", width: 28, value: { Double($0.steals) }),
+                GameLogColumn(label: "BLK", width: 28, value: { Double($0.blocks) })
             ]
         case "MLB":
             // parseMLBGameLog — pitchers: minutes=IP, points=K, rebounds=ER,
@@ -425,23 +350,23 @@ struct BestBallPlayerDetailSheet: View {
             // blocks=BB, turnovers=SO, fgm=SB.
             if isMLBPitcher {
                 return [
-                    StatColumn(label: "IP", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
-                    StatColumn(label: "H", width: 26, value: { Double($0.steals) }),
-                    StatColumn(label: "ER", width: 26, value: { Double($0.rebounds) }),
-                    StatColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
-                    StatColumn(label: "K", width: 26, value: { Double($0.points) }),
-                    StatColumn(label: "DEC", width: 30, value: { $0.assists == 1 ? 1 : 0 },
+                    GameLogColumn(label: "IP", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                    GameLogColumn(label: "H", width: 26, value: { Double($0.steals) }),
+                    GameLogColumn(label: "ER", width: 26, value: { Double($0.rebounds) }),
+                    GameLogColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
+                    GameLogColumn(label: "K", width: 26, value: { Double($0.points) }),
+                    GameLogColumn(label: "DEC", width: 30, value: { $0.assists == 1 ? 1 : 0 },
                                display: { $0.assists == 1 ? "W" : $0.assists == -1 ? "L" : "-" })
                 ]
             }
             return [
-                StatColumn(label: "AB", width: 26, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
-                StatColumn(label: "H", width: 24, value: { Double($0.points) }),
-                StatColumn(label: "HR", width: 26, value: { Double($0.rebounds) }),
-                StatColumn(label: "RBI", width: 28, value: { Double($0.assists) }),
-                StatColumn(label: "R", width: 24, value: { Double($0.steals) }),
-                StatColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
-                StatColumn(label: "SB", width: 26, value: { Double($0.fgm) })
+                GameLogColumn(label: "AB", width: 26, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                GameLogColumn(label: "H", width: 24, value: { Double($0.points) }),
+                GameLogColumn(label: "HR", width: 26, value: { Double($0.rebounds) }),
+                GameLogColumn(label: "RBI", width: 28, value: { Double($0.assists) }),
+                GameLogColumn(label: "R", width: 24, value: { Double($0.steals) }),
+                GameLogColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
+                GameLogColumn(label: "SB", width: 26, value: { Double($0.fgm) })
             ]
         case "NHL":
             // parseNHLGameLog — goalies: points=SV, rebounds=GA, assists=W,
@@ -449,60 +374,44 @@ struct BestBallPlayerDetailSheet: View {
             // blocks=PP pts.
             if isGoalie {
                 return [
-                    StatColumn(label: "SV", width: 32, value: { Double($0.points) }),
-                    StatColumn(label: "GA", width: 28, value: { Double($0.rebounds) }),
-                    StatColumn(label: "W", width: 26, value: { Double($0.assists) },
+                    GameLogColumn(label: "SV", width: 32, value: { Double($0.points) }),
+                    GameLogColumn(label: "GA", width: 28, value: { Double($0.rebounds) }),
+                    GameLogColumn(label: "W", width: 26, value: { Double($0.assists) },
                                display: { $0.assists == 1 ? "W" : "-" }),
-                    StatColumn(label: "SO", width: 26, value: { Double($0.steals) },
+                    GameLogColumn(label: "SO", width: 26, value: { Double($0.steals) },
                                display: { $0.steals == 1 ? "SO" : "-" })
                 ]
             }
             return [
-                StatColumn(label: "G", width: 28, value: { Double($0.points) }),
-                StatColumn(label: "A", width: 28, value: { Double($0.rebounds) }),
-                StatColumn(label: "PTS", width: 30, value: { Double($0.points + $0.rebounds) }),
-                StatColumn(label: "SOG", width: 32, value: { Double($0.assists) }),
-                StatColumn(label: "PPP", width: 30, value: { Double($0.blocks) })
+                GameLogColumn(label: "G", width: 28, value: { Double($0.points) }),
+                GameLogColumn(label: "A", width: 28, value: { Double($0.rebounds) }),
+                GameLogColumn(label: "PTS", width: 30, value: { Double($0.points + $0.rebounds) }),
+                GameLogColumn(label: "SOG", width: 32, value: { Double($0.assists) }),
+                GameLogColumn(label: "PPP", width: 30, value: { Double($0.blocks) })
             ]
         case "EPL":
-            // Soccer: points=G, assists=A, rebounds=SOT, turnovers=SH,
-            // blocks=SV, ftm=clean sheet; extras carry TKL/GA/etc.
-            if isKeeper {
-                return [
-                    StatColumn(label: "SV", width: 30, value: { Double($0.blocks) }),
-                    StatColumn(label: "GA", width: 28, value: { Double($0.extraStats?["GA"] ?? 0) }),
-                    StatColumn(label: "CS", width: 28, value: { Double($0.ftm) },
-                               display: { $0.ftm > 0 ? "CS" : "-" }),
-                    StatColumn(label: "W", width: 24, value: { Double($0.extraStats?["W"] ?? 0) },
-                               display: { $0.extraStats?["W"] == 1 ? "W" : "-" })
-                ]
-            }
-            return [
-                StatColumn(label: "G", width: 24, value: { Double($0.points) }),
-                StatColumn(label: "A", width: 24, value: { Double($0.assists) }),
-                StatColumn(label: "SH", width: 26, value: { Double($0.turnovers) }),
-                StatColumn(label: "SOT", width: 30, value: { Double($0.rebounds) }),
-                StatColumn(label: "TKL", width: 30, value: { Double($0.extraStats?["TKL"] ?? 0) }),
-                StatColumn(label: "CRS", width: 30, value: { Double($0.extraStats?["CRS"] ?? 0) })
-            ]
+            return isKeeper ? GameLogColumn.soccerKeeper : GameLogColumn.soccerOutfield
         default:
             return []
         }
     }
 
     /// The four-ish headline stats the averages card shows.
-    private var averageColumns: [StatColumn] {
+    private var averageColumns: [GameLogColumn] {
         let all = logColumns
         let pick: [String]
         switch sport {
         case "NFL", "CFB":
             pick = player.position.uppercased() == "QB"
                 ? ["PaYD", "PaTD", "RuYD", "RuTD"]
-                : (player.position.uppercased() == "RB" ? ["CAR", "RuYD", "REC", "ReYD"] : ["REC", "ReYD", "ReTD", "RuYD"])
+                : (player.position.uppercased() == "RB" ? ["CAR", "RuYD", "REC", "ReYD"] : ["TGT", "REC", "ReYD", "ReTD"])
         case "NBA": pick = ["PTS", "REB", "AST"]
         case "MLB": pick = isMLBPitcher ? ["IP", "K", "ER"] : ["H", "HR", "RBI", "R"]
         case "NHL": pick = isGoalie ? ["SV", "GA"] : ["G", "A", "SOG"]
-        case "EPL": pick = isKeeper ? ["SV", "GA"] : ["G", "A", "SOT"]
+        case "EPL":
+            // A defender's G/A/SOT reads 0.1 across the board — show his work.
+            pick = isKeeper ? ["SV", "GA"]
+                : player.position.uppercased() == "DEF" ? ["TKL", "INT", "PAS"] : ["G", "A", "SOT"]
         default: pick = []
         }
         let wholeNumbers: Set<String> = ["PaYD", "RuYD", "ReYD"]

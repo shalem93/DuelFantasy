@@ -8292,7 +8292,14 @@ nonisolated struct ESPNPlayerGameLogProvider {
             if recYds >= 100 { fpts += 3 }
 
             logs.append(DFSPlayerGameLog(
-                extraStats: carries > 0 ? ["CAR": Int(carries)] : nil,
+                extraStats: {
+                    // TGT only when ESPN sends it (NFL logs do, CFB logs don't)
+                    // so the sheet can tell "0 targets" from "no data".
+                    var ex: [String: Int] = [:]
+                    if carries > 0 { ex["CAR"] = Int(carries) }
+                    if let tgt = line["receivingTargets"] { ex["TGT"] = Int(tgt) }
+                    return ex.isEmpty ? nil : ex
+                }(),
                 id: eventID,
                 date: displayFormatter.string(from: date),
                 sortDate: date,
