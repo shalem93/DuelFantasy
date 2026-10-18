@@ -137,10 +137,11 @@ struct PlayoffTiersEngine {
         return tiers
     }
 
-    /// FanDuel NBA scoring: PTS×1 + REB×1.2 + AST×1.5 + STL×3 + BLK×3 - TO×1
-    static func nbaFantasyPoints(pts: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
-        Double(pts) * 1.0 + Double(reb) * 1.2 + Double(ast) * 1.5
-            + Double(stl) * 3.0 + Double(blk) * 3.0 - Double(tov) * 1.0
+    /// DraftKings NBA scoring incl. 3PM and double/triple-double bonuses
+    /// (same formula as DFS). FanDuel weights until Oct 2026 — the settled
+    /// 2026 playoffs were graded under those and are never rescored.
+    static func nbaFantasyPoints(pts: Int, threes: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
+        DKBasketballScoring.points(pts: pts, threes: threes, reb: reb, ast: ast, stl: stl, blk: blk, tov: tov)
     }
 
     /// Compute leaderboard from entries + live scores
@@ -601,6 +602,7 @@ struct ESPNPlayoffTiersDataProvider: PlayoffTiersDataProviding, Sendable {
             var ppg: Double = 0, rpg: Double = 0, apg: Double = 0
             var spg: Double = 0, bpg: Double = 0, topg: Double = 0
             var gp: Int = 0, mpg: Double = 0
+            var threepmg: Double = 0
 
             for section in statistics {
                 guard let stats = section["stats"] as? [[String: Any]] else { continue }
@@ -616,13 +618,15 @@ struct ESPNPlayoffTiersDataProvider: PlayoffTiersDataProviding, Sendable {
                     case "avgTurnovers": topg = value
                     case "gamesPlayed": gp = Int(value)
                     case "avgMinutes": mpg = value
+                    case "avgThreePointFieldGoalsMade": threepmg = value
                     default: break
                     }
                 }
             }
 
-            // FanDuel-style FPPG: PTS×1 + REB×1.2 + AST×1.5 + STL×3 + BLK×3 - TO×1
-            let fppg = ppg * 1.0 + rpg * 1.2 + apg * 1.5 + spg * 3.0 + bpg * 3.0 - topg * 1.0
+            // DK-style FPPG (matches the DFS projection; DD/TD bonuses can't
+            // be derived from averages).
+            let fppg = ppg + threepmg * 0.5 + rpg * 1.25 + apg * 1.5 + spg * 2.0 + bpg * 2.0 - topg * 0.5
 
             // Skip players with very low minutes (likely deep bench / two-way)
             guard mpg >= 8.0 || gp == 0 else { continue }
@@ -765,9 +769,11 @@ struct ESPNPlayoffTiersDataProvider: PlayoffTiersDataProviding, Sendable {
                     let stl = statValue("STL")
                     let blk = statValue("BLK")
                     let tov = statValue("TO")
+                    // "3PT" is "made-attempted" ("3-7"), not a plain number.
+                    let threes = labelIndex["3PT"].flatMap { $0 < stats.count ? Int(stats[$0].split(separator: "-").first ?? "") : nil } ?? 0
 
                     let fpts = PlayoffTiersEngine.nbaFantasyPoints(
-                        pts: pts, reb: reb, ast: ast, stl: stl, blk: blk, tov: tov
+                        pts: pts, threes: threes, reb: reb, ast: ast, stl: stl, blk: blk, tov: tov
                     )
                     points[athleteID] = fpts
                 }
