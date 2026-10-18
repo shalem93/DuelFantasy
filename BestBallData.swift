@@ -81,6 +81,11 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     var memberCount: Int { draftOrder.count }
     var isFull: Bool { draftOrder.count >= maxMembers }
     var isDingersOnly: Bool { scoringMode == .dingersOnly }
+    /// DraftKings formulas (leagues created after the switch; NHL/EPL always).
+    var usesDKScoring: Bool { BestBallScoringEngine.usesDKScoring(sport: sport, createdAt: createdAt) }
+    /// `_V` stamp for this league's weekly rows: 3 from the DK switch on, so
+    /// the DB trigger refuses an old build's v2 (old-formula) overwrite.
+    var scorerVersion: Double { createdAt >= BestBallScoringEngine.dkScoringCutoff ? 3 : SupabaseService.weeklyScorerVersion }
 
     /// Total starting-lineup size for NFL (sum of all per-position
     /// counts). Used as the minimum allowed roster size when editing
@@ -778,8 +783,17 @@ enum BestBallLineupConfig {
     }
 
     /// Human-readable scoring formula blurb for a given sport.
-    static func scoringDescription(for sport: String, scoringMode: BestBallScoringMode = .normal) -> String {
+    /// `dk`: the league scores with DraftKings rules (`usesDKScoring`) —
+    /// new leagues always; older NBA/NFL/CFB/MLB leagues keep their model.
+    static func scoringDescription(for sport: String, scoringMode: BestBallScoringMode = .normal, dk: Bool = true) -> String {
         switch sport {
+        case "NBA" where dk:
+            return """
+            NBA Fantasy Points:
+            PTS ×1 · 3PM +0.5 · REB ×1.25 · AST ×1.5
+            STL ×2 · BLK ×2 · TO ×−0.5
+            Double-double +1.5 · Triple-double +3
+            """
         case "NBA":
             return """
             NBA Fantasy Points:
@@ -801,6 +815,15 @@ enum BestBallLineupConfig {
             Season standings = total HRs across all weeks
             No W-L matchups — pure HR leaderboard
             """
+        case "MLB" where dk:
+            return """
+            MLB Batter Points:
+            1B ×3 · 2B ×5 · 3B ×8 · HR ×10 · RBI ×2 · R ×2 · BB ×2 · SB ×5
+
+            MLB Pitcher Points:
+            IP ×2.25 · K ×2 · W ×4 · ER ×−2 · H ×−0.6 · BB ×−0.6
+            Complete game +2.5 · CG shutout +2.5 · No-hitter +5
+            """
         case "MLB":
             return """
             MLB Batter Points:
@@ -808,6 +831,14 @@ enum BestBallLineupConfig {
 
             MLB Pitcher Points:
             IP ×3 · K ×2 · W ×5 · ER ×−2 · SV ×5
+            """
+        case "NFL", "CFB" where dk:
+            return """
+            Football Fantasy Points:
+            Pass YDS ×0.04 · Pass TD ×4 · INT ×−1 · 300+ pass yds +3
+            Rush YDS ×0.1 · Rush TD ×6 · 100+ rush yds +3
+            REC ×1 · Rec YDS ×0.1 · Rec TD ×6 · 100+ rec yds +3
+            Fumble lost ×−1 · Kick/Punt Return TD ×6
             """
         case "NFL", "CFB":
             return """
@@ -819,7 +850,7 @@ enum BestBallLineupConfig {
             """
         case "EPL":
             return """
-            Soccer Fantasy Points (DK-style):
+            Soccer Fantasy Points:
             Goal ×10 · Assist ×6 · Shot ×1 · Shot on Goal ×+1
             Cross ×0.7 · Shot Assist ×1 · Accurate Pass ×0.02
             Foul Drawn ×1 · Foul ×−0.5 · Tackle Won ×1 · INT ×0.5
@@ -1067,6 +1098,51 @@ nonisolated enum BestBallScoringEngine {
 
     // MARK: - Fantasy Points Formulas
 
+    /// Leagues created at/after this score NBA, NFL/CFB and MLB with
+    /// DraftKings rules (NHL and EPL were already DK). Older leagues finish
+    /// the season under the model they drafted with — switching mid-season
+    /// would mix two formulas inside one league's standings.
+    nonisolated static let dkScoringCutoff = Date(timeIntervalSince1970: 1_792_324_800) // 2026-10-18 12:00 UTC
+
+    nonisolated static func usesDKScoring(sport: String, createdAt: Date) -> Bool {
+        switch sport {
+        case "NHL", "EPL": return true
+        case "NBA", "NFL", "CFB", "MLB": return createdAt >= dkScoringCutoff
+        default: return false
+        }
+    }
+
+    /// DraftKings NBA: PTS 1, 3PM +0.5, REB 1.25, AST 1.5, STL 2, BLK 2,
+    /// TO -0.5, double-double +1.5, triple-double +3 (DD not also paid).
+    nonisolated static func nbaDKFantasyPoints(pts: Int, threes: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
+        var fpts = Double(pts) + Double(threes) * 0.5 + Double(reb) * 1.25 + Double(ast) * 1.5
+            + Double(stl) * 2 + Double(blk) * 2 - Double(tov) * 0.5
+        let doubles = [pts, reb, ast, stl, blk].filter { $0 >= 10 }.count
+        if doubles >= 3 { fpts += 3 } else if doubles >= 2 { fpts += 1.5 }
+        return fpts
+    }
+
+    /// DraftKings MLB hitter: 1B 3, 2B 5, 3B 8, HR 10, RBI/R/BB 2, SB 5 —
+    /// no strikeout penalty (HBP isn't in ESPN's box line).
+    nonisolated static func mlbDKHitterPoints(singles: Int, doubles: Int, triples: Int, hr: Int, rbi: Int, runs: Int, bb: Int, sb: Int) -> Double {
+        Double(singles) * 3 + Double(doubles) * 5 + Double(triples) * 8 + Double(hr) * 10 +
+        Double(rbi) * 2 + Double(runs) * 2 + Double(bb) * 2 + Double(sb) * 5
+    }
+
+    /// DraftKings MLB pitcher: IP 2.25 (true thirds — ESPN's "6.1" is 6⅓),
+    /// K 2, W 4, ER -2, H -0.6, BB -0.6, CG +2.5, CG shutout +2.5,
+    /// no-hitter +5. Same table as DFS (ESPNMLBDFSLiveScoringProvider).
+    nonisolated static func mlbDKPitcherPoints(ip: Double, k: Int, w: Int, er: Int, hits: Int, bb: Int,
+                                               completeGame: Bool, runs: Int) -> Double {
+        var fpts = ip * 2.25 + Double(k) * 2 + Double(w) * 4 - Double(er) * 2 - Double(hits) * 0.6 - Double(bb) * 0.6
+        if completeGame {
+            fpts += 2.5
+            if runs == 0 { fpts += 2.5 }
+            if hits == 0 { fpts += 5 }
+        }
+        return fpts
+    }
+
     nonisolated static func nbaFantasyPoints(pts: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
         Double(pts) * 1.0 + Double(reb) * 1.2 + Double(ast) * 1.5 + Double(stl) * 3.0 + Double(blk) * 3.0 - Double(tov) * 1.0
     }
@@ -1158,12 +1234,19 @@ nonisolated enum BestBallScoringEngine {
         passYds: Int, passTD: Int, interceptions: Int,
         rushYds: Int, rushTD: Int,
         recYds: Int, receptions: Int, recTD: Int,
-        fumblesLost: Int, returnTD: Int = 0
+        fumblesLost: Int, returnTD: Int = 0, dk: Bool = false
     ) -> Double {
-        Double(passYds) * 0.04 + Double(passTD) * 4 - Double(interceptions) * 1 +
-        Double(rushYds) * 0.1 + Double(rushTD) * 6 +
-        Double(recYds) * 0.1 + Double(receptions) * 1 + Double(recTD) * 6 -
-        Double(fumblesLost) * 2 + Double(returnTD) * 6
+        var fpts = Double(passYds) * 0.04 + Double(passTD) * 4 - Double(interceptions) * 1 +
+            Double(rushYds) * 0.1 + Double(rushTD) * 6 +
+            Double(recYds) * 0.1 + Double(receptions) * 1 + Double(recTD) * 6 +
+            Double(returnTD) * 6
+        guard dk else { return fpts - Double(fumblesLost) * 2 }
+        // DraftKings: fumble lost -1, +3 at 300 pass / 100 rush / 100 rec yards.
+        fpts -= Double(fumblesLost)
+        if passYds >= 300 { fpts += 3 }
+        if rushYds >= 100 { fpts += 3 }
+        if recYds >= 100 { fpts += 3 }
+        return fpts
     }
 
     /// Soccer (EPL) scoring. Same shape as the Tiers/DFS soccer formula
@@ -1478,6 +1561,14 @@ nonisolated protocol BestBallWeeklyScoringProvider {
     /// Lightweight fetch: returns season HR count for each player via ESPN athlete stats endpoint.
     /// Much cheaper than fetching full box scores for every game of the season.
     @concurrent func fetchSeasonHRCounts(playerIDs: [String]) async -> [String: Int]
+    /// This provider configured for a league's scoring model.
+    func scoring(dk: Bool) -> BestBallWeeklyScoringProvider
+}
+
+extension BestBallWeeklyScoringProvider {
+    func scoring(for league: BestBallLeague) -> BestBallWeeklyScoringProvider {
+        scoring(dk: league.usesDKScoring)
+    }
 }
 
 // MARK: - ESPN Best Ball Player Provider
@@ -2790,6 +2881,15 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
 // MARK: - ESPN Weekly Scoring Provider (with stat lines)
 
 nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvider {
+    /// DraftKings formulas for NBA/NFL/CFB/MLB — set per league from
+    /// `BestBallLeague.usesDKScoring` (see `scoring(for:)`).
+    var dkScoring = false
+
+    func scoring(dk: Bool) -> BestBallWeeklyScoringProvider {
+        var copy = self
+        copy.dkScoring = dk
+        return copy
+    }
     private let session: URLSession
 
     init(session: URLSession = .shared) {
@@ -2896,7 +2996,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 }
 
                 if sport == "NFL" || sport == "CFB" {
-                    for entry in Self.parseFootballSummaryEntries(json: json, prefix: prefix, restrictTo: playerIDSet) {
+                    for entry in Self.parseFootballSummaryEntries(json: json, prefix: prefix, restrictTo: playerIDSet, dk: dkScoring) {
                         totalPoints[entry.fullID, default: 0] += entry.fpts
                         for (key, val) in entry.lookup {
                             totalStats[entry.fullID, default: [:]][key, default: 0] += val
@@ -2936,7 +3036,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
 
                             // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
                             if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
-                            var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                            var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats, dk: dkScoring,
+                                                                 athlete: athlete, groupSize: athletes.count,
+                                                                 gameFinal: Self.summaryIsFinal(json))
                             if winningGoalieID == athleteID, lookup["SV"] != nil || lookup["SA"] != nil {
                                 fpts += 6.0
                                 lookup["W"] = 1
@@ -3098,7 +3200,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         return BoxScoreResult(
                             dateKey: fetch.dateKey,
                             playerEntries: Self.parseFootballSummaryEntries(
-                                json: json, prefix: prefix, restrictTo: restrictToPlayerIDs
+                                json: json, prefix: prefix, restrictTo: restrictToPlayerIDs, dk: dkScoring
                             ), available: hasPlayers && (!post || complete), final: complete
                         )
                     }
@@ -3131,7 +3233,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 }
                                 // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
                                 if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
-                                var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats)
+                                var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats, dk: dkScoring,
+                                                                     athlete: athlete, groupSize: athletes.count,
+                                                                     gameFinal: Self.summaryIsFinal(json))
                                 if lookup["SV"] != nil || lookup["SA"] != nil {
                                     if winningGoalieID == athleteID { fpts += 6.0 }
                                     if otLosingGoalieID == athleteID { fpts += 2.0 }
@@ -3449,8 +3553,15 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
     /// fallback that counted a QB's passing yards as rushing yards too
     /// (0.14/yd) and paid every TD as a 4-point pass TD. Parse per category
     /// into prefixed keys, then score each athlete ONCE per game.
+    /// True once the summary's game is final.
+    private nonisolated static func summaryIsFinal(_ json: [String: Any]) -> Bool {
+        let comp = ((json["header"] as? [String: Any])?["competitions"] as? [[String: Any]])?.first
+        let state = ((comp?["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String
+        return state == "post"
+    }
+
     private nonisolated static func parseFootballSummaryEntries(
-        json: [String: Any], prefix: String, restrictTo: Set<String>?
+        json: [String: Any], prefix: String, restrictTo: Set<String>?, dk: Bool = false
     ) -> [(fullID: String, fpts: Double, lookup: [String: Double])] {
         guard let boxscore = json["boxscore"] as? [String: Any],
               let playerGroups = boxscore["players"] as? [[String: Any]] else { return [] }
@@ -3528,19 +3639,37 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 rushYds: Int(lookup["RYDS"] ?? 0), rushTD: Int(lookup["RTD"] ?? 0),
                 recYds: Int(lookup["RECYDS"] ?? 0), receptions: Int(lookup["REC"] ?? 0),
                 recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0),
-                returnTD: Int(lookup["RETTD"] ?? 0)
+                returnTD: Int(lookup["RETTD"] ?? 0), dk: dk
             )
             return (fullID, fpts, lookup.merging(status) { a, _ in a })
         }
     }
 
-    private nonisolated static func computeFantasyPoints(sport: String, labels: [String], stats: [String]) -> Double {
+    /// `athlete`/`groupSize`/`gameFinal` only matter for DK MLB pitchers:
+    /// the win rides in the athlete's notes (no W column) and a complete
+    /// game is the team's only pitcher in a final.
+    private nonisolated static func computeFantasyPoints(
+        sport: String, labels: [String], stats: [String], dk: Bool = false,
+        athlete: [String: Any]? = nil, groupSize: Int = 0, gameFinal: Bool = false
+    ) -> Double {
         var lookup: [String: Double] = [:]
         for (i, label) in labels.enumerated() where i < stats.count {
             lookup[label] = Double(stats[i]) ?? 0
         }
+        func raw(_ label: String) -> String {
+            guard let i = labels.firstIndex(of: label), i < stats.count else { return "" }
+            return stats[i]
+        }
 
         switch sport {
+        case "NBA" where dk:
+            // "3PT" is "made-attempted" ("3-7"), so it never parses as a number.
+            let threes = Int(raw("3PT").split(separator: "-").first ?? "") ?? 0
+            return BestBallScoringEngine.nbaDKFantasyPoints(
+                pts: Int(lookup["PTS"] ?? 0), threes: threes, reb: Int(lookup["REB"] ?? 0),
+                ast: Int(lookup["AST"] ?? 0), stl: Int(lookup["STL"] ?? 0),
+                blk: Int(lookup["BLK"] ?? 0), tov: Int(lookup["TO"] ?? 0)
+            )
         case "NBA":
             return BestBallScoringEngine.nbaFantasyPoints(
                 pts: Int(lookup["PTS"] ?? 0), reb: Int(lookup["REB"] ?? 0),
@@ -3569,7 +3698,22 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             let triples = Int(lookup["3B"] ?? 0)
             let hr = Int(lookup["HR"] ?? 0)
             let singles = h - doubles - triples - hr
-            if lookup["IP"] != nil {
+            if dk, lookup["IP"] != nil {
+                let notes = (athlete?["notes"] as? [[String: Any]]) ?? []
+                let decision = notes.first { ($0["type"] as? String) == "pitchingDecision" }?["text"] as? String ?? ""
+                let ip = ESPNMLBDFSLiveScoringProvider.mlbInningsPitched(raw("IP"))
+                return BestBallScoringEngine.mlbDKPitcherPoints(
+                    ip: ip, k: Int(lookup["K"] ?? lookup["SO"] ?? 0), w: decision.hasPrefix("W") ? 1 : 0,
+                    er: Int(lookup["ER"] ?? 0), hits: h, bb: Int(lookup["BB"] ?? 0),
+                    completeGame: gameFinal && groupSize == 1 && ip >= 5, runs: Int(lookup["R"] ?? 0)
+                )
+            } else if dk {
+                return BestBallScoringEngine.mlbDKHitterPoints(
+                    singles: max(0, singles), doubles: doubles, triples: triples, hr: hr,
+                    rbi: Int(lookup["RBI"] ?? 0), runs: Int(lookup["R"] ?? 0),
+                    bb: Int(lookup["BB"] ?? 0), sb: Int(lookup["SB"] ?? 0)
+                )
+            } else if lookup["IP"] != nil {
                 return BestBallScoringEngine.mlbPitcherPoints(
                     ip: lookup["IP"] ?? 0, k: Int(lookup["K"] ?? lookup["SO"] ?? 0),
                     w: Int(lookup["W"] ?? 0), er: Int(lookup["ER"] ?? 0), sv: Int(lookup["SV"] ?? 0)
@@ -3588,7 +3732,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 interceptions: Int(lookup["INT"] ?? 0),
                 rushYds: Int(lookup["RYDS"] ?? lookup["YDS"] ?? 0), rushTD: Int(lookup["RTD"] ?? 0),
                 recYds: Int(lookup["RECYDS"] ?? 0), receptions: Int(lookup["REC"] ?? 0),
-                recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0)
+                recTD: Int(lookup["RECTD"] ?? 0), fumblesLost: Int(lookup["FUM"] ?? 0), dk: dk
             )
         default:
             return 0

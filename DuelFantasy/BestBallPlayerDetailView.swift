@@ -453,6 +453,10 @@ struct BestBallPlayerDetailSheet: View {
         return g.sortDate >= start && g.sortDate <= endPlusDay
     }
 
+    /// The league's scoring model; the NFL tournament (no league) keeps
+    /// the original Best Ball formulas.
+    private var usesDKScoring: Bool { viewModel?.currentLeague?.usesDKScoring ?? false }
+
     private func fantasyPoints(_ g: DFSPlayerGameLog) -> Double {
         // The league's number is a WEEK total. It can stand in for a game only
         // when that game is the player's only one that week (football); NHL/NBA
@@ -468,7 +472,14 @@ struct BestBallPlayerDetailSheet: View {
                 passYds: g.points, passTD: g.rebounds, interceptions: g.assists,
                 rushYds: g.steals, rushTD: g.blocks,
                 recYds: g.fgm, receptions: g.turnovers, recTD: g.fga,
-                fumblesLost: g.threePM
+                fumblesLost: g.threePM, dk: usesDKScoring
+            )
+        case "NBA" where usesDKScoring:
+            // The basketball log's own value uses the pre-switch weights
+            // (REB 1.2, STL/BLK 3, TO −1) — DK leagues recompute.
+            return BestBallScoringEngine.nbaDKFantasyPoints(
+                pts: g.points, threes: g.threePM, reb: g.rebounds, ast: g.assists,
+                stl: g.steals, blk: g.blocks, tov: g.turnovers
             )
         default:
             return g.fantasyPoints

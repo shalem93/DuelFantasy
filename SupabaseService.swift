@@ -3128,13 +3128,17 @@ nonisolated final class SupabaseService {
     /// that forgets the stamp (the batch catch-up scorer did, until Sep 2026)
     /// silently stops updating rows once any current build has touched them,
     /// freezing them mid-game.
+    /// Leagues on DraftKings scoring (`BestBallLeague.scorerVersion`) stamp 3,
+    /// and the trigger drops any lower-version write over them — an old
+    /// build would otherwise rewrite the league's rows with the old formulas.
     static let weeklyScorerVersion: Double = 2
 
     static func stampScorerVersion(_ playerStats: [String: [String: Double]],
-                                   playerPoints: [String: Double]) -> [String: [String: Double]] {
+                                   playerPoints: [String: Double],
+                                   version: Double = weeklyScorerVersion) -> [String: [String: Double]] {
         var stamped = playerStats
         for pid in Set(playerPoints.keys).union(playerStats.keys) {
-            stamped[pid, default: [:]]["_V"] = weeklyScorerVersion
+            stamped[pid, default: [:]]["_V"] = version
         }
         return stamped
     }
@@ -3144,6 +3148,7 @@ nonisolated final class SupabaseService {
         totalPoints: Double, scoringPlayerIDs: [String], playerPoints: [String: Double],
         playerStats: [String: [String: Double]] = [:],
         opponentMemberID: String? = nil, matchupResult: String? = nil,
+        scorerVersion: Double = weeklyScorerVersion,
         accessToken: String
     ) async throws {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_weekly_scores"), resolvingAgainstBaseURL: false)
@@ -3178,7 +3183,7 @@ nonisolated final class SupabaseService {
         // row when they open the league. The bestball_weekly_scores trigger
         // refuses to overwrite a stamped row with an unstamped one, so once
         // a current build scores a row it stays correct.
-        let stamped = Self.stampScorerVersion(playerStats, playerPoints: playerPoints)
+        let stamped = Self.stampScorerVersion(playerStats, playerPoints: playerPoints, version: scorerVersion)
         let payload = Payload(
             leagueId: leagueID, memberId: memberID, week: week,
             totalPoints: totalPoints, scoringPlayerIds: scoringPlayerIDs,
@@ -3288,6 +3293,7 @@ nonisolated final class SupabaseService {
         memberScores: [(memberID: String, totalPoints: Double, scoringPlayerIDs: [String],
                          playerPoints: [String: Double], playerStats: [String: [String: Double]],
                          opponentMemberID: String?, matchupResult: String?)],
+        scorerVersion: Double = weeklyScorerVersion,
         accessToken: String
     ) async throws {
         guard !memberScores.isEmpty else { return }
@@ -3320,7 +3326,7 @@ nonisolated final class SupabaseService {
             Payload(leagueId: leagueID, memberId: $0.memberID, week: week,
                     totalPoints: $0.totalPoints, scoringPlayerIds: $0.scoringPlayerIDs,
                     playerPoints: $0.playerPoints,
-                    playerStats: Self.stampScorerVersion($0.playerStats, playerPoints: $0.playerPoints),
+                    playerStats: Self.stampScorerVersion($0.playerStats, playerPoints: $0.playerPoints, version: scorerVersion),
                     opponentMemberId: $0.opponentMemberID, matchupResult: $0.matchupResult)
         }
         try await requestNoResponse(url: url, method: "POST", body: payloads, bearerToken: accessToken, preferUpsert: true)

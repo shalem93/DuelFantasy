@@ -254,14 +254,14 @@ final class BestBallViewModel {
         // minutes. Only weeks not cached yet are fetched (one at a time —
         // a CFB week of summaries is heavy and the tab has hit jetsam before).
         let dingers = league.isDingersOnly
-        let scorer = scoringProvider
+        let scorer = scoringProvider.scoring(for: league)
         func diskKey(_ cacheKey: String) -> String {
             "bb_leaders_week_v2_" + cacheKey.replacingOccurrences(of: "|", with: "_") + (dingers ? "_hr" : "")
         }
         var perWeek: [Int: [String: Double]] = [:]
         var toFetch: [(week: Int, start: Date, end: Date, over: Bool)] = []
         for week in 1...realWeek {
-            let cacheKey = "\(poolKey)|\(week)"
+            let cacheKey = "\(poolKey)|\(week)\(league.usesDKScoring ? "|dk" : "")"
             let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
             let weekIsOver = Date() > end.addingTimeInterval(24 * 3600)
             if weekIsOver {
@@ -297,7 +297,7 @@ final class BestBallViewModel {
             }
             if Task.isCancelled { return }
             for (week, pts) in fetched {
-                let cacheKey = "\(poolKey)|\(week)"
+                let cacheKey = "\(poolKey)|\(week)\(league.usesDKScoring ? "|dk" : "")"
                 if !pts.isEmpty {
                     perWeek[week] = pts
                     leadersWeekPointsCache[cacheKey] = pts
@@ -461,7 +461,7 @@ final class BestBallViewModel {
             for memberID in [myMembership.id, oppID] {
                 let ids = picks.filter { $0.memberID == memberID }.map(\.playerID)
                 guard !ids.isEmpty,
-                      let result = try? await scoringProvider.fetchWeeklyPointsWithStats(
+                      let result = try? await scoringProvider.scoring(for: league).fetchWeeklyPointsWithStats(
                         sport: league.sport, playerIDs: ids, weekStartDate: start, weekEndDate: end
                       ),
                       !result.playerPoints.isEmpty else { continue }
@@ -505,6 +505,7 @@ final class BestBallViewModel {
                     totalPoints: total, scoringPlayerIDs: scoringIDs,
                     playerPoints: result.playerPoints, playerStats: result.playerStats,
                     opponentMemberID: memberID == myMembership.id ? oppID : myMembership.id,
+                    scorerVersion: league.scorerVersion,
                     accessToken: token
                 )
             }
@@ -1858,7 +1859,7 @@ final class BestBallViewModel {
             }
 
             // Phase 1: Fetch all ESPN data for this week ONCE (all players, all games)
-            let allPlayerResult = try await scoringProvider.fetchWeeklyAllPlayerStats(
+            let allPlayerResult = try await scoringProvider.scoring(for: league).fetchWeeklyAllPlayerStats(
                 sport: league.sport, weekStartDate: start, weekEndDate: end,
                 // Bounds the EPL per-player detail-stat fan-out (DK crosses/
                 // passes/tackles) to players someone actually drafted.
@@ -1982,6 +1983,7 @@ final class BestBallViewModel {
             try await SupabaseService.shared.batchUpsertWeeklyScores(
                 leagueID: leagueID, week: week,
                 memberScores: weeklyScoreEntries,
+                scorerVersion: league.scorerVersion,
                 accessToken: token
             )
 
@@ -2162,7 +2164,7 @@ final class BestBallViewModel {
                 let roster = state.roster(for: member.id)
                 let playerIDs = roster.map { $0.playerID }
 
-                let result = try await scoringProvider.fetchWeeklyPointsWithStats(
+                let result = try await scoringProvider.scoring(for: league).fetchWeeklyPointsWithStats(
                     sport: league.sport, playerIDs: playerIDs,
                     weekStartDate: start, weekEndDate: end
                 )
@@ -2224,6 +2226,7 @@ final class BestBallViewModel {
                     playerPoints: result.playerPoints,
                     playerStats: result.playerStats,
                     opponentMemberID: opponentID,
+                    scorerVersion: league.scorerVersion,
                     accessToken: token
                 )
             }

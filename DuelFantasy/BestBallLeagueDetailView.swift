@@ -1155,7 +1155,7 @@ private struct CommishSettingsSheet: View {
                     }
 
                     settingsCard(title: "Scoring Model") {
-                        Text(BestBallLineupConfig.scoringDescription(for: league.sport, scoringMode: league.scoringMode))
+                        Text(BestBallLineupConfig.scoringDescription(for: league.sport, scoringMode: league.scoringMode, dk: league.usesDKScoring))
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1745,7 +1745,7 @@ struct BestBallLeagueInfoSheet: View {
                     Text("Best ball: your highest-scoring eligible players fill the lineup automatically each week — no setting lineups.")
                 }
                 Section("Scoring") {
-                    Text(BestBallLineupConfig.scoringDescription(for: league.sport, scoringMode: league.scoringMode))
+                    Text(BestBallLineupConfig.scoringDescription(for: league.sport, scoringMode: league.scoringMode, dk: league.usesDKScoring))
                         .font(.footnote.monospaced())
                         .foregroundStyle(.secondary)
                 }

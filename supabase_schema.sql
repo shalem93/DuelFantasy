@@ -1699,19 +1699,26 @@ select pg_notify('pgrst', 'reload schema');
 -- build rewrites every member's weekly row when they open the league.
 -- Current builds stamp "_V" into each player's stats. Once a row carries
 -- a stamp, an unstamped (old-build) write is silently skipped.
+-- Oct 2026: versions are compared, not just present/absent. Leagues
+-- created after the DraftKings scoring switch stamp _V = 3; a build that
+-- predates the switch stamps 2 and would rewrite their rows with the old
+-- formulas, so any write with a LOWER version than the stored row is
+-- dropped (unstamped = 0, so the original rule still holds).
 -- ---------------------------------------------------------------------------
 create or replace function public.bb_weekly_scores_version_guard()
 returns trigger language plpgsql as $$
 declare
-  old_stamped boolean;
-  new_stamped boolean;
+  old_v numeric;
+  new_v numeric;
 begin
-  select exists (select 1 from jsonb_each(coalesce(old.player_stats, '{}'::jsonb)) e where e.value ? '_V')
-    into old_stamped;
-  select exists (select 1 from jsonb_each(coalesce(new.player_stats, '{}'::jsonb)) e where e.value ? '_V')
-    into new_stamped;
-  if old_stamped and not new_stamped then
-    return null;   -- keep the current-build row; drop the old-build write
+  select coalesce(max((e.value->>'_V')::numeric), 0)
+    from jsonb_each(coalesce(old.player_stats, '{}'::jsonb)) e where e.value ? '_V'
+    into old_v;
+  select coalesce(max((e.value->>'_V')::numeric), 0)
+    from jsonb_each(coalesce(new.player_stats, '{}'::jsonb)) e where e.value ? '_V'
+    into new_v;
+  if new_v < old_v then
+    return null;   -- keep the newer-scorer row; drop the older build's write
   end if;
   return new;
 end;
