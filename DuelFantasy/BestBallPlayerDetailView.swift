@@ -63,41 +63,31 @@ struct BestBallPlayerDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                header
-
-                Picker("Season", selection: $selectedSeason) {
-                    ForEach(seasons, id: \.self) { season in
-                        Text(seasonLabel(season)).tag(season)
+            ScrollView {
+                VStack(spacing: 16) {
+                    header
+                    if !isLoading, !selectedLogs.isEmpty {
+                        averagesCard(selectedLogs)
                     }
+                    gameLogCard
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-
-                if isLoading {
-                    Spacer()
-                    ProgressView("Loading game log...")
-                    Spacer()
-                } else {
-                    let logs = logsBySeason[selectedSeason] ?? []
-                    if logs.isEmpty {
-                        Spacer()
-                        VStack(spacing: 8) {
-                            Image(systemName: "calendar.badge.clock")
-                                .font(.largeTitle)
-                                .foregroundStyle(.secondary)
-                            Text("No games in \(seasonLabel(selectedSeason))")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    } else {
-                        totalsBar(logs)
-                        gameList(logs)
-                    }
-                }
-
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.94, green: 0.98, blue: 0.95),
+                        Color(red: 0.95, green: 0.97, blue: 1.00),
+                        Color(red: 0.98, green: 0.99, blue: 1.00)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+            )
+            .safeAreaInset(edge: .bottom) {
                 if let onDraft {
                     Button {
                         Haptics.medium()
@@ -114,13 +104,14 @@ struct BestBallPlayerDetailSheet: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    .background(.ultraThinMaterial)
                 }
             }
             .navigationTitle(player.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
                 }
             }
             .task {
@@ -158,98 +149,360 @@ struct BestBallPlayerDetailSheet: View {
         .presentationDetents([.large])
     }
 
+    private var selectedLogs: [DFSPlayerGameLog] { logsBySeason[selectedSeason] ?? [] }
+
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                let bye = viewModel?.byeLabel(forTeam: player.team)
-                Text("\(player.position) • \(player.team)\(bye.map { " • Bye \($0)" } ?? "")")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    // MARK: - Totals
-
-    private func totalsBar(_ logs: [DFSPlayerGameLog]) -> some View {
+        let logs = selectedLogs
         let total = logs.reduce(0.0) { $0 + fantasyPoints($1) }
-        let avg = logs.isEmpty ? 0 : total / Double(logs.count)
-        return HStack {
-            statPill(value: "\(logs.count)", label: "Games")
-            statPill(value: String(format: "%.1f", total), label: "Total Pts")
-            statPill(value: String(format: "%.1f", avg), label: "Avg Pts")
+        let bye = viewModel?.byeLabel(forTeam: player.team)
+        return VStack(spacing: 14) {
+            HStack(spacing: 16) {
+                Text(player.position)
+                    .font(.system(size: player.position.count > 2 ? 15 : 20, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(brandPurple)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(player.name)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text("\(player.team) • \(player.position)\(bye.map { " • Bye \($0)" } ?? "")")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                Spacer()
+            }
+            HStack(spacing: 20) {
+                headerStat("GP", isLoading ? "–" : "\(logs.count)", highlight: false)
+                headerStat("TOTAL", isLoading ? "–" : String(format: "%.1f", total), highlight: true)
+                headerStat("AVG", isLoading || logs.isEmpty ? "–" : String(format: "%.1f", total / Double(logs.count)), highlight: true)
+                Spacer()
+                Text(seasonLabel(selectedSeason))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(20)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(red: 0.10, green: 0.12, blue: 0.22),
+                    Color(red: 0.15, green: 0.20, blue: 0.35)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
     }
 
-    private func statPill(value: String, label: String) -> some View {
+    private func headerStat(_ label: String, _ value: String, highlight: Bool) -> some View {
         VStack(spacing: 2) {
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.6))
             Text(value)
                 .font(.headline.monospacedDigit())
-                .foregroundStyle(brandPurple)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(highlight ? Color(red: 0.70, green: 0.58, blue: 1.0) : .white)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(Color(.systemGray6))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    // MARK: - Game List
+    // MARK: - Averages
 
-    private func gameList(_ logs: [DFSPlayerGameLog]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                HStack {
-                    Text("DATE")
-                        .frame(width: 44, alignment: .leading)
-                    Text("OPP")
-                        .frame(width: 56, alignment: .leading)
-                    Text("STATS")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("PTS")
-                        .frame(width: 48, alignment: .trailing)
+    private func averagesCard(_ logs: [DFSPlayerGameLog]) -> some View {
+        let count = Double(logs.count)
+        let cols = averageColumns
+        let fpts = logs.reduce(0.0) { $0 + fantasyPoints($1) } / count
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Season Averages")
+                .font(.headline)
+            HStack(spacing: 0) {
+                ForEach(cols, id: \.label) { col in
+                    let avg = logs.reduce(0.0) { $0 + col.value($1) } / count
+                    avgStat(col.label, String(format: col.decimals ? "%.1f" : "%.0f", avg))
+                    Spacer(minLength: 0)
                 }
-                .font(.caption2.weight(.bold))
+                avgStat("FPTS", String(format: "%.1f", fpts), highlight: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
+    }
+
+    private func avgStat(_ label: String, _ value: String, highlight: Bool = false) -> some View {
+        VStack(spacing: 4) {
+            Text(label)
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+            Text(value)
+                .font(.title3.weight(.bold).monospacedDigit())
+                .foregroundStyle(highlight ? brandPurple : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(minWidth: 52)
+    }
 
-                Divider()
+    // MARK: - Game Log
 
-                ForEach(logs) { game in
-                    HStack {
-                        Text(game.date)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .leading)
-                        Text(game.opponent)
-                            .font(.caption)
-                            .frame(width: 56, alignment: .leading)
-                            .lineLimit(1)
-                        Text(statLine(game))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .lineLimit(2)
-                        Text(String(format: "%.1f", fantasyPoints(game)))
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .frame(width: 48, alignment: .trailing)
+    private var gameLogCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Game Log")
+                    .font(.headline)
+                Spacer()
+                Picker("Season", selection: $selectedSeason) {
+                    ForEach(seasons, id: \.self) { season in
+                        Text(seasonLabel(season)).tag(season)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: sport == "NBA" || sport == "NHL" || sport == "EPL" ? 180 : 140)
+            }
 
-                    Divider().padding(.leading, 16)
+            if isLoading {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+                .padding(.vertical, 24)
+            } else if selectedLogs.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text("No games in \(seasonLabel(selectedSeason))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                let cols = logColumns
+                HStack(spacing: 0) {
+                    Text("DATE").frame(width: 40, alignment: .leading)
+                    Text("OPP").frame(width: 52, alignment: .leading)
+                    Spacer(minLength: 0)
+                    ForEach(cols, id: \.label) { col in
+                        Text(col.label).frame(width: col.width, alignment: .trailing)
+                    }
+                    Text("FPTS").frame(width: 44, alignment: .trailing)
+                }
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+
+                let logs = selectedLogs
+                LazyVStack(spacing: 0) {
+                    ForEach(logs) { log in
+                        let pts = fantasyPoints(log)
+                        HStack(spacing: 0) {
+                            Text(log.date)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(width: 40, alignment: .leading)
+                            Text(log.opponent)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(width: 52, alignment: .leading)
+                            Spacer(minLength: 0)
+                            ForEach(cols, id: \.label) { col in
+                                Text(col.text(log))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(width: col.width, alignment: .trailing)
+                            }
+                            Text(String(format: "%.1f", pts))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(brandPurple)
+                                .frame(width: 44, alignment: .trailing)
+                        }
+                        .font(.caption.monospacedDigit())
+                        .padding(.vertical, 6)
+                        // No room for a fumbles column next to six football
+                        // stats — a note under the game instead.
+                        if isFootball, fumbles(log) > 0 {
+                            Text("\(fumbles(log)) fumble\(fumbles(log) == 1 ? "" : "s") lost")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 40)
+                                .padding(.top, -4)
+                                .padding(.bottom, 4)
+                        }
+                        if log.id != logs.last?.id {
+                            Divider()
+                        }
+                    }
                 }
             }
+        }
+        .padding(16)
+        .background(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
+    }
+
+    // MARK: - Columns
+
+    /// One stat column in the game log. `value` feeds the season averages;
+    /// `text` overrides the cell (IP strings, W/L marks, FG-style splits).
+    private struct StatColumn {
+        let label: String
+        var width: CGFloat = 32
+        var decimals = true
+        let value: (DFSPlayerGameLog) -> Double
+        var display: ((DFSPlayerGameLog) -> String)? = nil
+        func text(_ g: DFSPlayerGameLog) -> String { display?(g) ?? "\(Int(value(g)))" }
+    }
+
+    private var isFootball: Bool { sport == "NFL" || sport == "CFB" }
+    private var isMLBPitcher: Bool { sport == "MLB" && ["SP", "RP", "P"].contains(player.position.uppercased()) }
+    private var isGoalie: Bool { sport == "NHL" && player.position.uppercased() == "G" }
+    private var isKeeper: Bool { sport == "EPL" && player.position.uppercased() == "GK" }
+
+    /// Lost fumbles: ESPN's log has none, so the league's box-score count
+    /// fills the current week's game (see `leagueWeekPoints`).
+    private func fumbles(_ g: DFSPlayerGameLog) -> Int {
+        if let lw = leagueWeekPoints, isInLeagueWeek(g), lw.fumbles > 0 { return lw.fumbles }
+        return g.threePM
+    }
+
+    /// Field mappings per sport are documented on `fantasyPoints`/the
+    /// provider parsers (football: points=PaYd, rebounds=PaTD, assists=INT,
+    /// steals=RuYd, blocks=RuTD, turnovers=REC, fgm=ReYd, fga=ReTD).
+    private var logColumns: [StatColumn] {
+        switch sport {
+        case "NFL", "CFB":
+            if player.position.uppercased() == "QB" {
+                return [
+                    StatColumn(label: "PaYD", width: 40, value: { Double($0.points) }),
+                    StatColumn(label: "PaTD", width: 34, value: { Double($0.rebounds) }),
+                    StatColumn(label: "INT", width: 26, value: { Double($0.assists) }),
+                    StatColumn(label: "RuYD", width: 36, value: { Double($0.steals) }),
+                    StatColumn(label: "RuTD", width: 34, value: { Double($0.blocks) })
+                ]
+            }
+            return [
+                    StatColumn(label: "CAR", width: 28, value: { Double($0.extraStats?["CAR"] ?? 0) }),
+                    StatColumn(label: "RuYD", width: 36, value: { Double($0.steals) }),
+                    StatColumn(label: "RuTD", width: 32, value: { Double($0.blocks) }),
+                    StatColumn(label: "REC", width: 28, value: { Double($0.turnovers) }),
+                    StatColumn(label: "ReYD", width: 36, value: { Double($0.fgm) }),
+                    StatColumn(label: "ReTD", width: 32, value: { Double($0.fga) })
+            ]
+        case "NBA":
+            return [
+                StatColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                StatColumn(label: "PTS", value: { Double($0.points) }),
+                StatColumn(label: "REB", value: { Double($0.rebounds) }),
+                StatColumn(label: "AST", value: { Double($0.assists) }),
+                StatColumn(label: "STL", width: 28, value: { Double($0.steals) }),
+                StatColumn(label: "BLK", width: 28, value: { Double($0.blocks) })
+            ]
+        case "MLB":
+            // parseMLBGameLog — pitchers: minutes=IP, points=K, rebounds=ER,
+            // assists=decision (1 W / -1 L), steals=H, blocks=BB. Batters:
+            // minutes=AB, points=H, rebounds=HR, assists=RBI, steals=R,
+            // blocks=BB, turnovers=SO, fgm=SB.
+            if isMLBPitcher {
+                return [
+                    StatColumn(label: "IP", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                    StatColumn(label: "H", width: 26, value: { Double($0.steals) }),
+                    StatColumn(label: "ER", width: 26, value: { Double($0.rebounds) }),
+                    StatColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
+                    StatColumn(label: "K", width: 26, value: { Double($0.points) }),
+                    StatColumn(label: "DEC", width: 30, value: { $0.assists == 1 ? 1 : 0 },
+                               display: { $0.assists == 1 ? "W" : $0.assists == -1 ? "L" : "-" })
+                ]
+            }
+            return [
+                StatColumn(label: "AB", width: 26, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+                StatColumn(label: "H", width: 24, value: { Double($0.points) }),
+                StatColumn(label: "HR", width: 26, value: { Double($0.rebounds) }),
+                StatColumn(label: "RBI", width: 28, value: { Double($0.assists) }),
+                StatColumn(label: "R", width: 24, value: { Double($0.steals) }),
+                StatColumn(label: "BB", width: 26, value: { Double($0.blocks) }),
+                StatColumn(label: "SB", width: 26, value: { Double($0.fgm) })
+            ]
+        case "NHL":
+            // parseNHLGameLog — goalies: points=SV, rebounds=GA, assists=W,
+            // steals=SO; skaters: points=G, rebounds=A, assists=SOG,
+            // blocks=PP pts.
+            if isGoalie {
+                return [
+                    StatColumn(label: "SV", width: 32, value: { Double($0.points) }),
+                    StatColumn(label: "GA", width: 28, value: { Double($0.rebounds) }),
+                    StatColumn(label: "W", width: 26, value: { Double($0.assists) },
+                               display: { $0.assists == 1 ? "W" : "-" }),
+                    StatColumn(label: "SO", width: 26, value: { Double($0.steals) },
+                               display: { $0.steals == 1 ? "SO" : "-" })
+                ]
+            }
+            return [
+                StatColumn(label: "G", width: 28, value: { Double($0.points) }),
+                StatColumn(label: "A", width: 28, value: { Double($0.rebounds) }),
+                StatColumn(label: "PTS", width: 30, value: { Double($0.points + $0.rebounds) }),
+                StatColumn(label: "SOG", width: 32, value: { Double($0.assists) }),
+                StatColumn(label: "PPP", width: 30, value: { Double($0.blocks) })
+            ]
+        case "EPL":
+            // Soccer: points=G, assists=A, rebounds=SOT, turnovers=SH,
+            // blocks=SV, ftm=clean sheet; extras carry TKL/GA/etc.
+            if isKeeper {
+                return [
+                    StatColumn(label: "SV", width: 30, value: { Double($0.blocks) }),
+                    StatColumn(label: "GA", width: 28, value: { Double($0.extraStats?["GA"] ?? 0) }),
+                    StatColumn(label: "CS", width: 28, value: { Double($0.ftm) },
+                               display: { $0.ftm > 0 ? "CS" : "-" }),
+                    StatColumn(label: "W", width: 24, value: { Double($0.extraStats?["W"] ?? 0) },
+                               display: { $0.extraStats?["W"] == 1 ? "W" : "-" })
+                ]
+            }
+            return [
+                StatColumn(label: "G", width: 24, value: { Double($0.points) }),
+                StatColumn(label: "A", width: 24, value: { Double($0.assists) }),
+                StatColumn(label: "SH", width: 26, value: { Double($0.turnovers) }),
+                StatColumn(label: "SOT", width: 30, value: { Double($0.rebounds) }),
+                StatColumn(label: "TKL", width: 30, value: { Double($0.extraStats?["TKL"] ?? 0) }),
+                StatColumn(label: "CRS", width: 30, value: { Double($0.extraStats?["CRS"] ?? 0) })
+            ]
+        default:
+            return []
+        }
+    }
+
+    /// The four-ish headline stats the averages card shows.
+    private var averageColumns: [StatColumn] {
+        let all = logColumns
+        let pick: [String]
+        switch sport {
+        case "NFL", "CFB":
+            pick = player.position.uppercased() == "QB"
+                ? ["PaYD", "PaTD", "RuYD", "RuTD"]
+                : (player.position.uppercased() == "RB" ? ["CAR", "RuYD", "REC", "ReYD"] : ["REC", "ReYD", "ReTD", "RuYD"])
+        case "NBA": pick = ["PTS", "REB", "AST"]
+        case "MLB": pick = isMLBPitcher ? ["IP", "K", "ER"] : ["H", "HR", "RBI", "R"]
+        case "NHL": pick = isGoalie ? ["SV", "GA"] : ["G", "A", "SOG"]
+        case "EPL": pick = isKeeper ? ["SV", "GA"] : ["G", "A", "SOT"]
+        default: pick = []
+        }
+        let wholeNumbers: Set<String> = ["PaYD", "RuYD", "ReYD"]
+        return pick.compactMap { label in
+            guard var col = all.first(where: { $0.label == label }) else { return nil }
+            col.decimals = !wholeNumbers.contains(label)
+            return col
         }
     }
 
@@ -303,102 +556,6 @@ struct BestBallPlayerDetailSheet: View {
             )
         default:
             return g.fantasyPoints
-        }
-    }
-
-    private func statLine(_ g: DFSPlayerGameLog) -> String {
-        switch sport {
-        case "NFL", "CFB":
-            var parts: [String] = []
-            if let lw = leagueWeekPoints, isInLeagueWeek(g), lw.fumbles > 0 {
-                parts.append("\(lw.fumbles) FumL")
-            }
-            if g.points != 0 || g.rebounds != 0 || g.assists != 0 {
-                var s = "\(g.points) PaYd"
-                if g.rebounds > 0 { s += ", \(g.rebounds) PaTD" }
-                if g.assists > 0 { s += ", \(g.assists) INT" }
-                parts.append(s)
-            }
-            if g.steals != 0 || g.blocks != 0 {
-                var s = "\(g.steals) RuYd"
-                if g.blocks > 0 { s += ", \(g.blocks) RuTD" }
-                parts.append(s)
-            }
-            if g.turnovers != 0 || g.fgm != 0 || g.fga != 0 {
-                var s = "\(g.turnovers) Rec, \(g.fgm) ReYd"
-                if g.fga > 0 { s += ", \(g.fga) ReTD" }
-                parts.append(s)
-            }
-            if g.threePM > 0 { parts.append("\(g.threePM) FumL") }
-            return parts.isEmpty ? "Did not record a stat" : parts.joined(separator: " · ")
-        case "NBA":
-            return "\(g.points) PTS · \(g.rebounds) REB · \(g.assists) AST"
-        case "EPL":
-            // Soccer field mapping in DFSPlayerGameLog: points=goals,
-            // rebounds=SOT, assists=assists, blocks=saves,
-            // turnovers=totalShots, fgm=YC, fga=RC, ftm=cleanSheet;
-            // everything else lives in extraStats (TKL/INT/CRS/SA/PAS/FD/FC).
-            var parts: [String] = []
-            if g.points > 0 { parts.append("\(g.points) G") }
-            if g.assists > 0 { parts.append("\(g.assists) A") }
-            if g.rebounds > 0 { parts.append("\(g.rebounds) SOT") }
-            if g.turnovers > 0 { parts.append("\(g.turnovers) SH") }
-            if g.blocks > 0 { parts.append("\(g.blocks) SV") }
-            let extras = g.extraStats ?? [:]
-            let isKeeper = player.position == "GK" || g.blocks > 0
-            // Goalkeepers: goals against right after saves, so the line reads
-            // like a keeper's box score ("4 SV · 1 GA · CS · W"). The win
-            // bonus only pays keepers on DK, so only their rows show W.
-            if isKeeper {
-                parts.append("\(extras["GA"] ?? 0) GA")
-            }
-            for key in ["TKL", "INT", "CRS", "SA", "PAS", "FD", "FC"] {
-                if let v = extras[key], v > 0 { parts.append("\(v) \(key)") }
-            }
-            // Clean sheet only pays GK (+5) and DEF (+3) — don't decorate
-            // mids/forwards with a stat that isn't part of their score.
-            if g.ftm > 0, isKeeper || player.position == "DEF" { parts.append("CS") }
-            if isKeeper, extras["W"] == 1 { parts.append("W") }
-            if g.fgm > 0 { parts.append("\(g.fgm) YC") }
-            if g.fga > 0 { parts.append("\(g.fga) RC") }
-            return parts.isEmpty ? "No stats" : parts.joined(separator: " · ")
-        case "MLB":
-            // Field mapping from parseMLBGameLog. Pitchers: minutes=IP,
-            // points=K, rebounds=ER, assists=decision (1 W / -1 L),
-            // steals=H, blocks=BB. Batters: minutes=AB, points=H,
-            // rebounds=HR, assists=RBI, steals=R, blocks=BB, turnovers=SO,
-            // fgm=SB, fga=2B, threePM=3B.
-            let isPitcher = ["SP", "RP", "P"].contains(player.position.uppercased())
-            if isPitcher {
-                var parts = ["\(g.minutes) IP", "\(g.points) K", "\(g.rebounds) ER", "\(g.steals) H", "\(g.blocks) BB"]
-                if g.assists == 1 { parts.append("W") } else if g.assists == -1 { parts.append("L") }
-                return parts.joined(separator: " · ")
-            }
-            var parts = ["\(g.points)-\(g.minutes)"]
-            if g.rebounds > 0 { parts.append("\(g.rebounds) HR") }
-            if g.fga > 0 { parts.append("\(g.fga) 2B") }
-            if g.threePM > 0 { parts.append("\(g.threePM) 3B") }
-            if g.assists > 0 { parts.append("\(g.assists) RBI") }
-            if g.steals > 0 { parts.append("\(g.steals) R") }
-            if g.blocks > 0 { parts.append("\(g.blocks) BB") }
-            if g.fgm > 0 { parts.append("\(g.fgm) SB") }
-            if g.turnovers > 0 { parts.append("\(g.turnovers) K") }
-            return parts.joined(separator: " · ")
-        case "NHL":
-            // parseNHLGameLog: goalies points=SV (est.), rebounds=GA,
-            // assists=W, steals=SO; skaters points=G, rebounds=A,
-            // assists=SOG, blocks=PP pts, turnovers=SH pts.
-            if player.position.uppercased() == "G" {
-                var parts = ["\(g.points) SV", "\(g.rebounds) GA"]
-                if g.assists == 1 { parts.append("W") }
-                if g.steals == 1 { parts.append("SO") }
-                return parts.joined(separator: " · ")
-            }
-            var parts = ["\(g.points) G", "\(g.rebounds) A", "\(g.assists) SOG"]
-            if g.blocks > 0 { parts.append("\(g.blocks) PPP") }
-            return parts.joined(separator: " · ")
-        default:
-            return ""
         }
     }
 
