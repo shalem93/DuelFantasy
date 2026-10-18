@@ -8776,13 +8776,12 @@ nonisolated struct ESPNPlayerGameLogProvider {
     ) async -> DFSPlayerGameLog? {
         let statsURL = "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/\(eventID)/competitions/\(compID)/competitors/\(espnID)/statistics"
         var sigStrikes = 0.0
+        var totalStrikes: Double?
         var takedowns = 0.0
         var knockdowns = 0.0
         var subAttempts = 0.0
         var controlTimeSec = 0.0
         var reversals = 0.0
-        var advMount = 0.0
-        var advBack = 0.0
 
         if let url = URL(string: statsURL),
            let (data, response) = try? await session.data(from: url),
@@ -8798,13 +8797,12 @@ nonisolated struct ESPNPlayerGameLogProvider {
                        let value = stat["value"] as? Double {
                         switch name {
                         case "sigStrikesLanded": sigStrikes = value
+                        case "totalStrikesLanded": totalStrikes = value
                         case "takedownsLanded": takedowns = value
                         case "knockDowns": knockdowns = value
                         case "submissions": subAttempts = value
                         case "timeInControl": controlTimeSec = value
                         case "reversals": reversals = value
-                        case "advanceToMount": advMount = value
-                        case "advanceToBack": advBack = value
                         default: break
                         }
                     }
@@ -8812,22 +8810,15 @@ nonisolated struct ESPNPlayerGameLogProvider {
             }
         }
 
-        // Calculate fantasy points (same scoring as live)
-        var fpts = sigStrikes * 0.6
-        fpts += takedowns * 5.0
-        fpts += knockdowns * 10.0
-        fpts += subAttempts * 3.0
-        fpts += reversals * 3.0
-        fpts += (advMount + advBack) * 5.0
-
-        if isWinner {
-            fpts += 30.0
-            if resultType.contains("kotko") {
-                fpts += 30.0
-            } else if resultType.contains("submission") {
-                fpts += 20.0
-            }
-        }
+        // Same DK scoring as live. The scoreboard's status name is just
+        // "STATUS_FINAL", so the finish (round, method, time) comes from the
+        // core-API status — without it every win scored as a decision.
+        let finish = isWinner ? await UFCFightFinish.fetch(eventID: eventID, competitionID: compID, session: session) : nil
+        let fpts = DKMMAScoring.points(
+            totalStrikes: totalStrikes ?? sigStrikes, sigStrikes: sigStrikes,
+            takedowns: takedowns, reversals: reversals, knockdowns: knockdowns,
+            controlSeconds: controlTimeSec, won: isWinner, finish: finish
+        )
 
         let shortDF = DateFormatter()
         shortDF.dateFormat = "M/d"

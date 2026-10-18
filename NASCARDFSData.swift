@@ -54,18 +54,20 @@ struct ESPNNASCARStatusType: Codable {
 // MARK: - DraftKings NASCAR Classic scoring
 //
 // DK Cup Classic: 6 drivers, $50K cap.
-//  - Finishing position: 1st = 43 + 3 win bonus = 46, 2nd = 42, then one
-//    less per place (44 - place), floored at 1.
+//  - Finishing position: 1st 45, 2nd 42, 3rd 41, then one less per place,
+//    with an extra point dropped at 11th, 21st and 31st (10th 34, 11th 32,
+//    20th 23, 21st 21, 30th 12, 31st 10, 40th 1), floored at 0.
 //  - Place differential: ±1 pt per position (start − finish).
 //  - Laps led: 0.25 pts per lap.
-//  - Fastest laps (0.5/lap) are NOT scored: ESPN's feed has no per-driver
+//  - Fastest laps (0.45/lap) are NOT scored: ESPN's feed has no per-driver
 //    fastest-lap counts. Users and bots grade on the same basis, so the
 //    contest stays fair — totals just run slightly below DK's.
 
 func nascarFinishPoints(place: Int) -> Double {
     guard place >= 1 else { return 0 }
-    if place == 1 { return 46 }
-    return Double(max(1, 44 - place))
+    if place == 1 { return 45 }
+    let steps = (place >= 11 ? 1 : 0) + (place >= 21 ? 1 : 0) + (place >= 31 ? 1 : 0)
+    return Double(max(0, 44 - place - steps))
 }
 
 func nascarFantasyPoints(place: Int, startPosition: Int, lapsLed: Int) -> Double {

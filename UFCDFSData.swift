@@ -526,17 +526,7 @@ nonisolated struct ESPNUFCDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         self.session = session
     }
 
-    /// DraftKings UFC Scoring:
-    /// - Significant Strike Landed: +0.6 pts
-    /// - Takedown Landed: +5.0 pts
-    /// - Knockdown: +10.0 pts
-    /// - Submission Attempt: +3.0 pts
-    /// - Fight Win: +30.0 pts (base)
-    /// - KO/TKO Win Bonus: +30.0 pts (total 60 for KO win)
-    /// - Submission Win Bonus: +20.0 pts (total 50 for sub win)
-    /// - Decision Win: +30.0 pts (just the base)
-    /// - Reversal: +3.0 pts
-    /// - Advance to mount/back: +5.0 pts
+    /// DraftKings MMA scoring — see `DKMMAScoring`.
     @concurrent func fetchScoreSnapshot(for games: [DFSSlateGame]) async throws -> DFSScoreSnapshot {
         var pointsByPlayerID: [String: Double] = [:]
         var statsByPlayerID: [String: DFSPlayerLiveStats] = [:]
@@ -603,15 +593,14 @@ nonisolated struct ESPNUFCDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             // (e.g. "U Dec", "TKO R1 4:30", "Sub R3 2:32") instead of just
             // "Final" — the scoreboard endpoint's result field is empty for
             // UFC, so fetch the dedicated status endpoint from the core API.
-            let finishLabel: String = await {
-                guard state == "post", let eventID = eventIDForComp[game.id] else {
-                    return clock.isEmpty ? "" : "R\(period) \(clock)"
-                }
-                return await fetchUFCFinishLabel(
-                    eventID: eventID, competitionID: game.id,
-                    period: period, clock: clock
-                )
+            // The same core-API status drives DK's win bonus (finish round,
+            // decision, quick win) — the scoreboard's `result` is always
+            // empty for UFC, so live scoring never saw a KO or submission.
+            let finish: UFCFightFinish? = await {
+                guard state == "post", let eventID = eventIDForComp[game.id] else { return nil }
+                return await UFCFightFinish.fetch(eventID: eventID, competitionID: game.id, session: session)
             }()
+            let finishLabel = Self.finishLabel(finish, period: period, clock: clock)
 
             // Encode the winner via awayScore/homeScore. UFC has no team
             // score, so we repurpose these unused ints as "1 = this side
@@ -650,50 +639,29 @@ nonisolated struct ESPNUFCDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     // Fetch detailed statistics from the core API
                     let stats = await fetchFighterStats(eventID: eventID, competitionID: game.id, athleteID: competitor.id)
 
-                    var pts = 0.0
                     var statLine = ""
-
-                    // Significant strikes
                     let sigStrikes = stats["sigStrikesLanded"] ?? 0
-                    pts += sigStrikes * 0.6
-
-                    // Takedowns
                     let takedowns = stats["takedownsLanded"] ?? 0
-                    pts += takedowns * 5.0
-
-                    // Knockdowns
                     let knockdowns = stats["knockDowns"] ?? 0
-                    pts += knockdowns * 10.0
-
-                    // Submission attempts
+                    // Submission attempts / advances aren't DK categories any
+                    // more; still shown in the live stats panel.
                     let subAttempts = stats["submissions"] ?? 0
-                    pts += subAttempts * 3.0
-
-                    // Reversals
                     let reversals = stats["reversals"] ?? 0
-                    pts += reversals * 3.0
-
-                    // Advances to mount/back
                     let advMount = stats["advanceToMount"] ?? 0
                     let advBack = stats["advanceToBack"] ?? 0
-                    pts += (advMount + advBack) * 5.0
-
-                    // Control time (seconds) — not scored but exposed in the
-                    // live stats panel so users see why takedown-heavy
-                    // wrestlers don't always lead in strikes.
                     let controlTimeSec = stats["timeInControl"] ?? 0
+                    let pts = DKMMAScoring.points(
+                        totalStrikes: stats["totalStrikesLanded"] ?? sigStrikes, sigStrikes: sigStrikes,
+                        takedowns: takedowns, reversals: reversals, knockdowns: knockdowns,
+                        controlSeconds: controlTimeSec,
+                        won: state == "post" && isWinner, finish: finish
+                    )
 
-                    // Win bonus (only for completed fights)
                     if state == "post" && isWinner {
-                        pts += 30.0  // Base win bonus
-
-                        // Check finish type from status
-                        let resultName = comp.status.result?.name ?? ""
-                        if resultName.contains("kotko") {
-                            pts += 30.0  // KO/TKO bonus
+                        let method = finish?.method ?? ""
+                        if method.contains("kotko") {
                             statLine = "W (KO/TKO)"
-                        } else if resultName.contains("submission") {
-                            pts += 20.0  // Submission bonus
+                        } else if method.contains("submission") {
                             statLine = "W (Sub)"
                         } else {
                             statLine = "W (Dec)"
@@ -721,8 +689,7 @@ nonisolated struct ESPNUFCDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         assists: Int(knockdowns),
                         steals: Int(subAttempts),
                         // Live view's CTRL column reads `blocks` and converts
-                        // it as seconds — store control time here. Reversals
-                        // are still scored via `pts += reversals * 3.0` above.
+                        // it as seconds — store control time here.
                         blocks: Int(controlTimeSec),
                         turnovers: Int(advMount + advBack),
                         minutes: statLine,
@@ -745,42 +712,17 @@ nonisolated struct ESPNUFCDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         )
     }
 
-    /// Fetches the rich finish-method label from ESPN's core-API status
-    /// endpoint and combines it with round/time. The standard scoreboard
-    /// endpoint returns an empty `result` object for UFC, so we have to hit
-    /// `/competitions/{id}/status` to get the actual finish method
-    /// ("decision---unanimous", "kotko", "submission", etc.).
-    ///
-    /// Output examples:
-    ///   - Decisions (always end of round 3 or 5): "U Dec" / "Split Dec"
-    ///   - Stoppages: "TKO R1 4:30" / "Sub R3 2:32"
-    private func fetchUFCFinishLabel(
-        eventID: String,
-        competitionID: String,
-        period: Int,
-        clock: String
-    ) async -> String {
-        let urlString = "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/\(eventID)/competitions/\(competitionID)/status"
-        guard let url = URL(string: urlString) else { return "" }
-        guard let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ""
-        }
-        let result = json["result"] as? [String: Any]
-        let shortName = (result?["shortDisplayName"] as? String) ?? ""
-        let resultName = (result?["name"] as? String)?.lowercased() ?? ""
-        // Decisions don't need a round/time — they always go the distance.
-        // Anything else (KO/TKO/Sub/DQ/NC) only makes sense with a clock.
-        let isDecision = resultName.contains("decision")
-        if shortName.isEmpty {
+    /// "U Dec" for decisions, "KO/TKO R1 4:30" / "Sub R3 2:32" for
+    /// stoppages, the live round/clock otherwise.
+    private static func finishLabel(_ finish: UFCFightFinish?, period: Int, clock: String) -> String {
+        guard let finish, !finish.shortName.isEmpty else {
             return clock.isEmpty ? "" : "R\(period) \(clock)"
         }
-        if isDecision { return shortName }
+        if finish.isDecision { return finish.shortName }
         if period > 0, !clock.isEmpty {
-            return "\(shortName) R\(period) \(clock)"
+            return "\(finish.shortName) R\(period) \(clock)"
         }
-        return shortName
+        return finish.shortName
     }
 
     /// Fetch detailed fight statistics for a specific fighter from the ESPN core API
@@ -856,6 +798,60 @@ struct UFCAthleteInfo: Codable, Sendable {
 struct UFCRecord: Codable, Sendable {
     let summary: String?
     let type: String?
+}
+
+/// How a finished fight ended, from ESPN's core-API status endpoint (the
+/// site scoreboard's `result` is always empty for UFC).
+nonisolated struct UFCFightFinish: Sendable {
+    /// Lowercased result name: "kotko", "submission", "decision---unanimous"…
+    let method: String
+    let shortName: String
+    let round: Int
+    /// Elapsed seconds in the final round (DK's quick-win bonus).
+    let seconds: Int?
+    var isDecision: Bool { method.contains("decision") }
+
+    static func fetch(eventID: String, competitionID: String, session: URLSession) async -> UFCFightFinish? {
+        guard let url = URL(string: "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/\(eventID)/competitions/\(competitionID)/status"),
+              let (data, response) = try? await session.data(from: url),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let result = json["result"] as? [String: Any]
+        return UFCFightFinish(
+            method: (result?["name"] as? String)?.lowercased() ?? "",
+            shortName: (result?["shortDisplayName"] as? String) ?? "",
+            round: json["period"] as? Int ?? 0,
+            seconds: (json["clock"] as? Double).map { Int($0) }
+        )
+    }
+}
+
+/// DraftKings MMA classic scoring (current rules): every strike landed
+/// +0.2 and significant strikes another +0.2, control time +0.03/sec,
+/// takedown +5, reversal/sweep +5, knockdown +10. Win bonus by finish:
+/// R1 +90, R2 +70, R3 +45, R4/R5 +40, decision +30; quick win (R1 in
+/// 60s or less) +25 more. Replaced the old table (sig strike 0.6, sub
+/// attempt 3, KO +60 / sub +50 / decision +30) in Oct 2026.
+nonisolated enum DKMMAScoring {
+    static func points(
+        totalStrikes: Double, sigStrikes: Double, takedowns: Double, reversals: Double,
+        knockdowns: Double, controlSeconds: Double, won: Bool, finish: UFCFightFinish?
+    ) -> Double {
+        var pts = totalStrikes * 0.2 + sigStrikes * 0.2 + controlSeconds * 0.03
+            + takedowns * 5 + reversals * 5 + knockdowns * 10
+        guard won else { return pts }
+        // No finish data yet (status fetch failed): the decision floor until
+        // the next refresh fills it in.
+        guard let finish, !finish.isDecision, finish.round > 0 else { return pts + 30 }
+        switch finish.round {
+        case 1: pts += 90
+        case 2: pts += 70
+        case 3: pts += 45
+        default: pts += 40
+        }
+        if finish.round == 1, let s = finish.seconds, s <= 60 { pts += 25 }
+        return pts
+    }
 }
 
 struct UFCCompetitionStatus: Codable, Sendable {
