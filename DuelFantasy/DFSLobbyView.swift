@@ -896,14 +896,17 @@ struct DFSLobbyView: View {
         DisclosureGroup {
             VStack(spacing: 8) {
                 switch viewModel.sport {
-                case "NBA":
+                case "NBA", "WNBA", "NCAAM":
+                    // Matches DKBasketballScoring (every basketball scorer).
                     scoringRow(label: "Point", value: "+1 FPTS")
+                    scoringRow(label: "3-Point Made", value: "+0.5 FPTS")
                     scoringRow(label: "Rebound", value: "+1.25 FPTS")
                     scoringRow(label: "Assist", value: "+1.5 FPTS")
                     scoringRow(label: "Steal", value: "+2 FPTS")
                     scoringRow(label: "Block", value: "+2 FPTS")
                     scoringRow(label: "Turnover", value: "-0.5 FPTS")
-                    scoringRow(label: "3-Point Made", value: "+0.5 FPTS")
+                    scoringRow(label: "Double-Double", value: "+1.5 FPTS")
+                    scoringRow(label: "Triple-Double", value: "+3 FPTS")
                 case "MLB":
                     Text("Batting")
                         .font(.caption.weight(.bold))

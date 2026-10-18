@@ -474,11 +474,11 @@ struct BestBallPlayerDetailSheet: View {
                 recYds: g.fgm, receptions: g.turnovers, recTD: g.fga,
                 fumblesLost: g.threePM, dk: usesDKScoring
             )
-        case "NBA" where usesDKScoring:
-            // The basketball log's own value uses the pre-switch weights
-            // (REB 1.2, STL/BLK 3, TO −1) — DK leagues recompute.
-            return BestBallScoringEngine.nbaDKFantasyPoints(
-                pts: g.points, threes: g.threePM, reb: g.rebounds, ast: g.assists,
+        case "NBA" where !usesDKScoring:
+            // The basketball log is DK-scored; pre-switch leagues use their
+            // older weights (REB 1.2, STL/BLK 3, TO −1).
+            return BestBallScoringEngine.nbaFantasyPoints(
+                pts: g.points, reb: g.rebounds, ast: g.assists,
                 stl: g.steals, blk: g.blocks, tov: g.turnovers
             )
         default:

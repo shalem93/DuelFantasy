@@ -5533,13 +5533,9 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
                     let ftm = ftParts.count >= 1 ? Int(ftParts[0]) ?? 0 : 0
                     let fta = ftParts.count >= 2 ? Int(ftParts[1]) ?? 0 : 0
 
-                    let fantasy =
-                        Double(pts) * 1.0 +
-                        Double(reb) * 1.2 +
-                        Double(ast) * 1.5 +
-                        Double(stl) * 3.0 +
-                        Double(blk) * 3.0 -
-                        Double(to) * 1.0
+                    let fantasy = DKBasketballScoring.points(
+                        pts: pts, threes: threePM, reb: reb, ast: ast, stl: stl, blk: blk, tov: to
+                    )
 
                     let playerID = "ncaam-\(athleteID)"
                     let stats = DFSPlayerLiveStats(
@@ -9505,12 +9501,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
             let to = intStat("TO")
             let min = stat("MIN")
 
-            let fantasy = Double(pts) * 1.0
-                + Double(reb) * 1.2
-                + Double(ast) * 1.5
-                + Double(stl) * 3.0
-                + Double(blk) * 3.0
-                - Double(to) * 1.0
+            let fantasy = DKBasketballScoring.points(
+                pts: pts, threes: threePM, reb: reb, ast: ast, stl: stl, blk: blk, tov: to
+            )
 
             let parsedDate = parseRawDate(gameDate)
 
@@ -10166,6 +10159,21 @@ nonisolated struct ESPNPlayerGameLogProvider {
     }
 }
 
+/// DraftKings basketball scoring (NBA, WNBA, college): PTS 1, 3PM +0.5,
+/// REB 1.25, AST 1.5, STL 2, BLK 2, TO -0.5, double-double +1.5,
+/// triple-double +3 (instead of, not on top of, the DD bonus). Every DFS
+/// basketball scorer and the game log use this; they were FanDuel weights
+/// (REB 1.2, STL/BLK 3, TO -1) until Oct 2026 while projections were DK.
+nonisolated enum DKBasketballScoring {
+    static func points(pts: Int, threes: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
+        var fpts = Double(pts) + Double(threes) * 0.5 + Double(reb) * 1.25 + Double(ast) * 1.5
+            + Double(stl) * 2 + Double(blk) * 2 - Double(tov) * 0.5
+        let doubles = [pts, reb, ast, stl, blk].filter { $0 >= 10 }.count
+        if doubles >= 3 { fpts += 3 } else if doubles >= 2 { fpts += 1.5 }
+        return fpts
+    }
+}
+
 struct ESPNPlayerNews: Identifiable {
     let id = UUID()
     let headline: String
@@ -10455,13 +10463,9 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
                     let ftm = ftParts.count >= 1 ? Int(ftParts[0]) ?? 0 : 0
                     let fta = ftParts.count >= 2 ? Int(ftParts[1]) ?? 0 : 0
 
-                    let fantasy =
-                        Double(pts) * 1.0 +
-                        Double(reb) * 1.2 +
-                        Double(ast) * 1.5 +
-                        Double(stl) * 3.0 +
-                        Double(blk) * 3.0 -
-                        Double(to) * 1.0
+                    let fantasy = DKBasketballScoring.points(
+                        pts: pts, threes: threePM, reb: reb, ast: ast, stl: stl, blk: blk, tov: to
+                    )
 
                     let playerID = "nba-\(athleteID)"
                     let stats = DFSPlayerLiveStats(
@@ -11349,13 +11353,9 @@ nonisolated struct ESPNWNBADFSLiveScoringProvider: DFSLiveScoringProvider, Senda
                     let ftm = ftParts.count >= 1 ? Int(ftParts[0]) ?? 0 : 0
                     let fta = ftParts.count >= 2 ? Int(ftParts[1]) ?? 0 : 0
 
-                    let fantasy =
-                        Double(pts) * 1.0 +
-                        Double(reb) * 1.2 +
-                        Double(ast) * 1.5 +
-                        Double(stl) * 3.0 +
-                        Double(blk) * 3.0 -
-                        Double(to) * 1.0
+                    let fantasy = DKBasketballScoring.points(
+                        pts: pts, threes: threePM, reb: reb, ast: ast, stl: stl, blk: blk, tov: to
+                    )
 
                     let playerID = "wnba-\(athleteID)"
                     let stats = DFSPlayerLiveStats(

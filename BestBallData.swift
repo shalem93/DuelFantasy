@@ -1115,11 +1115,7 @@ nonisolated enum BestBallScoringEngine {
     /// DraftKings NBA: PTS 1, 3PM +0.5, REB 1.25, AST 1.5, STL 2, BLK 2,
     /// TO -0.5, double-double +1.5, triple-double +3 (DD not also paid).
     nonisolated static func nbaDKFantasyPoints(pts: Int, threes: Int, reb: Int, ast: Int, stl: Int, blk: Int, tov: Int) -> Double {
-        var fpts = Double(pts) + Double(threes) * 0.5 + Double(reb) * 1.25 + Double(ast) * 1.5
-            + Double(stl) * 2 + Double(blk) * 2 - Double(tov) * 0.5
-        let doubles = [pts, reb, ast, stl, blk].filter { $0 >= 10 }.count
-        if doubles >= 3 { fpts += 3 } else if doubles >= 2 { fpts += 1.5 }
-        return fpts
+        DKBasketballScoring.points(pts: pts, threes: threes, reb: reb, ast: ast, stl: stl, blk: blk, tov: tov)
     }
 
     /// DraftKings MLB hitter: 1B 3, 2B 5, 3B 8, HR 10, RBI/R/BB 2, SB 5 —
