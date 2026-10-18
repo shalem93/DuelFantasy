@@ -8408,6 +8408,17 @@ nonisolated struct ESPNPlayerGameLogProvider {
             let raw = item["published"] as? String ?? item["lastModified"] as? String ?? ""
             guard let date = Self.parseNewsDate(raw), date >= cutoff else { continue }
             let isNote = (item["type"] as? String) == "Rotowire"
+            // The overview pads its list with league headlines (every CFB
+            // player showed the same Raiola/Oregon story) — an article
+            // counts only when it's tagged with this athlete.
+            if !isNote {
+                let tagged = (item["categories"] as? [[String: Any]] ?? []).contains { cat in
+                    guard (cat["type"] as? String) == "athlete" else { return false }
+                    let id = cat["athleteId"] ?? (cat["athlete"] as? [String: Any])?["id"]
+                    return id.map { "\($0)" } == espnID
+                }
+                guard tagged else { continue }
+            }
             let description = (item["description"] as? String).map(Self.plainText)
                 .flatMap { $0 == headline || $0.isEmpty ? nil : $0 }
             // Rotowire's `story` is a short analysis paragraph; an article's
