@@ -8365,6 +8365,78 @@ nonisolated struct ESPNPlayerGameLogProvider {
         return results
     }
 
+    /// Player-tagged news for the player sheet. `fetchNews` above reads the
+    /// league feed (ESPN ignores `?player=`) and keeps only name matches, so
+    /// backups like Tyler Huntley never showed anything. Pro leagues with an
+    /// ESPN fantasy game get Rotowire notes (headline + analysis); everything
+    /// else uses the athlete overview's tagged stories. Video clips skipped.
+    /// Kept separate from `fetchNews` — the scratch scan's verdict phrasing
+    /// is tuned to that feed.
+    func fetchPlayerNotes(playerID: String, limit: Int = 5) async -> [ESPNPlayerNews] {
+        let cleanedID = playerID.hasSuffix("-sp") ? String(playerID.dropLast(3)) : playerID
+        let (espnID, sportPath) = Self.parsePlayerID(cleanedID)
+        let fantasyGame: String? = switch String(cleanedID.prefix { $0 != "-" }) {
+        case "nfl": "ffl"
+        case "nba": "fba"
+        case "mlb": "flb"
+        case "nhl": "fhl"
+        case "wnba": "wfba"
+        default: nil
+        }
+
+        func fetchItems(_ urlString: String, key: String) async -> [[String: Any]] {
+            guard let url = URL(string: urlString),
+                  let (data, response) = try? await session.data(from: url),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+            return json[key] as? [[String: Any]] ?? []
+        }
+
+        var items: [[String: Any]] = []
+        if let game = fantasyGame {
+            items = await fetchItems("https://site.api.espn.com/apis/fantasy/v2/games/\(game)/news/players?playerId=\(espnID)&limit=\(limit * 2)", key: "feed")
+        }
+        if !items.contains(where: { ($0["type"] as? String) != "Media" }) {
+            items = await fetchItems("https://site.web.api.espn.com/apis/common/v3/sports/\(sportPath)/athletes/\(espnID)/overview", key: "news")
+        }
+
+        var results: [ESPNPlayerNews] = []
+        for item in items where (item["type"] as? String) != "Media" {
+            guard let headline = item["headline"] as? String, !headline.isEmpty else { continue }
+            let raw = item["published"] as? String ?? item["lastModified"] as? String ?? ""
+            let date = Self.parseNewsDate(raw)
+            let description = (item["description"] as? String).flatMap { $0 == headline || $0.isEmpty ? nil : $0 }
+            let story = (item["story"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            results.append(ESPNPlayerNews(
+                headline: headline,
+                description: description,
+                published: date.map { Self.relativeNewsDate($0) } ?? "",
+                publishedAt: date,
+                story: story,
+                isPlayerNote: (item["type"] as? String) == "Rotowire"
+            ))
+        }
+        return Array(results
+            .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+            .prefix(limit))
+    }
+
+    /// ESPN news timestamps come with ("…:28.000+00:00") and without
+    /// ("…:20Z") fractional seconds depending on the feed.
+    nonisolated static func parseNewsDate(_ raw: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = iso.date(from: raw) { return d }
+        iso.formatOptions = [.withInternetDateTime]
+        return iso.date(from: raw)
+    }
+
+    private static func relativeNewsDate(_ date: Date) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .abbreviated
+        return f.localizedString(for: date, relativeTo: Date())
+    }
+
     /// Extracts the raw ESPN athlete ID and the full sport/league URL path from a DFS player ID
     private static func parsePlayerID(_ playerID: String) -> (espnID: String, sportPath: String) {
         if playerID.hasPrefix("ncaam-") {
@@ -10063,6 +10135,10 @@ struct ESPNPlayerNews: Identifiable {
     let published: String
     /// Raw publish time, for recency checks (the `published` string is display-formatted).
     var publishedAt: Date? = nil
+    /// Rotowire analysis paragraph under a player note.
+    var story: String? = nil
+    /// Rotowire player note (vs an ESPN article/story).
+    var isPlayerNote: Bool = false
 }
 
 // MARK: - Live Scoring

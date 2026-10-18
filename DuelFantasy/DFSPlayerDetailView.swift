@@ -10,6 +10,7 @@ struct DFSPlayerDetailView: View {
 
     @State private var gameLogs: [DFSPlayerGameLog] = []
     @State private var newsItems: [ESPNPlayerNews] = []
+    @State private var expandedNews: Set<UUID> = []
     @State private var isLoading = true
     @State private var errorMessage: String?
     /// Season the game log shows. ESPN's gamelog endpoint without a season
@@ -155,6 +156,9 @@ struct DFSPlayerDetailView: View {
         .task {
             await loadGameLogs()
         }
+        .task {
+            newsItems = await ESPNPlayerGameLogProvider().fetchPlayerNotes(playerID: player.id)
+        }
     }
 
     // MARK: - Player Header
@@ -255,20 +259,22 @@ struct DFSPlayerDetailView: View {
             HStack {
                 Image(systemName: "newspaper")
                     .foregroundStyle(brandPurple)
-                Text("Recent News")
+                Text("Player News")
                     .font(.headline)
             }
 
             ForEach(newsItems) { item in
-                VStack(alignment: .leading, spacing: 4) {
+                let expanded = expandedNews.contains(item.id)
+                VStack(alignment: .leading, spacing: 6) {
                     Text(item.headline)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(2)
-                    if let desc = item.description {
-                        Text(desc)
-                            .font(.caption)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let story = item.story ?? item.description {
+                        Text(story)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                            .lineLimit(expanded ? nil : 3)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !item.published.isEmpty {
                         Text(item.published)
@@ -277,6 +283,14 @@ struct DFSPlayerDetailView: View {
                     }
                 }
                 .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard item.story ?? item.description != nil else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if expanded { expandedNews.remove(item.id) } else { expandedNews.insert(item.id) }
+                    }
+                }
                 if item.id != newsItems.last?.id {
                     Divider()
                 }
@@ -340,7 +354,7 @@ struct DFSPlayerDetailView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 140)
                 .onChange(of: showLastSeason) { _, _ in
-                    Task { await loadGameLogs(reloadNews: false) }
+                    Task { await loadGameLogs() }
                 }
             }
         }
@@ -1570,7 +1584,7 @@ struct DFSPlayerDetailView: View {
         return nil
     }
 
-    private func loadGameLogs(reloadNews: Bool = true) async {
+    private func loadGameLogs() async {
         isLoading = true
         errorMessage = nil
         let provider = ESPNPlayerGameLogProvider()
@@ -1605,12 +1619,6 @@ struct DFSPlayerDetailView: View {
             }
         } catch {
             errorMessage = "Unable to load game stats."
-        }
-        isLoading = false
-        guard reloadNews else { return }
-        // Fetch news filtered to articles mentioning this player
-        if let news = try? await provider.fetchNews(playerID: player.id, playerName: player.name) {
-            newsItems = news
         }
         isLoading = false
     }
