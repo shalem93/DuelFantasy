@@ -853,8 +853,10 @@ struct BestBallRosterView: View {
                         .foregroundStyle(isScoring ? brandPurple : .secondary)
                     // Show weekly total underneath if showing daily and they differ
                     if showingDaily && weekPts > 0 && weekPts != pts {
-                        Text(String(format: "%.0f", weekPts))
+                        Text(String(format: "%.1f", weekPts))
                             .font(.system(size: 8, weight: .medium).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundStyle(.tertiary)
                     }
                 }
