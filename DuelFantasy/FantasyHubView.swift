@@ -74,6 +74,7 @@ struct FantasyHubView: View {
     @Bindable var golfTiersViewModel: GolfTiersViewModel
     @Bindable var soccerTiersViewModel: SoccerTiersViewModel
     @Bindable var bbtViewModel: BestBallTournamentViewModel
+    @Bindable var nbaBBTViewModel: BestBallTournamentViewModel
 
     /// Past Fantasy-hub results fetched directly from the server. Backed
     /// by @AppStorage so the rows survive tab switches and view
@@ -235,6 +236,13 @@ struct FantasyHubView: View {
                     await bbtViewModel.loadAll()
                 }
             }
+            .task(id: nbaBBTViewModel.accessToken) {
+                guard nbaBBTViewModel.accessToken != nil else { return }
+                await nbaBBTViewModel.loadEntries()
+                if nbaBBTViewModel.hasEntered && !nbaBBTViewModel.hasAttemptedLoad {
+                    await nbaBBTViewModel.loadAll()
+                }
+            }
             .task(id: survivorViewModel.accessToken) {
                 // Survivor is hidden once concluded; settle its RR here.
                 await survivorViewModel.settleConcludedPools()
@@ -262,16 +270,8 @@ struct FantasyHubView: View {
             await bestBallViewModel.loadMyLeagues()
             await bestBallViewModel.refreshLivePreviews(force: true)
         }()
-        async let bbt: Void = {
-            guard bbtViewModel.accessToken != nil else { return }
-            await bbtViewModel.loadEntries()
-            guard bbtViewModel.hasEntered else { return }
-            if bbtViewModel.hasAttemptedLoad {
-                await bbtViewModel.refreshScores()
-            } else {
-                await bbtViewModel.loadAll()
-            }
-        }()
+        async let bbt: Void = refreshBBT(bbtViewModel)
+        async let nbaBBT: Void = refreshBBT(nbaBBTViewModel)
         async let mlbTiers: Void = {
             guard mlbPostseasonTiersViewModel.accessToken != nil else { return }
             await mlbPostseasonTiersViewModel.restoreUserPicksIfMissing()
@@ -280,7 +280,18 @@ struct FantasyHubView: View {
             }
         }()
         async let results: Void = loadServerFantasyResults()
-        _ = await (bestBall, bbt, mlbTiers, results)
+        _ = await (bestBall, bbt, nbaBBT, mlbTiers, results)
+    }
+
+    private func refreshBBT(_ vm: BestBallTournamentViewModel) async {
+        guard vm.accessToken != nil else { return }
+        await vm.loadEntries()
+        guard vm.hasEntered else { return }
+        if vm.hasAttemptedLoad {
+            await vm.refreshScores()
+        } else {
+            await vm.loadAll()
+        }
     }
 
     @ViewBuilder
@@ -319,27 +330,20 @@ struct FantasyHubView: View {
         let hasActiveSoccerTiers = soccerTiersViewModel.hasSubmitted && !soccerTiersViewModel.isSettled
             && !soccerTiersConcluded
         let hasActiveBBT = bbtViewModel.hasEntered && !bbtViewModel.isSettled
+        let hasActiveNBABBT = nbaBBTViewModel.hasEntered && !nbaBBTViewModel.isSettled
 
-        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT {
+        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT || hasActiveNBABBT {
             VStack(alignment: .leading, spacing: 12) {
                 Text("ACTIVE CONTESTS")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 4)
 
+                if hasActiveNBABBT {
+                    bbtActiveContestRow(nbaBBTViewModel)
+                }
                 if hasActiveBBT {
-                    NavigationLink {
-                        BBTLobbyView(viewModel: bbtViewModel)
-                    } label: {
-                        activeContestCard(
-                            title: BBTConfig.title,
-                            subtitle: bbtViewModel.isLive ? "LIVE · Week \(bbtViewModel.currentWeek)" : "\(bbtViewModel.myEntries.count) ENTR\(bbtViewModel.myEntries.count == 1 ? "Y" : "IES") · LOCKS \(bbtViewModel.lockTime.formatted(.dateTime.month(.abbreviated).day()))",
-                            icon: "dollarsign.circle.fill",
-                            isLive: bbtViewModel.isLive,
-                            detail: bbtViewModel.bestRank.map { "Rank #\($0.formatted())" }
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    bbtActiveContestRow(bbtViewModel)
                 }
 
                 if hasActivePlayoffTiers {
@@ -756,8 +760,9 @@ struct FantasyHubView: View {
                 comingSoonSection
             }
 
-            // NFL Best Ball Tournament (salary-cap season-long best ball)
-            bbtGameTypeCard
+            // Best Ball Tournaments (salary-cap season-long best ball)
+            bbtGameTypeCard(nbaBBTViewModel)
+            bbtGameTypeCard(bbtViewModel)
         }
     }
 
@@ -1010,16 +1015,32 @@ struct FantasyHubView: View {
         .buttonStyle(.plain)
     }
 
-    private var bbtGameTypeCard: some View {
-        NavigationLink {
-            BBTLobbyView(viewModel: bbtViewModel)
+    private func bbtGameTypeCard(_ vm: BestBallTournamentViewModel) -> some View {
+        let config = vm.config
+        return NavigationLink {
+            BBTLobbyView(viewModel: vm)
         } label: {
             gameTypeCard(
-                title: BBTConfig.title,
-                subtitle: "Build a 15-man roster under a $\(BBTConfig.budget) auction budget. Best ball scoring all season vs \(BBTConfig.botCount.formatted()) bots — up to \(BBTConfig.maxEntriesPerUser) entries.",
-                icon: "dollarsign.circle.fill",
+                title: config.title,
+                subtitle: "Build a \(config.rosterSize)-man roster under a $\(config.budget) auction budget. Best ball scoring all season vs \(config.botCount.formatted()) bots — up to \(config.maxEntriesPerUser) entries.",
+                icon: config.icon,
                 gradient: [Color(red: 0.20, green: 0.10, blue: 0.45), Color(red: 0.48, green: 0.23, blue: 0.93)],
-                status: bbtViewModel.isSettled ? .settled : (bbtViewModel.isLocked ? .live : .open)
+                status: vm.isSettled ? .settled : (vm.isLocked ? .live : .open)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func bbtActiveContestRow(_ vm: BestBallTournamentViewModel) -> some View {
+        NavigationLink {
+            BBTLobbyView(viewModel: vm)
+        } label: {
+            activeContestCard(
+                title: vm.config.title,
+                subtitle: vm.isLive ? "LIVE · Week \(vm.currentWeek)" : "\(vm.myEntries.count) ENTR\(vm.myEntries.count == 1 ? "Y" : "IES") · LOCKS \(vm.lockTime.formatted(.dateTime.month(.abbreviated).day()))",
+                icon: "dollarsign.circle.fill",
+                isLive: vm.isLive,
+                detail: vm.bestRank.map { "Rank #\($0.formatted())" }
             )
         }
         .buttonStyle(.plain)
@@ -1068,7 +1089,7 @@ struct FantasyHubView: View {
         if golfPrefixes.contains(where: { lower.hasPrefix($0) }) {
             return ("Golf Tiers", "figure.golf", Color(red: 0.05, green: 0.45, blue: 0.25))
         }
-        // NFL Best Ball Tournament: "bbt-nfl-YYYY-e<entryNumber>"
+        // Best Ball Tournaments: "bbt-<nfl|nba>-YYYY-e<entryNumber>"
         if lower.hasPrefix("bbt-") {
             return ("Best Ball Tournament", "dollarsign.circle.fill", Color(red: 0.48, green: 0.23, blue: 0.93))
         }

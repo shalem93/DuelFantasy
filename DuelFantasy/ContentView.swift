@@ -426,6 +426,7 @@ struct ContentView: View {
     @State private var bestBallViewModel = BestBallViewModel()
     @State private var survivorViewModel = SurvivorViewModel()
     @State private var bbtViewModel = BestBallTournamentViewModel()
+    @State private var nbaBBTViewModel = BestBallTournamentViewModel(config: .nba)
     @State private var playoffTiersViewModel = PlayoffTiersViewModel()
     /// MLB Postseason Tiers shares the Playoff Tiers view model; only the config differs.
     @State private var mlbPostseasonTiersViewModel = PlayoffTiersViewModel(config: .mlb)
@@ -743,7 +744,7 @@ struct ContentView: View {
                 .badge(pendingDFSInviteCount)
                 .tag(1)
 
-            FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, mlbPostseasonTiersViewModel: mlbPostseasonTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel)
+            FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, mlbPostseasonTiersViewModel: mlbPostseasonTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel, nbaBBTViewModel: nbaBBTViewModel)
                 .tabItem {
                     Label("Fantasy", systemImage: "star.circle")
                 }
@@ -1111,6 +1112,7 @@ struct ContentView: View {
             bestBallViewModel.profileName = newValue
             survivorViewModel.profileName = newValue
             bbtViewModel.profileName = newValue
+            nbaBBTViewModel.profileName = newValue
             playoffTiersViewModel.profileName = newValue
             mlbPostseasonTiersViewModel.profileName = newValue
             tennisBracketViewModel.profileName = newValue
@@ -1199,6 +1201,9 @@ struct ContentView: View {
         bbtViewModel.accessToken = auth.accessToken
         bbtViewModel.userID = auth.userID
         bbtViewModel.profileName = profileName
+        nbaBBTViewModel.accessToken = auth.accessToken
+        nbaBBTViewModel.userID = auth.userID
+        nbaBBTViewModel.profileName = profileName
         playoffTiersViewModel.accessToken = auth.accessToken
         playoffTiersViewModel.userID = auth.userID
         playoffTiersViewModel.profileName = profileName

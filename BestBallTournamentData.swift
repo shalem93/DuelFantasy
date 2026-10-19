@@ -1,54 +1,163 @@
 import Foundation
 
-// MARK: - NFL Best Ball Tournament
+// MARK: - Best Ball Tournaments (NFL, NBA)
 //
-// Season-long, salary-cap best ball. Every entrant builds a 15-player
-// roster under a $200 budget where each player is priced at his average
-// auction value, then each week the optimal lineup (QB/RB/RB/WR/WR/WR/TE/
-// FLEX) scores automatically and season totals rank the field. One
-// global tournament per season, 5,000 bots, up to 10 entries per user.
+// Season-long, salary-cap best ball. Every entrant builds a roster under a
+// $200 budget where each player is priced at his auction value, then each
+// week the optimal lineup scores automatically and season totals rank the
+// field. One global tournament per sport per season, 5,000 bots, up to 10
+// entries per user. `BBTConfig` carries everything that differs by sport.
 //
-// Tournament id: "bbt-nfl-<season>". The "bbt-" prefix deliberately
-// avoids every DFS sport prefix so the DFS history sync never mistakes a
-// tournament row for a slate contest.
+// Tournament ids: "bbt-nfl-<season>", "bbt-nba-<season>". The "bbt-"
+// prefix deliberately avoids every DFS sport prefix so the DFS history
+// sync never mistakes a tournament row for a slate contest.
 
-nonisolated enum BBTConfig {
-    static let season = 2026
-    static let tournamentID = "bbt-nfl-\(season)"
-    static let title = "NFL Best Ball Tournament"
-    static let rosterSize = 15
-    static let budget = 200
-    static let botCount = 5000
-    static let maxEntriesPerUser = 10
-    static let entryFeeRR = 10
-    static let totalWeeks = 18
-    /// Entries lock at the Week 1 opener's kickoff (ET) — 2026: NE @ SEA,
-    /// Wednesday Sep 9, 8:20 PM ET (ESPN 2026-09-10T00:20Z). Rosters are
-    /// editable and bots are not loaded until then.
-    static var lockTime: Date {
+nonisolated struct BBTConfig {
+    let sport: String               // "NFL" / "NBA" — Best Ball provider sport key
+    let season: Int
+    let seasonLabel: String
+    let tournamentID: String
+    let title: String
+    let rosterSize: Int
+    let budget = 200
+    let botCount = 5000
+    let maxEntriesPerUser = 10
+    let entryFeeRR = 10
+    let totalWeeks: Int
+    /// Entries lock (and bots are drafted) at the season opener's tip/kickoff.
+    let lockTime: Date
+    /// Positional floors/ceilings for a legal roster.
+    let minByPosition: [String: Int]
+    let maxByPosition: [String: Int]
+    let positions: [String]
+    let lineupConstraints: [BestBallPositionRequirement]
+    /// DraftKings scoring (NBA). The NFL tournament keeps the scorer it
+    /// launched with — settled data is never rescored.
+    let usesDKScoring: Bool
+    /// Bot roster shapes (position → count, summing to rosterSize).
+    let botRosterPlans: [[String: Int]]
+    let botNames: [String]
+    let rosterRule: String
+    let lineupRule: String
+    let icon: String
+
+    var weekNoun: String { "weeks" }
+
+    /// Week windows (start day … end day + 4 AM rollover, like Best Ball).
+    func weekDateRange(week: Int) -> (start: Date, end: Date) {
+        guard sport == "NBA" else { return BestBallSeasonHelper.weekDateRange(sport: sport, week: week) }
+        // Week 1 is the short opening week (opener Tuesday → Sunday); every
+        // later week runs Monday → Sunday. Best Ball leagues start their NBA
+        // weeks the following Monday, which would skip the opening week.
+        let cal = Calendar(identifier: .gregorian)
+        let opener = cal.date(from: DateComponents(year: season - 1, month: 10, day: 20)) ?? Date()
+        let firstMonday = cal.date(from: DateComponents(year: season - 1, month: 10, day: 26)) ?? Date()
+        let start = week <= 1 ? opener : (cal.date(byAdding: .day, value: (week - 2) * 7, to: firstMonday) ?? firstMonday)
+        let endDay = week <= 1 ? (cal.date(byAdding: .day, value: -1, to: firstMonday) ?? firstMonday)
+                               : (cal.date(byAdding: .day, value: 6, to: start) ?? start)
+        return (start, endDay.addingTimeInterval(BestBallSeasonHelper.dayRolloverHours * 3600))
+    }
+
+    /// The latest week whose window has started (1 before the opener).
+    var currentWeek: Int {
+        if sport == "NFL" { return min(totalWeeks, BestBallSeasonHelper.currentWeekNumber(for: "NFL")) }
+        let now = Date()
+        var week = 1
+        for w in 1...totalWeeks where weekDateRange(week: w).start <= now { week = w }
+        return week
+    }
+
+    static let nfl: BBTConfig = {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York")!
-        return cal.date(from: DateComponents(year: season, month: 9, day: 9, hour: 20, minute: 20)) ?? .distantFuture
-    }
-    /// Positional floors/ceilings for a legal 15-man roster.
-    static let minByPosition: [String: Int] = ["QB": 1, "RB": 2, "WR": 3, "TE": 1]
-    static let maxByPosition: [String: Int] = ["QB": 3, "RB": 7, "WR": 8, "TE": 3]
-    static let positions = ["QB", "RB", "WR", "TE"]
-    /// Weekly best-ball lineup: QB, RB, RB, WR, WR, WR, TE, FLEX.
-    static var lineupConstraints: [BestBallPositionRequirement] {
-        BestBallLineupConfig.requirements(for: "NFL", nflQB: 1, nflRB: 2, nflWR: 3, nflTE: 1, nflFLEX: 1, nflSFLEX: 0).constraints
-    }
+        return BBTConfig(
+            sport: "NFL", season: 2026, seasonLabel: "2026 Season",
+            tournamentID: "bbt-nfl-2026", title: "NFL Best Ball Tournament",
+            rosterSize: 15, totalWeeks: 18,
+            // Week 1 opener — 2026: NE @ SEA, Wednesday Sep 9, 8:20 PM ET.
+            lockTime: cal.date(from: DateComponents(year: 2026, month: 9, day: 9, hour: 20, minute: 20)) ?? .distantFuture,
+            minByPosition: ["QB": 1, "RB": 2, "WR": 3, "TE": 1],
+            maxByPosition: ["QB": 3, "RB": 7, "WR": 8, "TE": 3],
+            positions: ["QB", "RB", "WR", "TE"],
+            // Weekly best-ball lineup: QB, RB, RB, WR, WR, WR, TE, FLEX.
+            lineupConstraints: BestBallLineupConfig.requirements(for: "NFL", nflQB: 1, nflRB: 2, nflWR: 3, nflTE: 1, nflFLEX: 1, nflSFLEX: 0).constraints,
+            usesDKScoring: false,
+            // Cover QB/TE bye weeks while keeping most roster spots at RB/WR.
+            botRosterPlans: [
+                ["QB": 2, "RB": 4, "WR": 7, "TE": 2],
+                ["QB": 2, "RB": 5, "WR": 6, "TE": 2],
+                ["QB": 3, "RB": 4, "WR": 6, "TE": 2],
+                ["QB": 2, "RB": 4, "WR": 6, "TE": 3]
+            ],
+            botNames: [
+                "AuctionAce", "CapCrusher", "NominationNate", "DollarDynasty", "BidBoss", "ValueVault",
+                "StarsAndScrubs", "BalancedBudget", "ZeroRB", "HeroRB", "LateRoundQB", "TightEndTitan",
+                "WaiverWarrior", "BenchMob", "SleeperSam", "ChalkTalk", "FadeTheField", "UpsideOnly",
+                "FloorFinder", "BoomBust", "ContrarianCal", "StackAttack", "PPRPirate", "TargetHog"
+            ],
+            rosterRule: "1 QB · 2 RB · 3 WR · 1 TE minimum. Max 3 QB, 3 TE.",
+            lineupRule: "Best ball: your top QB, 2 RB, 3 WR, TE and FLEX score automatically every week.",
+            icon: "football.fill"
+        )
+    }()
+
+    /// 2026-27 NBA season. Opener: BOS @ DET, Tue Oct 20 2026, 3:00 PM ET
+    /// (ESPN 2026-10-20T19:00Z). Regular season ends Sun Apr 11 2027 →
+    /// opening week + 24 Monday–Sunday weeks.
+    static let nba: BBTConfig = {
+        let g = BestBallLineupConfig.nbaEligible("PG").union(BestBallLineupConfig.nbaEligible("SG"))
+        let f = BestBallLineupConfig.nbaEligible("SF").union(BestBallLineupConfig.nbaEligible("PF"))
+        return BBTConfig(
+            sport: "NBA", season: 2027, seasonLabel: "2026-27 Season",
+            tournamentID: "bbt-nba-2027", title: "NBA Best Ball Tournament",
+            rosterSize: 13, totalWeeks: 25,
+            lockTime: ISO8601DateFormatter().date(from: "2026-10-20T19:00:00Z") ?? .distantFuture,
+            minByPosition: ["G": 3, "F": 3, "C": 2],
+            maxByPosition: ["G": 7, "F": 7, "C": 4],
+            positions: ["G", "F", "C"],
+            // Weekly best-ball lineup: PG, SG, SF, PF, C, G, F, UTIL — each
+            // player's points are his week total across every game played.
+            lineupConstraints: [
+                BestBallPositionRequirement(label: "PG", count: 1, eligible: BestBallLineupConfig.nbaEligible("PG")),
+                BestBallPositionRequirement(label: "SG", count: 1, eligible: BestBallLineupConfig.nbaEligible("SG")),
+                BestBallPositionRequirement(label: "SF", count: 1, eligible: BestBallLineupConfig.nbaEligible("SF")),
+                BestBallPositionRequirement(label: "PF", count: 1, eligible: BestBallLineupConfig.nbaEligible("PF")),
+                BestBallPositionRequirement(label: "C", count: 1, eligible: BestBallLineupConfig.nbaEligible("C")),
+                BestBallPositionRequirement(label: "G", count: 1, eligible: g),
+                BestBallPositionRequirement(label: "F", count: 1, eligible: f),
+                BestBallPositionRequirement(label: "UTIL", count: 1, eligible: BestBallLineupConfig.nbaEligible("UTIL"))
+            ],
+            usesDKScoring: true,
+            // Four plans (not five) so plan choice doesn't lock-step with
+            // the five alpha personalities.
+            botRosterPlans: [
+                ["G": 5, "F": 5, "C": 3],
+                ["G": 6, "F": 4, "C": 3],
+                ["G": 4, "F": 6, "C": 3],
+                ["G": 6, "F": 5, "C": 2]
+            ],
+            botNames: [
+                "AuctionAce", "CapCrusher", "BidBoss", "ValueVault", "StarsAndScrubs", "BalancedBudget",
+                "PuntAssists", "PuntBoards", "BigManBully", "GuardGuru", "WingspanWill", "PaintPatrol",
+                "SplashZone", "DimeDropper", "GlassCleaner", "SwatTeam", "PickPocket", "StockWatch",
+                "LoadManager", "TripleDubTom", "HeatCheck", "BenchMob", "SleeperSam", "FadeTheField"
+            ],
+            rosterRule: "3 G · 3 F · 2 C minimum. Max 7 G, 7 F, 4 C.",
+            lineupRule: "Best ball: your top PG, SG, SF, PF, C, G, F and UTIL by weekly points score automatically.",
+            icon: "basketball.fill"
+        )
+    }()
 }
 
 // MARK: - Models
 
 struct BBTPlayer: Identifiable, Hashable, Codable {
-    let id: String          // "nfl-<espnID>"
+    let id: String          // "nfl-<espnID>" / "nba-<espnID>"
     let name: String
     let team: String
     let position: String
     let price: Int          // auction dollars
-    let adp: Double?        // consensus draft position (PPR)
+    let adp: Double?        // consensus draft position
     let projectedPoints: Double
 }
 
@@ -107,19 +216,77 @@ nonisolated enum BBTPricing {
     /// The full priced pool from the Best Ball NFL player provider (ESPN
     /// rosters + FFC market ADP). Unranked deep-bench players cost $1.
     static func pricedPool(from players: [BestBallPlayer]) -> [BBTPlayer] {
-        players
-            .filter { BBTConfig.positions.contains($0.position) }
+        sorted(players
+            .filter { BBTConfig.nfl.positions.contains($0.position) }
             .map { p in
                 BBTPlayer(
                     id: p.id, name: p.name, team: p.team, position: p.position,
                     price: price(forADP: p.adpPPR), adp: p.adpPPR,
                     projectedPoints: p.projectedPoints
                 )
-            }
-            .sorted { a, b in
-                if a.price != b.price { return a.price > b.price }
-                return (a.adp ?? 999) < (b.adp ?? 999)
-            }
+            })
+    }
+
+    /// NBA pool: ESPN rosters (G/F/C) priced at ESPN's projected $200
+    /// auction values. Players outside the priced board cost $1.
+    static func pricedNBAPool(from players: [BestBallPlayer], values: [String: BBTAuctionValue]) -> [BBTPlayer] {
+        var seen = Set<String>()
+        return sorted(players.compactMap { p in
+            guard seen.insert(p.id).inserted else { return nil }
+            let position = BestBallLineupConfig.draftGroup(p.position, sport: "NBA")
+            guard BBTConfig.nba.positions.contains(position) else { return nil }
+            let value = values[p.id]
+            return BBTPlayer(
+                id: p.id, name: p.name, team: p.team, position: position,
+                price: max(1, value?.price ?? 1), adp: value?.adp,
+                projectedPoints: p.projectedPoints
+            )
+        })
+    }
+
+    private static func sorted(_ pool: [BBTPlayer]) -> [BBTPlayer] {
+        pool.sorted { a, b in
+            if a.price != b.price { return a.price > b.price }
+            return (a.adp ?? 999) < (b.adp ?? 999)
+        }
+    }
+}
+
+nonisolated struct BBTAuctionValue {
+    let price: Int
+    let adp: Double?
+}
+
+/// ESPN fantasy basketball's projected auction values ($200 budget,
+/// standard 10-team leagues) — the "projected draft price" for each player.
+/// Keys are Best Ball player ids ("nba-<espnID>"; ESPN fantasy uses the
+/// same athlete ids as the site API).
+nonisolated enum BBTNBAAuctionValueProvider {
+    static func fetch(season: Int) async throws -> [String: BBTAuctionValue] {
+        guard let url = URL(string: "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/\(season)/segments/0/leaguedefaults/1?view=kona_draft_recap") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url)
+        request.setValue(#"{"players":{"limit":400,"sortDraftRanks":{"sortPriority":100,"sortAsc":true,"value":"STANDARD"}}}"#,
+                         forHTTPHeaderField: "X-Fantasy-Filter")
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = json["players"] as? [[String: Any]] else { throw URLError(.badServerResponse) }
+        var out: [String: BBTAuctionValue] = [:]
+        for row in rows {
+            guard let player = row["player"] as? [String: Any],
+                  let id = (player["id"] as? Int).map(String.init) ?? player["id"] as? String else { continue }
+            let standard = (player["draftRanksByRankType"] as? [String: Any])?["STANDARD"] as? [String: Any]
+            let value = (standard?["auctionValue"] as? Int) ?? Int((standard?["auctionValue"] as? Double) ?? 0)
+            let adp = (player["ownership"] as? [String: Any])?["averageDraftPosition"] as? Double
+            out["nba-\(id)"] = BBTAuctionValue(price: value, adp: (adp ?? 0) > 0 ? adp : nil)
+        }
+        // A board with no priced players is a broken response, not a pool
+        // of $1 players.
+        guard out.values.filter({ $0.price >= 2 }).count >= 60 else { throw URLError(.cannotParseResponse) }
+        return out
     }
 }
 
@@ -127,34 +294,34 @@ nonisolated enum BBTPricing {
 
 nonisolated enum BBTRosterRules {
     /// nil = legal; otherwise the first violation, phrased for the UI.
-    static func violation(for picks: [BBTPlayer]) -> String? {
-        if picks.count != BBTConfig.rosterSize {
-            return "Roster needs \(BBTConfig.rosterSize) players (\(picks.count)/\(BBTConfig.rosterSize))"
+    static func violation(for picks: [BBTPlayer], config: BBTConfig = .nfl) -> String? {
+        if picks.count != config.rosterSize {
+            return "Roster needs \(config.rosterSize) players (\(picks.count)/\(config.rosterSize))"
         }
         let spent = picks.reduce(0) { $0 + $1.price }
-        if spent > BBTConfig.budget {
-            return "Over budget by $\(spent - BBTConfig.budget)"
+        if spent > config.budget {
+            return "Over budget by $\(spent - config.budget)"
         }
         let counts = Dictionary(grouping: picks, by: \.position).mapValues(\.count)
-        for pos in BBTConfig.positions {
+        for pos in config.positions {
             let n = counts[pos] ?? 0
-            if n < (BBTConfig.minByPosition[pos] ?? 0) { return "Need at least \(BBTConfig.minByPosition[pos]!) \(pos)" }
-            if n > (BBTConfig.maxByPosition[pos] ?? 99) { return "Max \(BBTConfig.maxByPosition[pos]!) \(pos)" }
+            if n < (config.minByPosition[pos] ?? 0) { return "Need at least \(config.minByPosition[pos]!) \(pos)" }
+            if n > (config.maxByPosition[pos] ?? 99) { return "Max \(config.maxByPosition[pos]!) \(pos)" }
         }
         if Set(picks.map(\.id)).count != picks.count { return "Duplicate player" }
         return nil
     }
 
     /// Can this player still be added given the current selection?
-    static func canAdd(_ player: BBTPlayer, to picks: [BBTPlayer]) -> String? {
+    static func canAdd(_ player: BBTPlayer, to picks: [BBTPlayer], config: BBTConfig = .nfl) -> String? {
         if picks.contains(where: { $0.id == player.id }) { return "Already rostered" }
-        if picks.count >= BBTConfig.rosterSize { return "Roster full" }
+        if picks.count >= config.rosterSize { return "Roster full" }
         let posCount = picks.filter { $0.position == player.position }.count
-        if posCount >= (BBTConfig.maxByPosition[player.position] ?? 99) { return "Max \(BBTConfig.maxByPosition[player.position]!) \(player.position)" }
+        if posCount >= (config.maxByPosition[player.position] ?? 99) { return "Max \(config.maxByPosition[player.position]!) \(player.position)" }
         // Must leave $1 for every remaining slot.
         let spent = picks.reduce(0) { $0 + $1.price }
-        let slotsAfter = BBTConfig.rosterSize - picks.count - 1
-        if spent + player.price + slotsAfter > BBTConfig.budget {
+        let slotsAfter = config.rosterSize - picks.count - 1
+        if spent + player.price + slotsAfter > config.budget {
             return "Can't afford — need $\(slotsAfter) for remaining slots"
         }
         return nil
@@ -176,31 +343,18 @@ nonisolated enum BBTBotDrafter {
         }
     }
 
-    private static let names = [
-        "AuctionAce", "CapCrusher", "NominationNate", "DollarDynasty", "BidBoss", "ValueVault",
-        "StarsAndScrubs", "BalancedBudget", "ZeroRB", "HeroRB", "LateRoundQB", "TightEndTitan",
-        "WaiverWarrior", "BenchMob", "SleeperSam", "ChalkTalk", "FadeTheField", "UpsideOnly",
-        "FloorFinder", "BoomBust", "ContrarianCal", "StackAttack", "PPRPirate", "TargetHog"
-    ]
-
     static let minimumPrice = 2
     static let fieldVersion = 2
 
-    // Cover QB/TE bye weeks while keeping most roster spots at RB/WR.
-    private static let rosterPlans = [
-        ["QB": 2, "RB": 4, "WR": 7, "TE": 2],
-        ["QB": 2, "RB": 5, "WR": 6, "TE": 2],
-        ["QB": 3, "RB": 4, "WR": 6, "TE": 2],
-        ["QB": 2, "RB": 4, "WR": 6, "TE": 3]
-    ]
-
     /// Deterministic field using market-priced players only. No fallback to
     /// $1 depth-chart players, even when the pool cannot support a full field.
-    static func generate(pool: [BBTPlayer], count: Int = BBTConfig.botCount, seedSalt: String) -> [BBTEntry] {
+    static func generate(pool: [BBTPlayer], config: BBTConfig = .nfl, count: Int? = nil, seedSalt: String) -> [BBTEntry] {
+        let count = count ?? config.botCount
         guard count > 0 else { return [] }
-        let eligible = pool.filter { $0.price >= minimumPrice && BBTConfig.positions.contains($0.position) }
+        let eligible = pool.filter { $0.price >= minimumPrice && config.positions.contains($0.position) }
             .sorted { a, b in a.price == b.price ? a.id < b.id : a.price < b.price }
         let byPos = Dictionary(grouping: eligible, by: \.position)
+        let plans = config.botRosterPlans
         var out: [BBTEntry] = []
         out.reserveCapacity(count)
         let saltHash = seedSalt.utf8.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1)) &* 1099511628211 }
@@ -208,15 +362,15 @@ nonisolated enum BBTBotDrafter {
             var rng = SeededRNG(seed: saltHash &+ UInt64(i) &* 7919)
             let alpha: Double = [1.9, 1.2, 0.6, 1.5, 0.9][i % 5]
             var picks: [BBTPlayer]?
-            for attempt in 0..<rosterPlans.count {
-                let plan = rosterPlans[(i + attempt) % rosterPlans.count]
-                if let built = build(byPos: byPos, plan: plan, alpha: alpha, rng: &rng) {
+            for attempt in 0..<plans.count {
+                let plan = plans[(i + attempt) % plans.count]
+                if let built = build(byPos: byPos, plan: plan, config: config, alpha: alpha, rng: &rng) {
                     picks = built
                     break
                 }
             }
             guard let picks else { continue }
-            let name = "\(names[i % names.count])\(i + 1)"
+            let name = "\(config.botNames[i % config.botNames.count])\(i + 1)"
             out.append(BBTEntry(
                 id: "bot-\(i)", userID: nil, entryName: name, entryNumber: 1,
                 picks: picks.map { BBTPick(playerID: $0.id, name: $0.name, team: $0.team, position: $0.position, price: $0.price) },
@@ -226,13 +380,13 @@ nonisolated enum BBTBotDrafter {
         return out
     }
 
-    private static func build(byPos: [String: [BBTPlayer]], plan: [String: Int], alpha: Double, rng: inout SeededRNG) -> [BBTPlayer]? {
-        var slots = BBTConfig.positions.flatMap { Array(repeating: $0, count: plan[$0] ?? 0) }
+    private static func build(byPos: [String: [BBTPlayer]], plan: [String: Int], config: BBTConfig, alpha: Double, rng: inout SeededRNG) -> [BBTPlayer]? {
+        var slots = config.positions.flatMap { Array(repeating: $0, count: plan[$0] ?? 0) }
         slots.shuffle(using: &rng)
         var needs = plan
         var picks: [BBTPlayer] = []
         var used = Set<String>()
-        var remaining = BBTConfig.budget
+        var remaining = config.budget
         for pos in slots {
             needs[pos, default: 0] -= 1
             // Reserve the actual cheapest available players for EVERY future
@@ -240,7 +394,7 @@ nonisolated enum BBTBotDrafter {
             // cost more, or the cheapest player was just selected.
             var reserve = 0
             var reservedAtPosition: [BBTPlayer] = []
-            for futurePosition in BBTConfig.positions {
+            for futurePosition in config.positions {
                 let needed = needs[futurePosition] ?? 0
                 let cheapest = Array((byPos[futurePosition] ?? []).lazy
                     .filter { !used.contains($0.id) }.prefix(needed + (futurePosition == pos ? 1 : 0)))
@@ -290,7 +444,7 @@ nonisolated enum BBTBotDrafter {
             used.insert(upgrade.player.id)
             remaining -= upgrade.cost
         }
-        return BBTRosterRules.violation(for: picks) == nil ? picks : nil
+        return BBTRosterRules.violation(for: picks, config: config) == nil ? picks : nil
     }
 
 }
@@ -311,7 +465,7 @@ nonisolated enum BBTBotField {
         return field
     }
 
-    static func restore(_ field: [[String: Any]], pool: [BBTPlayer]) -> [BBTEntry] {
+    static func restore(_ field: [[String: Any]], pool: [BBTPlayer], rosterSize: Int = BBTConfig.nfl.rosterSize) -> [BBTEntry] {
         let snapshots: [BBTPick]
         if let saved = field.first?["players"],
            let data = try? JSONSerialization.data(withJSONObject: saved),
@@ -323,9 +477,9 @@ nonisolated enum BBTBotField {
         let byID = Dictionary(snapshots.map { ($0.playerID, $0) }, uniquingKeysWith: { first, _ in first })
         return field.enumerated().compactMap { i, bot in
             guard let name = bot["n"] as? String, let ids = bot["p"] as? [String],
-                  ids.count == BBTConfig.rosterSize, Set(ids).count == ids.count else { return nil }
+                  ids.count == rosterSize, Set(ids).count == ids.count else { return nil }
             let picks = ids.compactMap { byID[$0] }
-            guard picks.count == BBTConfig.rosterSize else { return nil }
+            guard picks.count == rosterSize else { return nil }
             return BBTEntry(id: "bot-\(i)", userID: nil, entryName: name, entryNumber: 1,
                             picks: picks, isBot: true, isCurrentUser: false)
         }
@@ -336,25 +490,25 @@ nonisolated enum BBTBotField {
 
 nonisolated enum BBTScoringEngine {
     /// Optimal best-ball lineup points for one roster in one week.
-    static func weekPoints(picks: [BBTPick], playerPoints: [String: Double]) -> Double {
+    static func weekPoints(picks: [BBTPick], playerPoints: [String: Double], constraints: [BestBallPositionRequirement] = BBTConfig.nfl.lineupConstraints) -> Double {
         let ids = picks.map(\.playerID)
-        let positions = Dictionary(uniqueKeysWithValues: picks.map { ($0.playerID, $0.position) })
+        let positions = Dictionary(picks.map { ($0.playerID, $0.position) }, uniquingKeysWith: { first, _ in first })
         let assigned = BestBallLineupConfig.assignStartersToSlots(
             scoringIDs: ids, positions: positions, points: playerPoints,
-            constraints: BBTConfig.lineupConstraints
+            constraints: constraints
         )
         return assigned.reduce(0.0) { $0 + (playerPoints[$1.playerID] ?? 0) }
     }
 
     /// Standings for the whole field from per-week player point maps.
-    static func standings(entries: [BBTEntry], weekPointsByWeek: [Int: [String: Double]]) -> [BBTStanding] {
+    static func standings(entries: [BBTEntry], weekPointsByWeek: [Int: [String: Double]], constraints: [BestBallPositionRequirement] = BBTConfig.nfl.lineupConstraints) -> [BBTStanding] {
         var rows: [(BBTEntry, Double, [Int: Double])] = []
         rows.reserveCapacity(entries.count)
         for e in entries {
             var weekly: [Int: Double] = [:]
             var total = 0.0
             for (week, pts) in weekPointsByWeek where !pts.isEmpty {
-                let w = weekPoints(picks: e.picks, playerPoints: pts)
+                let w = weekPoints(picks: e.picks, playerPoints: pts, constraints: constraints)
                 weekly[week] = w
                 total += w
             }
@@ -375,8 +529,8 @@ nonisolated enum BBTScoringEngine {
         return out
     }
 
-    @concurrent static func standingsAsync(entries: [BBTEntry], weekPointsByWeek: [Int: [String: Double]]) async -> [BBTStanding] {
-        standings(entries: entries, weekPointsByWeek: weekPointsByWeek)
+    @concurrent static func standingsAsync(entries: [BBTEntry], weekPointsByWeek: [Int: [String: Double]], constraints: [BestBallPositionRequirement] = BBTConfig.nfl.lineupConstraints) async -> [BBTStanding] {
+        standings(entries: entries, weekPointsByWeek: weekPointsByWeek, constraints: constraints)
     }
 }
 

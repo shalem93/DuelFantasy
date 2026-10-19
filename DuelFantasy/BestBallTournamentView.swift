@@ -28,7 +28,7 @@ struct BBTLobbyView: View {
             .padding(16)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(BBTConfig.title)
+        .navigationTitle(viewModel.config.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await viewModel.loadAll()
@@ -52,16 +52,16 @@ struct BBTLobbyView: View {
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
                 Spacer()
-                Text("\(String(BBTConfig.season)) Season")
+                Text(viewModel.config.seasonLabel)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.85))
             }
-            Text(BBTConfig.title)
+            Text(viewModel.config.title)
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
             HStack(spacing: 24) {
                 stat(label: viewModel.isSettled ? "Final Rank" : "Your Rank", value: viewModel.isLocked ? (viewModel.bestRank.map { "#\($0.formatted())" } ?? "—") : "—")
-                stat(label: "Entries", value: "\(viewModel.myEntries.count)/\(BBTConfig.maxEntriesPerUser)")
+                stat(label: "Entries", value: "\(viewModel.myEntries.count)/\(viewModel.config.maxEntriesPerUser)")
                 stat(label: "Field", value: viewModel.fieldSize.formatted())
                 Spacer()
             }
@@ -70,7 +70,7 @@ struct BBTLobbyView: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.85))
             } else if viewModel.isLive {
-                Text("Week \(viewModel.currentWeek) of \(BBTConfig.totalWeeks)")
+                Text("Week \(viewModel.currentWeek) of \(viewModel.config.totalWeeks)")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.85))
             }
@@ -78,7 +78,7 @@ struct BBTLobbyView: View {
                 Button {
                     showBuilder = true
                 } label: {
-                    Text(viewModel.myEntries.isEmpty ? "Build Your Roster — \(BBTConfig.entryFeeRR) RR" : "Add Entry #\(viewModel.myEntries.count + 1) — \(BBTConfig.entryFeeRR) RR")
+                    Text(viewModel.myEntries.isEmpty ? "Build Your Roster — \(viewModel.config.entryFeeRR) RR" : "Add Entry #\(viewModel.myEntries.count + 1) — \(viewModel.config.entryFeeRR) RR")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -109,13 +109,15 @@ struct BBTLobbyView: View {
         }
     }
 
+    private var config: BBTConfig { viewModel.config }
+
     private var rulesCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How it works").font(.headline)
-            ruleRow("dollarsign.circle.fill", "$\(BBTConfig.budget) budget, \(BBTConfig.rosterSize) players. Every player costs his average auction price.")
-            ruleRow("person.3.fill", "1 QB · 2 RB · 3 WR · 1 TE minimum. Max 3 QB, 3 TE.")
-            ruleRow("sparkles", "Best ball: your top QB, 2 RB, 3 WR, TE and FLEX score automatically every week.")
-            ruleRow("trophy.fill", "\(BBTConfig.totalWeeks) weeks, \(BBTConfig.botCount.formatted()) bots, up to \(BBTConfig.maxEntriesPerUser) entries. Highest season total wins.")
+            ruleRow("dollarsign.circle.fill", "$\(config.budget) budget, \(config.rosterSize) players. Every player costs his projected auction price.")
+            ruleRow("person.3.fill", config.rosterRule)
+            ruleRow("sparkles", config.lineupRule)
+            ruleRow("trophy.fill", "\(viewModel.config.totalWeeks) weeks, \(viewModel.config.botCount.formatted()) bots, up to \(viewModel.config.maxEntriesPerUser) entries. Highest season total wins.")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,7 +149,7 @@ struct BBTLobbyView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(s.entry.entryName).font(.subheadline.weight(.semibold))
-                                Text("$\(s.entry.spent)/$\(BBTConfig.budget) spent · \(s.entry.picks.count) players")
+                                Text("$\(s.entry.spent)/$\(viewModel.config.budget) spent · \(s.entry.picks.count) players")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -288,7 +290,7 @@ struct BBTEntryDetailView: View {
                     HStack(spacing: 20) {
                         VStack { Text(viewModel.isLocked ? "#\(standing.rank.formatted())" : "—").font(.title2.weight(.bold)).foregroundStyle(brandPurple); Text("Rank").font(.caption2).foregroundStyle(.secondary) }
                         VStack { Text(String(format: "%.1f", standing.totalPoints)).font(.title2.weight(.bold)); Text("Points").font(.caption2).foregroundStyle(.secondary) }
-                        VStack { Text("$\(standing.entry.spent)/$\(BBTConfig.budget)").font(.title2.weight(.bold)); Text("Spent").font(.caption2).foregroundStyle(.secondary) }
+                        VStack { Text("$\(standing.entry.spent)/$\(viewModel.config.budget)").font(.title2.weight(.bold)); Text("Spent").font(.caption2).foregroundStyle(.secondary) }
                     }
                 }
                 .padding(16)
@@ -309,7 +311,7 @@ struct BBTEntryDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16).padding(.bottom, 6)
-                    let order = ["QB", "RB", "WR", "TE"]
+                    let order = viewModel.config.positions
                     ForEach(standing.entry.picks.sorted { a, b in
                         let ia = order.firstIndex(of: a.position) ?? 9, ib = order.firstIndex(of: b.position) ?? 9
                         if ia != ib { return ia < ib }
@@ -393,7 +395,7 @@ struct BBTEntryDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $detailPlayer) { ref in
-            BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: "NFL")
+            BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: viewModel.config.sport)
         }
         .task { await viewModel.loadByeWeeksIfNeeded() }
     }
@@ -403,7 +405,9 @@ struct BBTEntryDetailView: View {
         case "QB": return .red
         case "RB": return Color(red: 0.2, green: 0.6, blue: 0.9)
         case "WR": return .green
-        case "TE": return .orange
+        case "TE", "C": return .orange
+        case "G": return Color(red: 0.2, green: 0.6, blue: 0.9)
+        case "F": return .green
         default: return .gray
         }
     }
@@ -426,8 +430,8 @@ struct BBTBuilderView: View {
     private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
 
     private var spent: Int { picks.reduce(0) { $0 + $1.price } }
-    private var remaining: Int { BBTConfig.budget - spent }
-    private var violation: String? { BBTRosterRules.violation(for: picks) }
+    private var remaining: Int { viewModel.config.budget - spent }
+    private var violation: String? { BBTRosterRules.violation(for: picks, config: viewModel.config) }
 
     private var filtered: [BBTPlayer] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -466,9 +470,9 @@ struct BBTBuilderView: View {
         .sheet(item: $detailPlayer) { ref in
             let selected = picks.contains { $0.id == ref.playerID }
             let player = viewModel.pool.first { $0.id == ref.playerID }
-            let canAdd = !selected && player.map { BBTRosterRules.canAdd($0, to: picks) == nil } ?? false
+            let canAdd = !selected && player.map { BBTRosterRules.canAdd($0, to: picks, config: viewModel.config) == nil } ?? false
             BestBallPlayerDetailSheet(
-                viewModel: nil, player: ref, sportOverride: "NFL",
+                viewModel: nil, player: ref, sportOverride: viewModel.config.sport,
                 onDraft: canAdd ? { if let player { picks.append(player) } } : nil
             )
         }
@@ -485,7 +489,7 @@ struct BBTBuilderView: View {
             HStack {
                 Text("BUDGET").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
                 Spacer()
-                Text("$\(spent) / $\(BBTConfig.budget)")
+                Text("$\(spent) / $\(viewModel.config.budget)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(remaining < 0 ? .red : .primary)
             }
@@ -493,14 +497,14 @@ struct BBTBuilderView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(.systemGray5))
                     Capsule().fill(remaining < 0 ? Color.red : brandPurple)
-                        .frame(width: geo.size.width * min(1, Double(spent) / Double(BBTConfig.budget)))
+                        .frame(width: geo.size.width * min(1, Double(spent) / Double(viewModel.config.budget)))
                 }
             }
             .frame(height: 8)
             HStack {
                 Text("$\(max(0, remaining)) remaining").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(picks.count)/\(BBTConfig.rosterSize) players").font(.caption).foregroundStyle(.secondary)
+                Text("\(picks.count)/\(viewModel.config.rosterSize) players").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 16)
@@ -537,14 +541,14 @@ struct BBTBuilderView: View {
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(["ALL"] + BBTConfig.positions, id: \.self) { pos in
+                ForEach(["ALL"] + viewModel.config.positions, id: \.self) { pos in
                     let count = picks.filter { $0.position == pos }.count
                     Button {
                         positionFilter = pos
                     } label: {
                         HStack(spacing: 4) {
                             Text(pos)
-                            if pos != "ALL", let min = BBTConfig.minByPosition[pos] {
+                            if pos != "ALL", let min = viewModel.config.minByPosition[pos] {
                                 Text("\(count)/\(min)+").font(.caption2)
                             }
                         }
@@ -589,7 +593,7 @@ struct BBTBuilderView: View {
             List {
                 ForEach(filtered) { p in
                     let selected = picks.contains { $0.id == p.id }
-                    let blocker = selected ? nil : BBTRosterRules.canAdd(p, to: picks)
+                    let blocker = selected ? nil : BBTRosterRules.canAdd(p, to: picks, config: viewModel.config)
                     HStack(spacing: 10) {
                         // Name / team: opens the game-log card (like DFS).
                         Button {
@@ -642,7 +646,7 @@ struct BBTBuilderView: View {
             if let v = violation {
                 Text(v).font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(editing == nil ? "Roster is legal · \(BBTConfig.entryFeeRR) RR entry" : "Roster is legal · edits are free until lock")
+                Text(editing == nil ? "Roster is legal · \(viewModel.config.entryFeeRR) RR entry" : "Roster is legal · edits are free until lock")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Button {

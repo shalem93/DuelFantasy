@@ -1,8 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// NFL Best Ball Tournament — season-long salary-cap best ball against a
-/// 5,000-bot field. Client-driven like every other mode: this VM mints the
+/// Best Ball Tournament (NFL or NBA, per `config`) — season-long
+/// salary-cap best ball against a 5,000-bot field. Client-driven like every other mode: this VM mints the
 /// season's tournament row on first sight, prices the pool, generates and
 /// persists the bot field, scores every week from ESPN box scores (cached
 /// server-side once a week is final), and settles RR through the fantasy
@@ -10,6 +10,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class BestBallTournamentViewModel {
+    let config: BBTConfig
+    init(config: BBTConfig = .nfl) { self.config = config }
+
     // Auth (synced from ContentView)
     var userID: String?
     var accessToken: String?
@@ -40,7 +43,7 @@ final class BestBallTournamentViewModel {
     var byeWeeks: [String: Int] = [:]
     private var byeWeeksAttempted = false
     func loadByeWeeksIfNeeded() async {
-        guard byeWeeks.isEmpty, !byeWeeksAttempted else { return }
+        guard config.sport == "NFL", byeWeeks.isEmpty, !byeWeeksAttempted else { return }
         byeWeeksAttempted = true
         byeWeeks = await NFLByeWeekProvider.fetchByeWeeks()
     }
@@ -54,17 +57,17 @@ final class BestBallTournamentViewModel {
 
     // MARK: - Derived
 
-    var lockTime: Date { tournament?.lockTime ?? BBTConfig.lockTime }
+    var lockTime: Date { tournament?.lockTime ?? config.lockTime }
     var isLocked: Bool { Date() >= lockTime }
     var isSettled: Bool { tournament?.status == "settled" }
     var isLive: Bool { isLocked && !isSettled }
     var myEntries: [BBTEntry] { userEntries.filter { $0.isCurrentUser }.sorted { $0.entryNumber < $1.entryNumber } }
     var hasEntered: Bool { !myEntries.isEmpty }
-    var canAddEntry: Bool { !isLocked && !isSettled && myEntries.count < BBTConfig.maxEntriesPerUser && accessToken != nil }
+    var canAddEntry: Bool { !isLocked && !isSettled && myEntries.count < config.maxEntriesPerUser && accessToken != nil }
     var fieldSize: Int { userEntries.count + bots.count }
     var myStandings: [BBTStanding] { standings.filter { $0.entry.isCurrentUser } }
     var bestRank: Int? { myStandings.map(\.rank).min() }
-    var currentWeek: Int { min(BBTConfig.totalWeeks, BestBallSeasonHelper.currentWeekNumber(for: "NFL")) }
+    var currentWeek: Int { config.currentWeek }
     var statusLabel: String {
         if isSettled { return "FINAL" }
         if isLocked { return "LIVE" }
@@ -104,32 +107,31 @@ final class BestBallTournamentViewModel {
         error = nil
         do {
             // 1. Tournament row (mint once per season).
-            if let rec = try await SupabaseService.shared.fetchBBTTournament(id: BBTConfig.tournamentID, accessToken: token) {
+            if let rec = try await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token) {
                 tournament = rec
             } else {
-                let rec = BBTTournamentRecord(id: BBTConfig.tournamentID, title: BBTConfig.title, season: BBTConfig.season, status: "open", lockTime: BBTConfig.lockTime)
+                let rec = BBTTournamentRecord(id: config.tournamentID, title: config.title, season: config.season, status: "open", lockTime: config.lockTime)
                 try await SupabaseService.shared.ensureBBTTournament(record: rec, accessToken: token)
-                tournament = (try? await SupabaseService.shared.fetchBBTTournament(id: BBTConfig.tournamentID, accessToken: token)) ?? rec
+                tournament = (try? await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token)) ?? rec
             }
             // The persisted lock time is whatever BBTConfig said when the row
             // was minted (Thu Sep 10 for a while); while still open, the
             // config is the source of truth — correct the row so every
             // client locks at the real opener kickoff.
             if let t = tournament, t.status == "open",
-               let serverLock = t.lockTime, abs(serverLock.timeIntervalSince(BBTConfig.lockTime)) > 60 {
-                try? await SupabaseService.shared.updateBBTTournamentLockTime(id: t.id, lockTime: BBTConfig.lockTime, accessToken: token)
-                tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: t.status, lockTime: BBTConfig.lockTime)
+               let serverLock = t.lockTime, abs(serverLock.timeIntervalSince(config.lockTime)) > 60 {
+                try? await SupabaseService.shared.updateBBTTournamentLockTime(id: t.id, lockTime: config.lockTime, accessToken: token)
+                tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: t.status, lockTime: config.lockTime)
             }
             // Status roll-forward: open → live at lock (any client may flip it).
-            if let t = tournament, t.status == "open", Date() >= (t.lockTime ?? BBTConfig.lockTime) {
+            if let t = tournament, t.status == "open", Date() >= (t.lockTime ?? config.lockTime) {
                 try? await SupabaseService.shared.updateBBTTournamentStatus(id: t.id, status: "live", accessToken: token)
                 tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: "live", lockTime: t.lockTime)
             }
 
             // 2. Priced pool.
             if pool.isEmpty || force {
-                let players = try await playerProvider.fetchPlayers(sport: "NFL", cfbPool: nil)
-                pool = BBTPricing.pricedPool(from: players)
+                pool = try await fetchPricedPool()
             }
 
             // 3. Entries + bots.
@@ -147,10 +149,17 @@ final class BestBallTournamentViewModel {
         }
     }
 
+    private func fetchPricedPool() async throws -> [BBTPlayer] {
+        let players = try await playerProvider.fetchPlayers(sport: config.sport, cfbPool: nil)
+        guard config.sport == "NBA" else { return BBTPricing.pricedPool(from: players) }
+        let values = try await BBTNBAAuctionValueProvider.fetch(season: config.season)
+        return BBTPricing.pricedNBAPool(from: players, values: values)
+    }
+
     func loadEntries() async {
         guard let token = accessToken else { return }
         do {
-            let records = try await SupabaseService.shared.fetchBBTEntries(tournamentID: BBTConfig.tournamentID, accessToken: token)
+            let records = try await SupabaseService.shared.fetchBBTEntries(tournamentID: config.tournamentID, accessToken: token)
             userEntries = records.map { r in
                 BBTEntry(id: r.id, userID: r.userID, entryName: r.entryName, entryNumber: r.entryNumber,
                          picks: r.picks, isBot: false, isCurrentUser: r.userID == userID)
@@ -162,20 +171,20 @@ final class BestBallTournamentViewModel {
 
     // MARK: - Bots
 
-    private static func botCacheURL() -> URL? {
+    private func botCacheURL() -> URL? {
         guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        return dir.appendingPathComponent("bbt_bots_\(BBTConfig.tournamentID)_v\(BBTBotDrafter.fieldVersion).json")
+        return dir.appendingPathComponent("bbt_bots_\(config.tournamentID)_v\(BBTBotDrafter.fieldVersion).json")
     }
 
     private func loadOrGenerateBots(force: Bool = false) async {
         guard (bots.isEmpty || force), isLocked, let token = accessToken, !pool.isEmpty else { return }
         let serverField: [[String: Any]]
         do {
-            serverField = try await SupabaseService.shared.fetchBBTBotField(id: BBTConfig.tournamentID, accessToken: token)
+            serverField = try await SupabaseService.shared.fetchBBTBotField(id: config.tournamentID, accessToken: token)
         } catch {
             // A failed read is not an empty field. Keep the shared snapshot
             // from disk rather than generate a different field while offline.
-            if bots.isEmpty, let url = Self.botCacheURL(), let data = try? Data(contentsOf: url),
+            if bots.isEmpty, let url = botCacheURL(), let data = try? Data(contentsOf: url),
                let cached = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                 _ = applySavedBotField(cached)
             }
@@ -190,10 +199,11 @@ final class BestBallTournamentViewModel {
             return
         }
         let poolSnapshot = pool
+        let config = config
         let generated = await Task.detached(priority: .userInitiated) {
-            BBTBotDrafter.generate(pool: poolSnapshot, seedSalt: BBTConfig.tournamentID)
+            BBTBotDrafter.generate(pool: poolSnapshot, config: config, seedSalt: config.tournamentID)
         }.value
-        guard generated.count == BBTConfig.botCount,
+        guard generated.count == config.botCount,
               let field = try? BBTBotField.encode(generated) else {
             error = "Player prices are incomplete. Refresh to load the bot field."
             return
@@ -201,7 +211,7 @@ final class BestBallTournamentViewModel {
         do {
             // Publish before displaying/caching: all clients play the same
             // saved field, and failed uploads remain retryable on refresh.
-            try await SupabaseService.shared.saveBBTBotField(id: BBTConfig.tournamentID, botField: field, accessToken: token)
+            try await SupabaseService.shared.saveBBTBotField(id: config.tournamentID, botField: field, accessToken: token)
             _ = applySavedBotField(field)
             print("[BBT] generated + saved \(generated.count) bots")
         } catch {
@@ -212,10 +222,10 @@ final class BestBallTournamentViewModel {
 
     private func applySavedBotField(_ field: [[String: Any]]) -> Bool {
         guard field.count >= 500 else { return false }
-        let restored = BBTBotField.restore(field, pool: pool)
+        let restored = BBTBotField.restore(field, pool: pool, rosterSize: config.rosterSize)
         guard restored.count == field.count else { return false }
         bots = restored
-        if let data = try? JSONSerialization.data(withJSONObject: field), let url = Self.botCacheURL() {
+        if let data = try? JSONSerialization.data(withJSONObject: field), let url = botCacheURL() {
             try? data.write(to: url, options: .atomic)
         }
         return true
@@ -228,37 +238,38 @@ final class BestBallTournamentViewModel {
     func refreshScores() async {
         guard let token = accessToken, isLocked else {
             // Pre-lock: nothing to score; standings are just the field.
-            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: [:])
+            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: [:], constraints: config.lineupConstraints)
             return
         }
         if isScoring { return }
         isScoring = true
         defer { isScoring = false }
 
-        let cached = (try? await SupabaseService.shared.fetchBBTWeekPoints(tournamentID: BBTConfig.tournamentID, accessToken: token)) ?? []
+        let cached = (try? await SupabaseService.shared.fetchBBTWeekPoints(tournamentID: config.tournamentID, accessToken: token)) ?? []
         for rec in cached where rec.isFinal { weekPoints[rec.week] = rec.playerPoints }
 
         let lastWeek = currentWeek
+        let provider = scoringProvider.scoring(dk: config.usesDKScoring)
         for week in 1...max(1, lastWeek) {
             if let cachedFinal = cached.first(where: { $0.week == week && $0.isFinal }), !cachedFinal.playerPoints.isEmpty { continue }
-            let (start, end) = BestBallSeasonHelper.weekDateRange(sport: "NFL", week: week)
+            let (start, end) = config.weekDateRange(week: week)
             guard Date() >= start else { continue }
             let weekEnded = Date() > (Calendar.current.date(byAdding: .day, value: 1, to: end) ?? end)
-            guard let result = try? await scoringProvider.fetchWeeklyAllPlayerStats(
-                sport: "NFL", weekStartDate: start, weekEndDate: end, restrictToPlayerIDs: nil
+            guard let result = try? await provider.fetchWeeklyAllPlayerStats(
+                sport: config.sport, weekStartDate: start, weekEndDate: end, restrictToPlayerIDs: nil
             ) else { continue }
             // Zero-clobber: never replace real points with an empty fetch.
             if result.playerPoints.isEmpty, !(weekPoints[week] ?? [:]).isEmpty { continue }
             weekPoints[week] = result.playerPoints
             if weekEnded, !result.playerPoints.isEmpty {
                 try? await SupabaseService.shared.upsertBBTWeekPoints(
-                    record: BBTWeekPointsRecord(tournamentID: BBTConfig.tournamentID, week: week, playerPoints: result.playerPoints, isFinal: true),
+                    record: BBTWeekPointsRecord(tournamentID: config.tournamentID, week: week, playerPoints: result.playerPoints, isFinal: true),
                     accessToken: token
                 )
             }
         }
 
-        standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints)
+        standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints, constraints: config.lineupConstraints)
         lastScoredAt = Date()
         await persistMyScores()
         await settleIfSeasonOver()
@@ -297,8 +308,8 @@ final class BestBallTournamentViewModel {
     /// the entry fee through the idempotent fantasy ledger.
     func submitEntry(picks: [BBTPlayer]) async -> Bool {
         guard let uid = userID, let token = accessToken else { error = "Sign in to enter"; return false }
-        guard canAddEntry else { error = isLocked ? "Entries are locked" : "Entry limit reached (\(BBTConfig.maxEntriesPerUser))"; return false }
-        if let v = BBTRosterRules.violation(for: picks) { error = v; return false }
+        guard canAddEntry else { error = isLocked ? "Entries are locked" : "Entry limit reached (\(config.maxEntriesPerUser))"; return false }
+        if let v = BBTRosterRules.violation(for: picks, config: config) { error = v; return false }
         let ids = Set(picks.map(\.id))
         if myEntries.contains(where: { Set($0.picks.map(\.playerID)) == ids }) {
             error = "You already have this exact roster — change at least one player"
@@ -312,15 +323,15 @@ final class BestBallTournamentViewModel {
         let bbtPicks = picks.map { BBTPick(playerID: $0.id, name: $0.name, team: $0.team, position: $0.position, price: $0.price) }
         do {
             let rec = try await SupabaseService.shared.insertBBTEntry(
-                tournamentID: BBTConfig.tournamentID, userID: uid, entryName: name,
+                tournamentID: config.tournamentID, userID: uid, entryName: name,
                 entryNumber: number, picks: bbtPicks, accessToken: token
             )
             try? await SupabaseService.shared.insertFantasyLedgerRow(
-                userID: uid, refID: rec.id, kind: "bbt_entry", rrDelta: -BBTConfig.entryFeeRR, accessToken: token
+                userID: uid, refID: rec.id, kind: "bbt_entry", rrDelta: -config.entryFeeRR, accessToken: token
             )
             await refreshFantasyDelta()
             await loadEntries()
-            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints)
+            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints, constraints: config.lineupConstraints)
             return true
         } catch {
             self.error = "Couldn't submit: \(error.localizedDescription)"
@@ -334,7 +345,7 @@ final class BestBallTournamentViewModel {
         guard let token = accessToken else { error = "Sign in to edit"; return false }
         guard !isLocked else { error = "Entries are locked"; return false }
         guard let existing = myEntries.first(where: { $0.id == entryID }) else { error = "Entry not found"; return false }
-        if let v = BBTRosterRules.violation(for: picks) { error = v; return false }
+        if let v = BBTRosterRules.violation(for: picks, config: config) { error = v; return false }
         let ids = Set(picks.map(\.id))
         if myEntries.contains(where: { $0.id != existing.id && Set($0.picks.map(\.playerID)) == ids }) {
             error = "You already have this exact roster — change at least one player"
@@ -346,7 +357,7 @@ final class BestBallTournamentViewModel {
         do {
             try await SupabaseService.shared.updateBBTEntryPicks(entryID: entryID, picks: bbtPicks, accessToken: token)
             await loadEntries()
-            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints)
+            standings = await BBTScoringEngine.standingsAsync(entries: userEntries + bots, weekPointsByWeek: weekPoints, constraints: config.lineupConstraints)
             error = nil
             return true
         } catch {
@@ -357,15 +368,15 @@ final class BestBallTournamentViewModel {
 
     // MARK: - Settlement
 
-    /// After Week 18 has fully ended: flip the tournament to settled (any
+    /// After the final week has fully ended: flip the tournament to settled (any
     /// client), pay my entries through the ledger (idempotent per entry),
     /// and write Past Results rows. Settled data is never rescored.
     private func settleIfSeasonOver() async {
         guard let token = accessToken, let uid = userID, !isSettled else { return }
-        let (_, end18) = BestBallSeasonHelper.weekDateRange(sport: "NFL", week: BBTConfig.totalWeeks)
-        guard Date() > (Calendar.current.date(byAdding: .day, value: 2, to: end18) ?? end18) else { return }
-        guard !standings.isEmpty, weekPoints.count >= BBTConfig.totalWeeks - 1 else { return }
-        try? await SupabaseService.shared.updateBBTTournamentStatus(id: BBTConfig.tournamentID, status: "settled", accessToken: token)
+        let (_, lastEnd) = config.weekDateRange(week: config.totalWeeks)
+        guard Date() > (Calendar.current.date(byAdding: .day, value: 2, to: lastEnd) ?? lastEnd) else { return }
+        guard !standings.isEmpty, weekPoints.count >= config.totalWeeks - 1 else { return }
+        try? await SupabaseService.shared.updateBBTTournamentStatus(id: config.tournamentID, status: "settled", accessToken: token)
         if let t = tournament {
             tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: "settled", lockTime: t.lockTime)
         }
@@ -389,11 +400,11 @@ final class BestBallTournamentViewModel {
            let decoded = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
             history = decoded
         }
-        let tid = "\(BBTConfig.tournamentID)-e\(standing.entry.entryNumber)"
+        let tid = "\(config.tournamentID)-e\(standing.entry.entryNumber)"
         guard !history.contains(where: { ($0["tournamentId"] as? String) == tid }) else { return }
         history.insert([
             "id": UUID().uuidString,
-            "tournamentTitle": BBTConfig.title,
+            "tournamentTitle": config.title,
             "rank": standing.rank,
             "totalEntries": fieldSize,
             "lineupPoints": standing.totalPoints,

@@ -44,9 +44,9 @@ struct BBTOwnershipTests {
 
     @Test func crossingLockRequiresRefreshingTheHumanEntrySnapshot() {
         let vm = BestBallTournamentViewModel()
-        vm.tournament = BBTTournamentRecord(id: BBTConfig.tournamentID, title: "Test", season: 2026, status: "open", lockTime: .distantFuture)
+        vm.tournament = BBTTournamentRecord(id: BBTConfig.nfl.tournamentID, title: "Test", season: 2026, status: "open", lockTime: .distantFuture)
         vm.userEntries = [entry("human", players: ["maye"])]
-        vm.tournament = BBTTournamentRecord(id: BBTConfig.tournamentID, title: "Test", season: 2026, status: "live", lockTime: .distantPast)
+        vm.tournament = BBTTournamentRecord(id: BBTConfig.nfl.tournamentID, title: "Test", season: 2026, status: "live", lockTime: .distantPast)
         vm.bots = [entry("bot", players: ["other"], bot: true)]
         #expect(!vm.ownershipAvailable)
         vm.userEntries.append(entry("late-entry", players: ["maye"]))
@@ -55,7 +55,7 @@ struct BBTOwnershipTests {
 
     @Test func viewModelHidesPartialFieldThenUpdatesWhenEitherRosterSourceChanges() {
         let vm = BestBallTournamentViewModel()
-        vm.tournament = BBTTournamentRecord(id: BBTConfig.tournamentID, title: "Test", season: 2026, status: "live", lockTime: .distantPast)
+        vm.tournament = BBTTournamentRecord(id: BBTConfig.nfl.tournamentID, title: "Test", season: 2026, status: "live", lockTime: .distantPast)
         vm.userEntries = [entry("human", players: ["maye"])]
         #expect(vm.ownershipLabel(for: "maye") == nil)
         vm.bots = [entry("bot", players: ["other"], bot: true)]
@@ -68,7 +68,7 @@ struct BBTOwnershipTests {
         vm.standings = []
         vm.weekPoints = [1: ["maye": 999]]
         #expect(vm.ownershipLabel(for: "maye") == "66.7%")
-        vm.tournament = BBTTournamentRecord(id: BBTConfig.tournamentID, title: "Test", season: 2026, status: "open", lockTime: .distantFuture)
+        vm.tournament = BBTTournamentRecord(id: BBTConfig.nfl.tournamentID, title: "Test", season: 2026, status: "open", lockTime: .distantFuture)
         #expect(vm.ownershipLabel(for: "maye") == nil)
     }
 }

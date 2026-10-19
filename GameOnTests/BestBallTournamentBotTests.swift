@@ -10,7 +10,7 @@ struct BestBallTournamentBotTests {
     }
 
     private var pool: [BBTPlayer] {
-        BBTConfig.positions.flatMap { position in
+        BBTConfig.nfl.positions.flatMap { position in
             [60, 45, 32, 24, 18, 14, 10, 8, 6, 4, 3, 2, 2, 2, 2, 2].enumerated().map {
                 player("\(position)-\($0.offset)", position, $0.element)
             } + (0..<50).map { player("unranked-\(position)-\($0)", position, 1) }
@@ -51,7 +51,7 @@ struct BestBallTournamentBotTests {
         let field = BBTBotDrafter.generate(pool: pool, count: 50, seedSalt: "use-budget")
         for entry in field {
             let used = Set(entry.picks.map(\.playerID))
-            let remaining = BBTConfig.budget - entry.spent
+            let remaining = BBTConfig.nfl.budget - entry.spent
             #expect(!entry.picks.contains { pick in
                 pool.contains { candidate in
                     candidate.position == pick.position && !used.contains(candidate.id)
@@ -74,5 +74,46 @@ struct BestBallTournamentBotTests {
         #expect(BBTBotField.restore(wire, pool: []) == field)
         let repriced = pool.map { player($0.id, $0.position, 1) }
         #expect(BBTBotField.restore(wire, pool: repriced) == field)
+    }
+
+    @Test func nbaFieldUsesThirteenManGFCRostersAtTwoDollarsAndUp() {
+        let config = BBTConfig.nba
+        let nbaPool = config.positions.flatMap { position in
+            [65, 52, 40, 31, 24, 18, 13, 9, 6, 4, 3, 2, 2, 2, 2].enumerated().map {
+                player("\(position)-\($0.offset)", position, $0.element)
+            } + (0..<30).map { player("unpriced-\(position)-\($0)", position, 1) }
+        }
+        let field = BBTBotDrafter.generate(pool: nbaPool, config: config, count: 500, seedSalt: config.tournamentID)
+        #expect(field.count == 500)
+        let byID = Dictionary(uniqueKeysWithValues: nbaPool.map { ($0.id, $0) })
+        for entry in field {
+            #expect(entry.picks.count == 13)
+            #expect(entry.picks.allSatisfy { $0.price >= 2 })
+            #expect(BBTRosterRules.violation(for: entry.picks.compactMap { byID[$0.playerID] }, config: config) == nil)
+        }
+        let stored = try! BBTBotField.encode(field)
+        #expect(BBTBotField.restore(stored, pool: [], rosterSize: config.rosterSize).count == 500)
+    }
+
+    @Test func nbaWeeksStartOnOpeningNightAndCoverTheRegularSeason() {
+        let config = BBTConfig.nba
+        let cal = Calendar(identifier: .gregorian)
+        let w1 = config.weekDateRange(week: 1)
+        #expect(cal.dateComponents([.month, .day], from: w1.start) == DateComponents(month: 10, day: 20))
+        let w2 = config.weekDateRange(week: 2)
+        #expect(cal.dateComponents([.month, .day], from: w2.start) == DateComponents(month: 10, day: 26))
+        #expect(w1.end < w2.start.addingTimeInterval(BestBallSeasonHelper.dayRolloverHours * 3600 + 1))
+        let last = config.weekDateRange(week: config.totalWeeks)
+        #expect(cal.dateComponents([.year, .month, .day], from: last.start) == DateComponents(year: 2027, month: 4, day: 5))
+    }
+
+    @Test func nbaLineupStartsEightAcrossGuardsForwardsAndCenters() {
+        let picks = ["G1", "G2", "G3", "G4", "F1", "F2", "F3", "C1", "C2"].map {
+            BBTPick(playerID: $0, name: $0, team: "X", position: String($0.prefix(1)), price: 2)
+        }
+        let points: [String: Double] = ["G1": 100, "G2": 90, "G3": 80, "G4": 70, "F1": 60, "F2": 50, "F3": 40, "C1": 30, "C2": 20]
+        // UTIL takes the best leftover guard; the second center sits.
+        let total = BBTScoringEngine.weekPoints(picks: picks, playerPoints: points, constraints: BBTConfig.nba.lineupConstraints)
+        #expect(total == 100 + 90 + 80 + 70 + 60 + 50 + 40 + 30)
     }
 }
