@@ -698,7 +698,7 @@ struct FantasyHubView: View {
             } label: {
                 gameTypeCard(
                     title: "Best Ball Fantasy",
-                    subtitle: "Season-long: draft a roster in NFL, CFB, EPL, MLB, NBA, or NHL and the best lineup auto-sets each week",
+                    subtitle: "Season-long: draft a roster in NFL, CFB, EPL, MLB, NBA, NCAAB, or NHL and the best lineup auto-sets each week",
                     icon: "figure.baseball",
                     gradient: [Color(red: 0.12, green: 0.28, blue: 0.12), Color(red: 0.18, green: 0.42, blue: 0.18)],
                     status: .open,
@@ -934,7 +934,7 @@ struct FantasyHubView: View {
         let sports = Set(leagues.map(\.sport))
         if sports.count == 1, let only = sports.first {
             switch only {
-            case "NBA": return "basketball.fill"
+            case "NBA", "NCAAB": return "basketball.fill"
             case "NFL", "CFB": return "football.fill"
             case "MLB": return "figure.baseball"
             case "NHL": return "hockey.puck.fill"

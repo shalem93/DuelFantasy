@@ -60,7 +60,7 @@ struct BestBallBrowseView: View {
     // a Best Ball drafted mid-season plays against a half-burned schedule.
     // NBA re-enters the list automatically ahead of its October tip-off,
     // MLB drops out after Opening Day, NFL/CFB run up to kickoff week.
-    private let allSports = ["NFL", "CFB", "EPL", "MLB", "NBA", "NHL"]
+    private let allSports = ["NFL", "CFB", "EPL", "MLB", "NBA", "NCAAB", "NHL"]
     private var sports: [String] {
         allSports.filter { BestBallViewModel.isSportOpenForNewLeagues($0) }
     }
@@ -96,6 +96,13 @@ struct BestBallBrowseView: View {
                 tagline: "Nightly buckets",
                 seasonNote: "Tips off October · 24 wks",
                 gradient: [Color(red: 0.30, green: 0.08, blue: 0.35), Color(red: 0.55, green: 0.18, blue: 0.55)]
+            )
+        case "NCAAB":
+            return SportOption(
+                name: "NCAAB", icon: "basketball.fill",
+                tagline: "College hoops nightly",
+                seasonNote: "Tips off November · 18 wks",
+                gradient: [Color(red: 0.05, green: 0.12, blue: 0.35), Color(red: 0.85, green: 0.40, blue: 0.10)]
             )
         case "NHL":
             return SportOption(
@@ -692,7 +699,7 @@ struct BestBallBrowseView: View {
                                 return newNflQB + newNflRB + newNflWR + newNflTE + newNflFLEX + newNflSFLEX
                             }
                             if newLeagueSport == "EPL" { return newEplStarters }
-                            if newLeagueSport == "NBA" { return newNbaStarters }
+                            if bbIsBasketball(newLeagueSport) { return newNbaStarters }
                             if newLeagueSport == "NHL" { return newNhlStarters }
                             return newPitcherSlots + newBatterSlots
                         }()
@@ -761,7 +768,7 @@ struct BestBallBrowseView: View {
                                 .foregroundStyle(brandPurple)
                         }
                     }
-                } else if newLeagueSport == "NBA" {
+                } else if bbIsBasketball(newLeagueSport) {
                     Section("Starting Lineup") {
                         Stepper("PG: \(newNbaPG)", value: $newNbaPG, in: 0...3)
                             .onChange(of: newNbaPG) { _, _ in floorRosterSizeForNBA() }
@@ -871,7 +878,7 @@ struct BestBallBrowseView: View {
                         let starters: Int = {
                             switch newLeagueSport {
                             case "MLB": return newScoringMode == .dingersOnly ? newBatterSlots : newPitcherSlots + newBatterSlots
-                            case "NBA": return newNbaStarters
+                            case "NBA", "NCAAB": return newNbaStarters
                             case "NHL": return newNhlStarters
                             case "EPL": return newEplStarters
                             default: return newNflQB + newNflRB + newNflWR + newNflTE + newNflFLEX + newNflSFLEX
@@ -950,12 +957,12 @@ struct BestBallBrowseView: View {
                                 nflWR: newNflWR, nflTE: newNflTE, nflFLEX: newNflFLEX, nflSFLEX: newNflSFLEX,
                                 entryFee: newLeagueEntryFee,
                                 // NHL rides the nba_* columns: C→PG, W→SG, D→SF, G→PF.
-                                nbaPG: newLeagueSport == "NBA" ? newNbaPG : newLeagueSport == "NHL" ? newNhlC : nil,
-                                nbaSG: newLeagueSport == "NBA" ? newNbaSG : newLeagueSport == "NHL" ? newNhlW : nil,
-                                nbaSF: newLeagueSport == "NBA" ? newNbaSF : newLeagueSport == "NHL" ? newNhlD : nil,
-                                nbaPF: newLeagueSport == "NBA" ? newNbaPF : newLeagueSport == "NHL" ? newNhlG : nil,
-                                nbaC: newLeagueSport == "NBA" ? newNbaC : newLeagueSport == "NHL" ? 0 : nil,
-                                nbaFLEX: newLeagueSport == "NBA" ? newNbaFLEX : newLeagueSport == "NHL" ? newNhlFLEX : nil,
+                                nbaPG: bbIsBasketball(newLeagueSport) ? newNbaPG : newLeagueSport == "NHL" ? newNhlC : nil,
+                                nbaSG: bbIsBasketball(newLeagueSport) ? newNbaSG : newLeagueSport == "NHL" ? newNhlW : nil,
+                                nbaSF: bbIsBasketball(newLeagueSport) ? newNbaSF : newLeagueSport == "NHL" ? newNhlD : nil,
+                                nbaPF: bbIsBasketball(newLeagueSport) ? newNbaPF : newLeagueSport == "NHL" ? newNhlG : nil,
+                                nbaC: bbIsBasketball(newLeagueSport) ? newNbaC : newLeagueSport == "NHL" ? 0 : nil,
+                                nbaFLEX: bbIsBasketball(newLeagueSport) ? newNbaFLEX : newLeagueSport == "NHL" ? newNhlFLEX : nil,
                                 eplGK: newLeagueSport == "EPL" ? newEplGK : nil,
                                 eplDEF: newLeagueSport == "EPL" ? newEplDEF : nil,
                                 eplMID: newLeagueSport == "EPL" ? newEplMID : nil,

@@ -790,7 +790,7 @@ struct BestBallDraftView: View {
             let sortOrder: [String] = {
                 switch sport {
                 case "NFL", "CFB": return ["QB", "RB", "FB", "WR", "TE", "K"]
-                case "NBA": return ["PG", "SG", "G", "SF", "PF", "F", "C"]
+                case "NBA", "NCAAB": return ["PG", "SG", "G", "SF", "PF", "F", "C"]
                 case "NHL": return ["C", "W", "D", "G"]
                 case "MLB": return ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]
                 case "EPL": return ["GK", "DEF", "MID", "FWD"]
@@ -1052,7 +1052,7 @@ struct BestBallDraftView: View {
         guard let league = viewModel.currentLeague else { return [] }
         switch league.sport {
         // ESPN's NBA pool is G / F / C only (see nbaEligible).
-        case "NBA": return ["G", "F", "C"]
+        case "NBA", "NCAAB": return ["G", "F", "C"]
         case "NHL": return ["C", "W", "D", "G"]
         case "MLB":
             if league.isDingersOnly {

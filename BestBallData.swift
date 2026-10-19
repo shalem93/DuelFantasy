@@ -514,6 +514,12 @@ struct BestBallPositionRequirement {
     let eligible: Set<String>
 }
 
+/// Basketball Best Ball sports share slots (G/F/C rosters filling
+/// PG/SG/SF/PF/C), DraftKings scoring and the daily-scoring UI.
+nonisolated func bbIsBasketball(_ sport: String) -> Bool {
+    sport == "NBA" || sport == "NCAAB"
+}
+
 enum BestBallLineupConfig {
     /// ESPN lists NBA players only as G / F / C (Jokic "C", Murray "G",
     /// Gordon "F") while leagues start PG/SG/SF/PF/C. With exact-label
@@ -535,7 +541,7 @@ enum BestBallLineupConfig {
     /// G / F / C groups the pool actually carries; other sports count
     /// their exact position labels.
     static func draftGroup(_ position: String, sport: String) -> String {
-        guard sport == "NBA" else { return position }
+        guard bbIsBasketball(sport) else { return position }
         switch position {
         case "PG", "SG", "G": return "G"
         case "SF", "PF", "F": return "F"
@@ -546,7 +552,7 @@ enum BestBallLineupConfig {
     /// Draft minimums re-keyed by `draftGroup` (NBA {PG:1,SG:1,SF:1,PF:1,C:1}
     /// becomes {G:2,F:2,C:1}); unchanged for other sports.
     static func groupedMinimums(_ minimums: [String: Int], sport: String) -> [String: Int] {
-        guard sport == "NBA" else { return minimums }
+        guard bbIsBasketball(sport) else { return minimums }
         var out: [String: Int] = [:]
         for (pos, n) in minimums { out[draftGroup(pos, sport: sport), default: 0] += n }
         return out
@@ -564,7 +570,7 @@ enum BestBallLineupConfig {
                 BestBallPositionRequirement(label: "G", count: 1, eligible: ["G"]),
                 BestBallPositionRequirement(label: "FLEX", count: max(0, total - 7), eligible: ["C", "W", "D"]),
             ])
-        case "NBA":
+        case "NBA", "NCAAB":
             // For NBA, total starters = pitcherSlots + batterSlots (reused as generic starters)
             let total = pitcherSlots + batterSlots
             return (total, [
@@ -635,7 +641,7 @@ enum BestBallLineupConfig {
             if flex > 0 { constraints.append(BestBallPositionRequirement(label: "FLEX", count: flex, eligible: ["C", "W", "D"])) }
             return (c + w + d + g + flex, constraints)
         }
-        if league.sport == "NBA", let pg = league.nbaPgStarters {
+        if bbIsBasketball(league.sport), let pg = league.nbaPgStarters {
             let sg = league.nbaSgStarters ?? 1
             let sf = league.nbaSfStarters ?? 1
             let pf = league.nbaPfStarters ?? 1
@@ -673,7 +679,7 @@ enum BestBallLineupConfig {
     /// positional config (the sport-keyed overload below hardcodes the
     /// legacy 1-of-each / 2C-2W-2D-1G shapes).
     static func draftMinimums(for league: BestBallLeague) -> [String: Int] {
-        if (league.sport == "NBA" || league.sport == "NHL"), league.nbaPgStarters != nil {
+        if (bbIsBasketball(league.sport) || league.sport == "NHL"), league.nbaPgStarters != nil {
             let (_, constraints) = requirements(for: league)
             var mins: [String: Int] = [:]
             for req in constraints where req.label != "FLEX" { mins[req.label] = req.count }
@@ -692,7 +698,7 @@ enum BestBallLineupConfig {
     /// Minimum positions a roster must have by end of draft.
     static func draftMinimums(for sport: String, pitcherSlots: Int = 2, batterSlots: Int = 6, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, eplGK: Int = 1, eplDEF: Int = 3, eplMID: Int = 4, eplFWD: Int = 2) -> [String: Int] {
         switch sport {
-        case "NBA": return ["PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1]
+        case "NBA", "NCAAB": return ["PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1]
         case "NHL": return ["C": 2, "W": 2, "D": 2, "G": 1]
         case "EPL":
             var mins: [String: Int] = [:]
@@ -716,7 +722,7 @@ enum BestBallLineupConfig {
     /// Stat labels to display per sport
     static func statLabels(for sport: String, isPitcher: Bool = false) -> [String] {
         switch sport {
-        case "NBA": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
+        case "NBA", "NCAAB": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
         case "NHL": return ["G", "A", "SOG", "BS", "SV", "GA"]
         case "MLB" where isPitcher: return ["IP", "K", "ER", "W", "SV"]
         case "MLB": return ["H", "AB", "HR", "RBI", "R", "BB", "K", "SB"]
@@ -787,6 +793,9 @@ enum BestBallLineupConfig {
     /// new leagues always; older NBA/NFL/CFB/MLB leagues keep their model.
     static func scoringDescription(for sport: String, scoringMode: BestBallScoringMode = .normal, dk: Bool = true) -> String {
         switch sport {
+        case "NCAAB":
+            return scoringDescription(for: "NBA", scoringMode: scoringMode, dk: true)
+                .replacingOccurrences(of: "NBA Fantasy Points", with: "NCAAB Fantasy Points")
         case "NBA" where dk:
             return """
             NBA Fantasy Points:
@@ -1106,7 +1115,7 @@ nonisolated enum BestBallScoringEngine {
 
     nonisolated static func usesDKScoring(sport: String, createdAt: Date) -> Bool {
         switch sport {
-        case "NHL", "EPL": return true
+        case "NHL", "EPL", "NCAAB": return true
         case "NBA", "NFL", "CFB", "MLB": return createdAt >= dkScoringCutoff
         default: return false
         }
@@ -1517,7 +1526,7 @@ nonisolated enum BestBallBotDrafter {
         // NBA G / F groups each cover two starting spots, so allow 5.
         if let balanced = sorted.first(where: {
             let group = BestBallLineupConfig.draftGroup($0.position, sport: sport)
-            let cap = sport == "NBA" && group != "C" ? 5 : 3
+            let cap = bbIsBasketball(sport) && group != "C" ? 5 : 3
             return (pickedPositions[group] ?? 0) < cap
         }) {
             return balanced
@@ -1564,6 +1573,142 @@ nonisolated protocol BestBallWeeklyScoringProvider {
 extension BestBallWeeklyScoringProvider {
     func scoring(for league: BestBallLeague) -> BestBallWeeklyScoringProvider {
         scoring(dk: league.usesDKScoring)
+    }
+}
+
+// MARK: - NCAAB Pool
+
+/// Men's college basketball Best Ball pool: the power conferences (ESPN
+/// group IDs ACC 2, Big East 4, Big Ten 7, Big 12 8, SEC 23) plus
+/// perennial mid-major powers. The pool and weekly scoring use the same
+/// team set — scoring skips games without a pool team.
+nonisolated enum BestBallNCAAB {
+    static let powerConferenceIDs: Set<String> = ["2", "4", "7", "8", "23"]
+    /// Gonzaga, Saint Mary's, San Diego State, Memphis.
+    static let extraTeamIDs: Set<String> = ["2250", "2608", "21", "235"]
+    /// Per-game projection for a rostered player with no college stat line
+    /// (freshmen, redshirts) — below every proven rotation player.
+    static let unprovenProjection = 4.0
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cachedTeamIDs: Set<String>?
+    nonisolated(unsafe) private static var cachedProjections: [String: Double]?
+
+    /// The ESPN season year for the running/upcoming season ("2026-27" → 2027).
+    static var seasonYear: Int {
+        let cal = Calendar(identifier: .gregorian)
+        let year = cal.component(.year, from: Date())
+        return cal.component(.month, from: Date()) >= 7 ? year + 1 : year
+    }
+
+    /// Scoreboard event involves a pool team (competitor conferenceId or id).
+    static func isPoolEvent(_ event: [String: Any]) -> Bool {
+        let competitors = ((event["competitions"] as? [[String: Any]])?.first?["competitors"] as? [[String: Any]]) ?? []
+        return competitors.contains { c in
+            guard let team = c["team"] as? [String: Any] else { return false }
+            let id = team["id"] as? String ?? (team["id"] as? Int).map(String.init) ?? ""
+            let conf = team["conferenceId"] as? String ?? (team["conferenceId"] as? Int).map(String.init) ?? ""
+            return powerConferenceIDs.contains(conf) || extraTeamIDs.contains(id)
+        }
+    }
+
+    /// Team IDs from the core API's season group membership (this season,
+    /// then last — memberships publish over the summer).
+    static func poolTeamIDs(session: URLSession) async -> Set<String> {
+        if let cached = lock.withLock({ cachedTeamIDs }) { return cached }
+        for season in [seasonYear, seasonYear - 1] {
+            var ids = Set<String>()
+            await withTaskGroup(of: [String].self) { group in
+                for groupID in powerConferenceIDs {
+                    group.addTask {
+                        let urlString = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/seasons/\(season)/types/2/groups/\(groupID)/teams?limit=40"
+                        guard let url = URL(string: urlString),
+                              let (data, response) = try? await session.data(from: url),
+                              (response as? HTTPURLResponse)?.statusCode == 200,
+                              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let items = json["items"] as? [[String: Any]] else { return [] }
+                        return items.compactMap { item in
+                            guard let ref = item["$ref"] as? String,
+                                  let idPart = ref.split(separator: "?").first?.split(separator: "/").last else { return nil }
+                            return String(idPart)
+                        }
+                    }
+                }
+                for await batch in group { ids.formUnion(batch) }
+            }
+            if ids.count >= 50 {
+                ids.formUnion(extraTeamIDs)
+                lock.withLock { cachedTeamIDs = ids }
+                return ids
+            }
+        }
+        return []
+    }
+
+    /// DraftKings points per game ("ncaab-<id>" → pts) from ESPN's
+    /// by-athlete season averages: every power-conference player, plus the
+    /// national top scorers so transfers keep their mid-major production
+    /// (dampened 15% — it doesn't translate 1:1 against power schedules).
+    /// This season once it has a few games of data, else last season.
+    static func projections(session: URLSession) async -> [String: Double] {
+        if let cached = lock.withLock({ cachedProjections }) { return cached }
+        for (season, minGames) in [(seasonYear, 5), (seasonYear - 1, 3)] {
+            var power: [String: Double] = [:]
+            var national: [String: Double] = [:]
+            await withTaskGroup(of: (Bool, [String: Double]).self) { group in
+                for conf in powerConferenceIDs {
+                    group.addTask { (true, await fetchByAthlete(season: season, query: "conference=\(conf)&limit=300", minGames: minGames, session: session)) }
+                }
+                group.addTask { (false, await fetchByAthlete(season: season, query: "limit=400&sort=offensive.avgPoints:desc", minGames: minGames, session: session)) }
+                for await (isPower, batch) in group {
+                    if isPower { power.merge(batch) { a, _ in a } } else { national = batch }
+                }
+            }
+            guard power.count >= 300 else { continue }
+            var out = national.mapValues { $0 * 0.85 }
+            out.merge(power) { _, p in p }
+            lock.withLock { cachedProjections = out }
+            return out
+        }
+        return [:]
+    }
+
+    private static func fetchByAthlete(season: Int, query: String, minGames: Int, session: URLSession) async -> [String: Double] {
+        guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/statistics/byathlete?season=\(season)&seasontype=2&\(query)"),
+              let (data, response) = try? await session.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let categories = json["categories"] as? [[String: Any]],
+              let athletes = json["athletes"] as? [[String: Any]] else { return [:] }
+        // Column names live once at the top; each athlete carries values.
+        var names: [String: [String]] = [:]
+        for c in categories {
+            if let n = c["name"] as? String, let cols = c["names"] as? [String] { names[n] = cols }
+        }
+        var out: [String: Double] = [:]
+        for row in athletes {
+            guard let athlete = row["athlete"] as? [String: Any],
+                  let id = athlete["id"] as? String ?? (athlete["id"] as? Int).map(String.init),
+                  let cats = row["categories"] as? [[String: Any]] else { continue }
+            var v: [String: Double] = [:]
+            for c in cats {
+                guard let n = c["name"] as? String, let cols = names[n], let totals = c["totals"] as? [String] else { continue }
+                for (col, val) in zip(cols, totals) { v[col] = Double(val) }
+            }
+            let gp = v["gamesPlayed"] ?? 0
+            guard gp >= Double(minGames) else { continue }
+            let perGame = (v["avgPoints"] ?? 0)
+                + 0.5 * (v["avgThreePointFieldGoalsMade"] ?? 0)
+                + 1.25 * (v["avgRebounds"] ?? 0)
+                + 1.5 * (v["avgAssists"] ?? 0)
+                + 2 * (v["avgSteals"] ?? 0)
+                + 2 * (v["avgBlocks"] ?? 0)
+                - 0.5 * (v["avgTurnovers"] ?? 0)
+                + 1.5 * (v["doubleDouble"] ?? 0) / gp
+                + 3 * (v["tripleDouble"] ?? 0) / gp
+            out["ncaab-\(id)"] = (perGame * 10).rounded() / 10
+        }
+        return out
     }
 }
 
@@ -1669,6 +1814,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
     @concurrent func fetchPlayers(sport: String, cfbPool: String? = nil) async throws -> [BestBallPlayer] {
         switch sport {
         case "NBA": return try await fetchSportPlayers(sport: "basketball", league: "nba", sportName: "NBA", teamLimit: 30)
+        case "NCAAB": return try await fetchNCAABPlayers()
         case "NHL": return try await fetchSportPlayers(sport: "hockey", league: "nhl", sportName: "NHL", teamLimit: 32)
         case "MLB": return try await fetchSportPlayers(sport: "baseball", league: "mlb", sportName: "MLB", teamLimit: 30)
         case "NFL": return try await fetchSportPlayers(sport: "football", league: "nfl", sportName: "NFL", teamLimit: 32)
@@ -2666,6 +2812,40 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
         return floor + clamped * (ceiling - floor) + jitter
     }
 
+    // MARK: - NCAAB (men's college basketball)
+
+    /// Power-conference + mid-major-power rosters (~80 teams), projected
+    /// from per-game production. ~360 D1 programs is far too many rosters
+    /// to pull, and the long tail has no fantasy relevance.
+    private func fetchNCAABPlayers() async throws -> [BestBallPlayer] {
+        let sport = "basketball", league = "mens-college-basketball"
+        async let projectionsTask = BestBallNCAAB.projections(session: session)
+        let ids = await BestBallNCAAB.poolTeamIDs(session: session)
+        guard !ids.isEmpty else { throw URLError(.cannotLoadFromNetwork) }
+        let teamList = try await fetchTeamsPage(sport: sport, league: league, query: "limit=1000")
+            .filter { ids.contains($0.id) }
+        var players: [BestBallPlayer] = []
+        await withTaskGroup(of: [BestBallPlayer].self) { group in
+            for team in teamList {
+                group.addTask {
+                    (try? await self.fetchRoster(sport: sport, league: league, teamID: team.id, teamAbbr: team.abbreviation, sportName: "NCAAB", ratings: [:])) ?? []
+                }
+            }
+            for await roster in group { players.append(contentsOf: roster) }
+        }
+        let projections = await projectionsTask
+        return deduplicatePlayers(players).map { p in
+            let perGame = projections[p.id]
+            var player = BestBallPlayer(
+                id: p.id, name: p.name, team: p.team, position: p.position,
+                projectedPoints: perGame ?? BestBallNCAAB.unprovenProjection,
+                sport: "NCAAB", lastSeasonHR: 0
+            )
+            player.avgPointsPerMatch = perGame
+            return player
+        }
+    }
+
     private func deduplicatePlayers(_ players: [BestBallPlayer]) -> [BestBallPlayer] {
         var seen = Set<String>()
         return players.filter { seen.insert($0.id).inserted }
@@ -3100,7 +3280,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             for d in dates {
                 let dateKey = formatter.string(from: d)
                 group.addTask {
-                    let extra = sport == "CFB" ? "&groups=80&limit=400" : ""
+                    let extra = sport == "CFB" ? "&groups=80&limit=400" : sport == "NCAAB" ? "&groups=50&limit=400" : ""
                     guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/\(leaguePath)/scoreboard?dates=\(dateKey)\(extra)") else {
                         return (dateKey, [], false, false)
                     }
@@ -3110,7 +3290,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         return (dateKey, [], false, false)
                     }
                     var final = true
-                    for event in events {
+                    // NCAAB: ~150 D1 games a night; only games with a pool
+                    // team can hold a rostered player.
+                    for event in events where sport != "NCAAB" || BestBallNCAAB.isPoolEvent(event) {
                         let competition = (event["competitions"] as? [[String: Any]])?.first
                         let status = competition?["status"] as? [String: Any] ?? event["status"] as? [String: Any]
                         if (status?["type"] as? [String: Any])?["state"] as? String != "post" { final = false }
@@ -3131,7 +3313,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                 }
             }
         }
-        if sport == "CFB" && !boardsAvailable { throw URLError(.cannotLoadFromNetwork) }
+        if (sport == "CFB" || sport == "NCAAB") && !boardsAvailable { throw URLError(.cannotLoadFromNetwork) }
 
         // Phase 2: Fetch all box scores concurrently
         struct BoxScoreResult: Sendable {
@@ -3350,6 +3532,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
     private func espnPaths(for sport: String) -> (String, String) {
         switch sport {
         case "NBA": return ("basketball", "nba")
+        case "NCAAB": return ("basketball", "mens-college-basketball")
         case "NHL": return ("hockey", "nhl")
         case "MLB": return ("baseball", "mlb")
         case "NFL": return ("football", "nfl")
@@ -3658,7 +3841,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
         }
 
         switch sport {
-        case "NBA" where dk:
+        case "NBA" where dk, "NCAAB":
             // "3PT" is "made-attempted" ("3-7"), so it never parses as a number.
             let threes = Int(raw("3PT").split(separator: "-").first ?? "") ?? 0
             return BestBallScoringEngine.nbaDKFantasyPoints(
@@ -3806,6 +3989,7 @@ enum BestBallSeasonHelper {
     static func seasonProjection(_ projectedPoints: Double, sport: String) -> Double {
         switch sport {
         case "NBA": return projectedPoints / 3.5 * 82
+        case "NCAAB": return projectedPoints * 31   // per-game projection
         case "MLB": return projectedPoints * Double(totalWeeks(for: "MLB"))
         case "NFL": return projectedPoints * 17
         case "CFB": return projectedPoints * 12
@@ -3818,6 +4002,7 @@ enum BestBallSeasonHelper {
     static func totalWeeks(for sport: String) -> Int {
         switch sport {
         case "NBA": return 24
+        case "NCAAB": return 18   // Mon Nov 2 → Sun Mar 7; conference tournaments excluded
         case "NHL": return 26
         case "MLB": return 26
         case "NFL": return 18
@@ -3845,7 +4030,7 @@ enum BestBallSeasonHelper {
                 return "\(year - 1)-\(String(year).suffix(2))"
             }
             return "\(year)-\(String(year + 1).suffix(2))"
-        case "NBA", "NHL":
+        case "NBA", "NHL", "NCAAB":
             // Oct–Jun: same logic as before. Jul–Sep is off-season →
             // upcoming season starts in Oct of current year.
             if month >= 7 {
@@ -3951,6 +4136,11 @@ enum BestBallSeasonHelper {
             // NBA runs Oct→Apr. If before July, the season started last October.
             let startYear = month < 7 ? year - 1 : year
             return mondayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 10, day: 22)) ?? Date(), calendar: calendar)
+        case "NCAAB":
+            // Men's college basketball opens the first Monday of November
+            // (2026: Nov 2). Before July the season began last November.
+            let startYear = month < 7 ? year - 1 : year
+            return mondayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 11, day: 1)) ?? Date(), calendar: calendar)
         case "NHL":
             // 2026-27 regular season opens Mon Sep 28 (ESPN season 2027). Before
             // July the running season began the previous autumn.

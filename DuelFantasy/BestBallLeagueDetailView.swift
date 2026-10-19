@@ -617,7 +617,7 @@ struct BestBallLeagueDetailView: View {
 
     private func sportIcon(_ sport: String) -> String {
         switch sport {
-        case "NBA": return "basketball"
+        case "NBA", "NCAAB": return "basketball"
         case "NHL": return "hockey.puck"
         case "MLB": return "baseball"
         case "NFL", "CFB": return "football"
@@ -727,12 +727,12 @@ private struct CommishSettingsSheet: View {
         // NHL was 2C/2W/2D/1G + (starters − 7) FLEX.
         let legacyStarters = league.pitcherSlots + league.batterSlots
         let configured = league.nbaPgStarters != nil
-        _editNbaPG = State(initialValue: league.sport == "NBA" ? (league.nbaPgStarters ?? 1) : 1)
-        _editNbaSG = State(initialValue: league.sport == "NBA" ? (league.nbaSgStarters ?? 1) : 1)
-        _editNbaSF = State(initialValue: league.sport == "NBA" ? (league.nbaSfStarters ?? 1) : 1)
-        _editNbaPF = State(initialValue: league.sport == "NBA" ? (league.nbaPfStarters ?? 1) : 1)
-        _editNbaC = State(initialValue: league.sport == "NBA" ? (league.nbaCStarters ?? 1) : 1)
-        _editNbaFLEX = State(initialValue: league.sport == "NBA" ? (league.nbaFlexStarters ?? max(0, legacyStarters - 5)) : 3)
+        _editNbaPG = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaPgStarters ?? 1) : 1)
+        _editNbaSG = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaSgStarters ?? 1) : 1)
+        _editNbaSF = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaSfStarters ?? 1) : 1)
+        _editNbaPF = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaPfStarters ?? 1) : 1)
+        _editNbaC = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaCStarters ?? 1) : 1)
+        _editNbaFLEX = State(initialValue: bbIsBasketball(league.sport) ? (league.nbaFlexStarters ?? max(0, legacyStarters - 5)) : 3)
         _editNhlC = State(initialValue: league.sport == "NHL" && configured ? (league.nbaPgStarters ?? 2) : 2)
         _editNhlW = State(initialValue: league.sport == "NHL" && configured ? (league.nbaSgStarters ?? 2) : 2)
         _editNhlD = State(initialValue: league.sport == "NHL" && configured ? (league.nbaSfStarters ?? 2) : 2)
@@ -804,7 +804,7 @@ private struct CommishSettingsSheet: View {
                                     if league.sport == "EPL" {
                                         return editEplGK + editEplDEF + editEplMID + editEplFWD + editEplFLEX
                                     }
-                                    if league.sport == "NBA" { return editNbaStarters }
+                                    if bbIsBasketball(league.sport) { return editNbaStarters }
                                     if league.sport == "NHL" { return editNhlStarters }
                                     return editPitcherSlots + editBatterSlots
                                 }()
@@ -1007,7 +1007,7 @@ private struct CommishSettingsSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                    } else if league.sport == "NBA" {
+                    } else if bbIsBasketball(league.sport) {
                         settingsCard(title: "Starting Lineup") {
                             let isEditable = league.status == "open"
                             nflLineupConfigStepper(label: "PG",   value: $editNbaPG,   range: 0...3, editable: isEditable)
@@ -1182,7 +1182,7 @@ private struct CommishSettingsSheet: View {
                                     effectiveRoster = max(effectiveRoster, starters)
                                 } else if league.sport == "EPL" {
                                     effectiveRoster = max(effectiveRoster, editEplGK + editEplDEF + editEplMID + editEplFWD + editEplFLEX)
-                                } else if league.sport == "NBA" {
+                                } else if bbIsBasketball(league.sport) {
                                     effectiveRoster = max(effectiveRoster, editNbaStarters)
                                 } else if league.sport == "NHL" {
                                     effectiveRoster = max(effectiveRoster, editNhlStarters)
@@ -1190,7 +1190,7 @@ private struct CommishSettingsSheet: View {
                                 // Lineup shape is pre-draft only (rosters are drafted
                                 // against it). NHL persists on the nba_* columns.
                                 let lineupEditable = league.status == "open"
-                                let isNBA = league.sport == "NBA", isNHL = league.sport == "NHL"
+                                let isNBA = bbIsBasketball(league.sport), isNHL = league.sport == "NHL"
                                 await viewModel.updateLeagueSettings(
                                     leagueID: leagueID,
                                     title: editTitle.trimmingCharacters(in: .whitespacesAndNewlines),

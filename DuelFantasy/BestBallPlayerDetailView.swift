@@ -55,7 +55,7 @@ struct BestBallPlayerDetailSheet: View {
         case "NFL", "CFB": return month <= 2 ? year - 1 : year
         // NBA/NHL seasons are keyed by the year they END, and both roll
         // over in the autumn (Oct/Sep respectively).
-        case "NBA": return month >= 10 ? year + 1 : year
+        case "NBA", "NCAAB": return month >= 10 ? year + 1 : year
         case "NHL": return month >= 9 ? year + 1 : year
         case "EPL": return month >= 7 ? year : year - 1   // labeled by August start year
         default: return year
@@ -132,6 +132,7 @@ struct BestBallPlayerDetailSheet: View {
                     let logLimit: Int = {
                         switch sport {
                         case "NBA", "NHL": return 90
+                        case "NCAAB": return 45
                         case "MLB": return 170
                         case "NFL", "CFB": return 25
                         default: return 45
@@ -273,7 +274,7 @@ struct BestBallPlayerDetailSheet: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: sport == "NBA" || sport == "NHL" || sport == "EPL" ? 180 : 140)
+                .frame(width: bbIsBasketball(sport) || sport == "NHL" || sport == "EPL" ? 180 : 140)
             }
 
             if isLoading {
@@ -334,7 +335,7 @@ struct BestBallPlayerDetailSheet: View {
             // CFB logs carry no targets — drop the column rather than a row of dashes.
             return GameLogColumn.football(position: player.position, fumbles: { self.fumbles($0) })
                 .filter { sport == "NFL" || $0.label != "TGT" }
-        case "NBA":
+        case "NBA", "NCAAB":
             return [
                 GameLogColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
                 GameLogColumn(label: "PTS", value: { Double($0.points) }),
@@ -405,7 +406,7 @@ struct BestBallPlayerDetailSheet: View {
             pick = player.position.uppercased() == "QB"
                 ? ["PaYD", "PaTD", "RuYD", "RuTD"]
                 : (player.position.uppercased() == "RB" ? ["CAR", "RuYD", "REC", "ReYD"] : ["TGT", "REC", "ReYD", "ReTD"])
-        case "NBA": pick = ["PTS", "REB", "AST"]
+        case "NBA", "NCAAB": pick = ["PTS", "REB", "AST"]
         case "MLB": pick = isMLBPitcher ? ["IP", "K", "ER"] : ["H", "HR", "RBI", "R"]
         case "NHL": pick = isGoalie ? ["SV", "GA"] : ["G", "A", "SOG"]
         case "EPL":
@@ -488,7 +489,7 @@ struct BestBallPlayerDetailSheet: View {
 
     private func seasonLabel(_ season: Int) -> String {
         // NBA/NHL seasons span two calendar years; label as "2025-26".
-        if sport == "NBA" || sport == "NHL" {
+        if bbIsBasketball(sport) || sport == "NHL" {
             return "\(season - 1)-\(String(season).suffix(2))"
         }
         // EPL also spans two years but is keyed by its August start year.

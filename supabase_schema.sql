@@ -1783,3 +1783,13 @@ create policy device_tokens_delete_own on public.device_tokens for delete to aut
 grant select, insert, update, delete on table public.device_tokens to authenticated, service_role;
 
 select pg_notify('pgrst', 'reload schema');
+
+
+-- ============================================================
+-- NCAAB Best Ball (Oct 2026): allow 'NCAAB' as a bestball sport.
+-- ============================================================
+alter table public.bestball_leagues drop constraint if exists bestball_leagues_sport_check;
+alter table public.bestball_leagues add constraint bestball_leagues_sport_check
+  check (sport in ('NBA', 'MLB', 'NFL', 'CFB', 'EPL', 'NHL', 'NCAAB'));
+
+select pg_notify('pgrst', 'reload schema');

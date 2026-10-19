@@ -88,6 +88,7 @@ struct BestBallRosterView: View {
         switch sport {
         case "NFL", "CFB": order = ["QB", "RB", "FB", "WR", "TE", "K"]
         case "NBA": order = ["PG", "SG", "SF", "PF", "C"]
+        case "NCAAB": order = ["PG", "SG", "G", "SF", "PF", "F", "C"]
         case "NHL": order = ["C", "W", "D", "G"]
         case "MLB": order = ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF", "DH"]
         case "EPL": order = ["GK", "DEF", "MID", "FWD"]
@@ -631,6 +632,7 @@ struct BestBallRosterView: View {
                 }
                 let label: String = {
                     if sport == "NHL" { return fx.period > 3 ? "OT" : "P\(max(1, fx.period))" }
+                    if sport == "NCAAB" { return fx.period > 2 ? "OT" : (fx.period <= 1 ? "1H" : "2H") }
                     return fx.period > 4 ? "OT" : "Q\(max(1, fx.period))"
                 }()
                 return ("\(label) \(fx.clock)\(score)", true)
@@ -694,7 +696,7 @@ struct BestBallRosterView: View {
         // NHL/NBA leagues are positional too (C/W/D/G or PG…C + FLEX) —
         // label their scored starters by slot; they still show no projected
         // lineup before the week has scores.
-        guard sport == "NFL" || sport == "CFB" || sport == "EPL" || ((sport == "NHL" || sport == "NBA") && hasScores),
+        guard sport == "NFL" || sport == "CFB" || sport == "EPL" || ((sport == "NHL" || bbIsBasketball(sport)) && hasScores),
               let league = viewModel.currentLeague else {
             // Other sports keep the old behavior: no starters until scored.
             return hasScores ? candidates.map { ($0, nil) } : []

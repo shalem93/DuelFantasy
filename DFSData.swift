@@ -8475,6 +8475,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
     private static func parsePlayerID(_ playerID: String) -> (espnID: String, sportPath: String) {
         if playerID.hasPrefix("ncaam-") {
             return (String(playerID.dropFirst(6)), "basketball/mens-college-basketball")
+        } else if playerID.hasPrefix("ncaab-") {
+            // Best Ball NCAAB ids.
+            return (String(playerID.dropFirst(6)), "basketball/mens-college-basketball")
         } else if playerID.hasPrefix("wnba-") {
             return (String(playerID.dropFirst(5)), "basketball/wnba")
         } else if playerID.hasPrefix("nba-") {

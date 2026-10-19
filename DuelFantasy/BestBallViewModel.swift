@@ -841,7 +841,7 @@ final class BestBallViewModel {
         guard isSportJoinable(sport) else { return false }
         // NBA/NHL open for drafting from Sep 15 — rosters are set, camps
         // are on, and the user asked to draft ahead of tip-off / puck drop.
-        if sport == "NBA" || sport == "NHL" {
+        if bbIsBasketball(sport) || sport == "NHL" {
             let calendar = Calendar(identifier: .gregorian)
             let year = calendar.component(.year, from: Date())
             let opens = calendar.date(from: DateComponents(year: year, month: 9, day: 15)) ?? Date()
@@ -2346,6 +2346,7 @@ final class BestBallViewModel {
         case "MLB": sportPath = "baseball/mlb"
         case "NHL": sportPath = "hockey/nhl"
         case "NBA": sportPath = "basketball/nba"
+        case "NCAAB": sportPath = "basketball/mens-college-basketball"
         default: sportPath = nil
         }
         // The map is keyed by team abbreviation and shared across leagues:
@@ -2386,7 +2387,7 @@ final class BestBallViewModel {
         // stay current; a different window always fetches.
         if dayFixturesKey == key, let at = dayFixturesFetchedAt, Date().timeIntervalSince(at) < 60 { return }
         // CFB scoreboard defaults to Top 25 — groups=80 covers all of FBS.
-        let extra = league.sport == "CFB" ? "&groups=80&limit=400" : "&limit=100"
+        let extra = league.sport == "CFB" ? "&groups=80&limit=400" : league.sport == "NCAAB" ? "&groups=50&limit=400" : "&limit=100"
         let path = sportPath
         let events: [[String: Any]] = await withTaskGroup(of: [[String: Any]].self) { group in
             for dateKey in dateKeys {
