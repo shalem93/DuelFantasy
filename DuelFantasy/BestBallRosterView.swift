@@ -203,6 +203,11 @@ struct BestBallRosterView: View {
                 }
                 .padding(16)
             }
+            // Pull to refresh lives on the player list only. Attached to
+            // the whole view, the refresh action reached the horizontal
+            // MON–SUN strip's ScrollView too, so the strip could be dragged
+            // down out of its frame.
+            .refreshable { await viewModel.refreshSelectedWeekScores() }
         }
         .navigationTitle(memberName)
         .navigationBarTitleDisplayMode(.inline)

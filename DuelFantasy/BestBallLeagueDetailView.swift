@@ -189,7 +189,6 @@ struct BestBallLeagueDetailView: View {
             case .myTeam:
                 if let myID = viewModel.myMemberID {
                     BestBallRosterView(viewModel: viewModel, memberID: myID)
-                        .refreshable { await viewModel.refreshSelectedWeekScores() }
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "person.crop.rectangle.stack")

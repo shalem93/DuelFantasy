@@ -1113,7 +1113,7 @@ nonisolated enum BestBallScoringEngine {
     /// would mix two formulas inside one league's standings.
     nonisolated static let dkScoringCutoff = Date(timeIntervalSince1970: 1_792_324_800) // 2026-10-18 12:00 UTC
     /// NBA leagues hadn't scored a week at the switch (league Week 1 is
-    /// Oct 26), so every 2026-27 league goes DK — Wootton nba (Oct 5) too.
+    /// opening night, Oct 20), so every 2026-27 league goes DK — Wootton nba (Oct 5) too.
     nonisolated static let nbaDKScoringCutoff = Date(timeIntervalSince1970: 1_785_542_400) // 2026-08-01 00:00 UTC
 
     nonisolated static func dkCutoff(sport: String) -> Date {
@@ -4008,7 +4008,7 @@ enum BestBallSeasonHelper {
 
     static func totalWeeks(for sport: String) -> Int {
         switch sport {
-        case "NBA": return 24
+        case "NBA": return 25   // short opening week (Tue Oct 20 → Sun Oct 25) + 24 Mon–Sun weeks → Apr 11
         case "NCAAB": return 18   // Mon Nov 2 → Sun Mar 7; conference tournaments excluded
         case "NHL": return 26
         case "MLB": return 26
@@ -4098,9 +4098,9 @@ enum BestBallSeasonHelper {
             return (weekStart, weekEnd)
         }
 
-        if sport == "MLB" {
-            // MLB: Week 1 is a short opening week ending on Sunday.
-            // Week 2+ are standard Mon–Sun.
+        if sport == "MLB" || sport == "NBA" {
+            // MLB/NBA: Week 1 is a short opening week (opening day through
+            // Sunday). Week 2+ are standard Mon–Sun.
             let firstSunday = sundayOnOrAfter(seasonStart, calendar: calendar)
             if week == 1 {
                 return (seasonStart, firstSunday)
@@ -4141,8 +4141,10 @@ enum BestBallSeasonHelper {
         switch sport {
         case "NBA":
             // NBA runs Oct→Apr. If before July, the season started last October.
+            // Week 1 starts on opening night, the Tuesday on or after Oct 19
+            // (2026: Tue Oct 20), and runs to that Sunday.
             let startYear = month < 7 ? year - 1 : year
-            return mondayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 10, day: 22)) ?? Date(), calendar: calendar)
+            return tuesdayOnOrAfter(calendar.date(from: DateComponents(year: startYear, month: 10, day: 19)) ?? Date(), calendar: calendar)
         case "NCAAB":
             // Men's college basketball opens the first Monday of November
             // (2026: Nov 2). Before July the season began last November.
@@ -4205,7 +4207,9 @@ enum BestBallSeasonHelper {
     }
 
     /// The moment new joins/creates close for a sport. Usually the week-1
-    /// anchor date, but EPL's anchor is the MONDAY of opening week while
+    /// anchor date, but NBA stays open through its short opening week
+    /// (closes the Monday week 2 starts), as it did before week 1 moved
+    /// up to opening night. And EPL's anchor is the MONDAY of opening week while
     /// the first match is that FRIDAY evening — joining Tue–Thu of opening
     /// week is fine (nothing has scored yet). Closing at the Monday anchor
     /// hid EPL from Browse four days before a ball was kicked.
@@ -4215,6 +4219,9 @@ enum BestBallSeasonHelper {
             let calendar = Calendar(identifier: .gregorian)
             // Friday of opening week, ~kickoff time (early evening UK).
             return calendar.date(byAdding: DateComponents(day: 4, hour: 14), to: start) ?? start
+        }
+        if sport == "NBA" {
+            return weekDateRangeRaw(sport: sport, week: 2).start
         }
         return start
     }
@@ -4236,7 +4243,7 @@ enum BestBallSeasonHelper {
             return 1
         }
 
-        if sport == "MLB" {
+        if sport == "MLB" || sport == "NBA" {
             // Week 1 ends on the first Sunday after season start.
             // Week 2+ are standard Mon-Sun.
             let seasonStart = seasonStartDate(for: sport)
@@ -4263,6 +4270,13 @@ enum BestBallSeasonHelper {
         let weekday = calendar.component(.weekday, from: date)
         // weekday: 1=Sun, 2=Mon, ...
         let daysToAdd = weekday == 2 ? 0 : ((9 - weekday) % 7)
+        return calendar.date(byAdding: .day, value: daysToAdd, to: date) ?? date
+    }
+
+    private static func tuesdayOnOrAfter(_ date: Date, calendar: Calendar) -> Date {
+        let weekday = calendar.component(.weekday, from: date)
+        // weekday: 3=Tue
+        let daysToAdd = (10 - weekday) % 7
         return calendar.date(byAdding: .day, value: daysToAdd, to: date) ?? date
     }
 
