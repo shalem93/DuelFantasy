@@ -459,6 +459,17 @@ nonisolated struct DFSShowdownPriceCurve {
         (6500, 9400), (7000, 9800), (7500, 10200), (8000, 10600), (8500, 10800)
     ]
 
+    /// Soccer (EPL/UCL/WC) fit from 125 real DK pairs on Oct 20 2026 (UCL
+    /// SAB-BVB and LIV-VIL showdowns vs that day's UCL classic slates):
+    /// $3,000 floor, ≈1.2× through the bottom, ≈1.3× in the middle, and hard
+    /// compression at the top — DK's priciest showdown player was ~$11K
+    /// both times, so a $10.4K classic star is ~$11.1K, not ×1.27 = $13.1K.
+    static let soccerStaticAnchors: [(classic: Int, showdown: Int)] = [
+        (2500, 3000), (3250, 3400), (3750, 3900), (4250, 4600), (4750, 5400),
+        (5250, 6300), (5750, 6900), (6250, 8200), (6750, 8800), (7250, 9400),
+        (7750, 9800), (8250, 10300), (8750, 10500), (9700, 10900), (11500, 11600)
+    ]
+
     /// Fit from the day's pairs; fewer than `minPairs` → static anchors.
     init(pairs: [(classic: Int, showdown: Int)], floor: Int = 2000, minPairs: Int = 40,
          fallback: [(classic: Int, showdown: Int)] = DFSShowdownPriceCurve.nhlStaticAnchors) {
@@ -511,6 +522,10 @@ func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
     // MLB uses a dedicated conversion — see mlbShowdownSalary()
     if league == "MLB" {
         return mlbShowdownSalary(from: mainSalary)
+    }
+    if league == "EPL" || league == "UCL" || league == "WC" {
+        return DFSShowdownPriceCurve(pairs: [], floor: 3000, fallback: DFSShowdownPriceCurve.soccerStaticAnchors)
+            .price(classic: mainSalary)
     }
 
     let mainSlots: Double
