@@ -282,8 +282,13 @@ struct DFSPlayerDetailView: View {
             Text(value)
                 .font(.title3.weight(.bold).monospacedDigit())
                 .foregroundStyle(highlight ? brandPurple : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
-        .frame(minWidth: 60)
+        // Share the row instead of a 60pt floor: six NHL skater stats
+        // (360pt) overflowed the card and widened the whole sheet past the
+        // screen edges.
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Game Log
