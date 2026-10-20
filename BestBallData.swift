@@ -722,7 +722,8 @@ enum BestBallLineupConfig {
     /// Stat labels to display per sport
     static func statLabels(for sport: String, isPitcher: Bool = false) -> [String] {
         switch sport {
-        case "NBA", "NCAAB": return ["PTS", "REB", "AST", "STL", "BLK", "TO"]
+        // Pages of five: PTS REB AST 3PM STL, then STL BLK TO DD TD.
+        case "NBA", "NCAAB": return ["PTS", "REB", "AST", "3PM", "STL", "BLK", "TO", "DD", "TD"]
         case "NHL": return ["G", "A", "SOG", "BS", "SV", "GA"]
         case "MLB" where isPitcher: return ["IP", "K", "ER", "W", "SV"]
         case "MLB": return ["H", "AB", "HR", "RBI", "R", "BB", "K", "SB"]
@@ -3219,6 +3220,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
 
                             // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
                             if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
+                            if bbIsBasketball(sport) { Self.addBasketballDerivedStats(&lookup, labels: labels, stats: stats) }
                             var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats, dk: dkScoring,
                                                                  athlete: athlete, groupSize: athletes.count,
                                                                  gameFinal: Self.summaryIsFinal(json))
@@ -3418,6 +3420,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 }
                                 // NHL "S" is shots on goal; the "SOG" column is always 0 — show S.
                                 if sport == "NHL", let shots = lookup["S"] { lookup["SOG"] = shots }
+                                if bbIsBasketball(sport) { Self.addBasketballDerivedStats(&lookup, labels: labels, stats: stats) }
                                 var fpts = Self.computeFantasyPoints(sport: sport, labels: labels, stats: stats, dk: dkScoring,
                                                                      athlete: athlete, groupSize: athletes.count,
                                                                      gameFinal: Self.summaryIsFinal(json))
@@ -3740,6 +3743,18 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
     /// (0.14/yd) and paid every TD as a 4-point pass TD. Parse per category
     /// into prefixed keys, then score each athlete ONCE per game.
     /// True once the summary's game is final.
+    /// Display-only basketball columns: 3PM ("3PT" is "made-attempted"
+    /// text, so it parses as 0) and DD/TD as 1/0 per game — they sum to
+    /// weekly counts in the merge.
+    nonisolated static func addBasketballDerivedStats(_ lookup: inout [String: Double], labels: [String], stats: [String]) {
+        if let i = labels.firstIndex(of: "3PT"), i < stats.count {
+            lookup["3PM"] = Double(stats[i].split(separator: "-").first ?? "") ?? 0
+        }
+        let cats = ["PTS", "REB", "AST", "STL", "BLK"].filter { (lookup[$0] ?? 0) >= 10 }.count
+        lookup["DD"] = cats >= 2 ? 1 : 0
+        lookup["TD"] = cats >= 3 ? 1 : 0
+    }
+
     private nonisolated static func summaryIsFinal(_ json: [String: Any]) -> Bool {
         let comp = ((json["header"] as? [String: Any])?["competitions"] as? [[String: Any]])?.first
         let state = ((comp?["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String

@@ -166,3 +166,81 @@ enum DFSStatChipBuilder {
         return chips
     }
 }
+
+/// Basketball expanded-lineup box score, two pages: PTS REB AST STL BLK,
+/// then 3PM TO DD TD. Shared by the live contest and settled standings.
+enum DFSHoopsBox {
+    static func columns(page: Int) -> [(label: String, width: CGFloat)] {
+        page == 0
+            ? [("PTS", 28), ("REB", 28), ("AST", 28), ("STL", 24), ("BLK", 24)]
+            : [("3PM", 28), ("TO", 28), ("DD", 28), ("TD", 28)]
+    }
+
+    static func value(_ label: String, _ s: DFSPlayerLiveStats) -> String {
+        let doubles = [s.points, s.rebounds, s.assists, s.steals, s.blocks].filter { $0 >= 10 }.count
+        switch label {
+        case "PTS": return "\(s.points)"
+        case "REB": return "\(s.rebounds)"
+        case "AST": return "\(s.assists)"
+        case "STL": return "\(s.steals)"
+        case "BLK": return "\(s.blocks)"
+        case "3PM": return "\(s.threePM)"
+        case "TO": return "\(s.turnovers)"
+        case "DD": return doubles >= 2 ? "✓" : "-"
+        case "TD": return doubles >= 3 ? "✓" : "-"
+        default: return "-"
+        }
+    }
+}
+
+/// Header: ‹ labels ›. Rows: blank space where the chevrons sit so the
+/// columns line up.
+struct DFSHoopsHeader: View {
+    @Binding var page: Int
+    private let brandPurple = Color(red: 0.48, green: 0.23, blue: 0.93)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            chevron(left: true)
+            ForEach(DFSHoopsBox.columns(page: page), id: \.label) { col in
+                Text(col.label).frame(width: col.width, alignment: .trailing)
+            }
+            chevron(left: false)
+        }
+    }
+
+    private func chevron(left: Bool) -> some View {
+        let enabled = left ? page > 0 : page < 1
+        return Button {
+            Haptics.light()
+            withAnimation(.easeInOut(duration: 0.15)) { page = left ? 0 : 1 }
+        } label: {
+            Image(systemName: left ? "chevron.left" : "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(enabled ? brandPurple : Color(.systemGray4))
+                .frame(width: 14, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}
+
+struct DFSHoopsCells: View {
+    let page: Int
+    let text: (String) -> String
+    private let brandPurple = Color(red: 0.48, green: 0.23, blue: 0.93)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 14, height: 1)
+            ForEach(DFSHoopsBox.columns(page: page), id: \.label) { col in
+                let t = text(col.label)
+                Text(t)
+                    .foregroundStyle(t == "✓" ? brandPurple : Color.primary)
+                    .frame(width: col.width, alignment: .trailing)
+            }
+            Color.clear.frame(width: 14, height: 1)
+        }
+    }
+}

@@ -336,6 +336,8 @@ struct DFSPastStandingsView: View {
     @State private var leaderboardPageSize: Int = 25
     /// Player whose game log sheet is open (tap a name in an expanded lineup).
     @State private var inspectedPlayer: DFSPlayer? = nil
+    /// Basketball box-score page in expanded lineups (see DFSHoopsBox).
+    @State private var hoopsStatPage = 0
 
     // Cached maps — rebuilt only when the underlying data changes
     @State private var cachedResultByEntryID: [UUID: DFSTournamentResultRecord] = [:]
@@ -925,16 +927,7 @@ struct DFSPastStandingsView: View {
         HStack(spacing: 0) {
             Text("PLAYER")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("PTS")
-                .frame(width: 30, alignment: .trailing)
-            Text("REB")
-                .frame(width: 30, alignment: .trailing)
-            Text("AST")
-                .frame(width: 30, alignment: .trailing)
-            Text("STL")
-                .frame(width: 28, alignment: .trailing)
-            Text("BLK")
-                .frame(width: 28, alignment: .trailing)
+            DFSHoopsHeader(page: $hoopsStatPage)
             Text("FPTS")
                 .frame(width: 38, alignment: .trailing)
         }
@@ -992,22 +985,9 @@ struct DFSPastStandingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let stats {
-                    Text("\(stats.points)")
-                        .frame(width: 30, alignment: .trailing)
-                    Text("\(stats.rebounds)")
-                        .frame(width: 30, alignment: .trailing)
-                    Text("\(stats.assists)")
-                        .frame(width: 30, alignment: .trailing)
-                    Text("\(stats.steals)")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("\(stats.blocks)")
-                        .frame(width: 28, alignment: .trailing)
+                    DFSHoopsCells(page: hoopsStatPage) { DFSHoopsBox.value($0, stats) }
                 } else {
-                    Text("-").frame(width: 30, alignment: .trailing)
-                    Text("-").frame(width: 30, alignment: .trailing)
-                    Text("-").frame(width: 30, alignment: .trailing)
-                    Text("-").frame(width: 28, alignment: .trailing)
-                    Text("-").frame(width: 28, alignment: .trailing)
+                    DFSHoopsCells(page: hoopsStatPage) { _ in "-" }
                 }
 
                 Text(String(format: "%.1f", fpts))
