@@ -46,7 +46,7 @@ import SwiftUI
             case .pga:
                 return mmdd >= 105 && mmdd <= 825        // The Sentry → Tour Championship (fall series demoted)
             case .nba:
-                return mmdd >= 1021 || mmdd <= 613       // preseason → Finals (2026 title decided Jun 13)
+                return mmdd >= 1015 || mmdd <= 613       // opening week (2026 opener Oct 20) → Finals (2026 title decided Jun 13)
             case .nhl:
                 return mmdd >= 1007 || mmdd <= 613       // preseason → Cup (2026 Cup decided Jun 13)
             case .mlb:
