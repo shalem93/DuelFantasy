@@ -1031,6 +1031,11 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
 
         let teamRefs = Array(uniqueTeams(from: events).prefix(30))
 
+        // Team stat pages only count games played FOR that team, so anyone
+        // who changed teams (LeBron to PHI) rated 0 and fell out of the
+        // top 9. League-wide per-athlete averages fill those gaps.
+        let leagueFPPG = await fetchLeagueWideFPPG()
+
         // Fetch all rosters in parallel using TaskGroup. We need TWO outputs
         // from this pass: the top-9-per-team pool that becomes the slate's
         // primary player list (unchanged behavior), AND a FULL-roster name
@@ -1042,7 +1047,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             for team in teamRefs {
                 let gameID = teamToGameID[team.abbreviation]
                 group.addTask {
-                    return try await self.fetchRoster(teamID: team.id, teamAbbreviation: team.abbreviation, gameID: gameID)
+                    return try await self.fetchRoster(teamID: team.id, teamAbbreviation: team.abbreviation, gameID: gameID, leagueFPPG: leagueFPPG)
                 }
             }
             var top9Pool: [DFSPlayer] = []
@@ -1376,13 +1381,14 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
         return result
     }
 
-    private func fetchRoster(teamID: String, teamAbbreviation: String, gameID: String? = nil) async throws -> [DFSPlayer] {
+    private func fetchRoster(teamID: String, teamAbbreviation: String, gameID: String? = nil, leagueFPPG: [String: Double] = [:]) async throws -> [DFSPlayer] {
         // Check cache first
         if let cached = cache.getRoster(teamID: teamID, gameID: gameID) {
             return cached
         }
 
-        let performanceRatings = try await fetchPerformanceRatings(teamID: teamID)
+        var performanceRatings = try await fetchPerformanceRatings(teamID: teamID)
+        performanceRatings.merge(leagueFPPG) { team, _ in team }
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/\(teamID)/roster") else {
             return []
         }
@@ -1432,6 +1438,48 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
 
         cache.setRoster(teamID: teamID, gameID: gameID, players: players)
         return players
+    }
+
+    /// DK FPPG for every NBA player keyed by ESPN athlete ID, regardless of
+    /// team. Uses this season once it has a real sample, else last season.
+    private func fetchLeagueWideFPPG() async -> [String: Double] {
+        let now = Date()
+        let cal = Calendar(identifier: .gregorian)
+        let seasonYear = cal.component(.year, from: now) + (cal.component(.month, from: now) >= 10 ? 1 : 0)
+        for season in [seasonYear, seasonYear - 1] {
+            guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete?season=\(season)&seasontype=2&limit=700"),
+                  let (data, response) = try? await session.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let categories = json["categories"] as? [[String: Any]],
+                  let athletes = json["athletes"] as? [[String: Any]] else { continue }
+            var names: [String: [String]] = [:]
+            for c in categories {
+                if let n = c["name"] as? String, let cols = c["names"] as? [String] { names[n] = cols }
+            }
+            var out: [String: Double] = [:]
+            for row in athletes {
+                guard let athlete = row["athlete"] as? [String: Any],
+                      let id = athlete["id"] as? String ?? (athlete["id"] as? Int).map(String.init),
+                      let cats = row["categories"] as? [[String: Any]] else { continue }
+                var v: [String: Double] = [:]
+                for c in cats {
+                    guard let n = c["name"] as? String, let cols = names[n], let totals = c["totals"] as? [String] else { continue }
+                    for (col, val) in zip(cols, totals) { v[col] = Double(val) }
+                }
+                guard (v["gamesPlayed"] ?? 0) >= 5 else { continue }
+                // Same DK formula as fetchPlayerStatProfiles.
+                out[id] = (v["avgPoints"] ?? 0)
+                    + (v["avgRebounds"] ?? 0) * 1.25
+                    + (v["avgAssists"] ?? 0) * 1.5
+                    + (v["avgSteals"] ?? 0) * 2.0
+                    + (v["avgBlocks"] ?? 0) * 2.0
+                    - (v["avgTurnovers"] ?? 0) * 0.5
+                    + (v["avgThreePointFieldGoalsMade"] ?? 0) * 0.5
+            }
+            if out.count >= 200 { return out }
+        }
+        return [:]
     }
 
     /// Per-player stats parsed from ESPN: FPPG (fantasy points per game), GP, and minutes
