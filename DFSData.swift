@@ -1064,7 +1064,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
         let players = rostersResult.top9
         let fullNBARosterByName = rostersResult.fullByName
 
-        let deduped = deduplicatePlayers(players)
+        var deduped = deduplicatePlayers(players)
         guard !deduped.isEmpty else {
             throw NSError(domain: "DFS", code: 2)
         }
@@ -1080,6 +1080,13 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             let sameSlate = matchRate > 0.30
 
             if sameSlate {
+                // The pool is everyone DK prices, not just each team's top
+                // 9 — the top-9 cut only stands in for teams DK doesn't
+                // price (games off DK's slates get calibrated estimates).
+                let dkPriced = fullNBARosterByName.values
+                    .filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }
+                    .sorted { $0.projectedPoints > $1.projectedPoints }
+                deduped = deduplicatePlayers(deduped + dkPriced)
                 // RG salary range for calibrating unmatched players
                 let rgMin = realSalaries.values.min() ?? 3500
                 let rgMax = realSalaries.values.max() ?? 13000
