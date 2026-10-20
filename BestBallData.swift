@@ -85,7 +85,7 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     var usesDKScoring: Bool { BestBallScoringEngine.usesDKScoring(sport: sport, createdAt: createdAt) }
     /// `_V` stamp for this league's weekly rows: 3 from the DK switch on, so
     /// the DB trigger refuses an old build's v2 (old-formula) overwrite.
-    var scorerVersion: Double { createdAt >= BestBallScoringEngine.dkScoringCutoff ? 3 : SupabaseService.weeklyScorerVersion }
+    var scorerVersion: Double { createdAt >= BestBallScoringEngine.dkCutoff(sport: sport) ? 3 : SupabaseService.weeklyScorerVersion }
 
     /// Total starting-lineup size for NFL (sum of all per-position
     /// counts). Used as the minimum allowed roster size when editing
@@ -1112,11 +1112,18 @@ nonisolated enum BestBallScoringEngine {
     /// the season under the model they drafted with — switching mid-season
     /// would mix two formulas inside one league's standings.
     nonisolated static let dkScoringCutoff = Date(timeIntervalSince1970: 1_792_324_800) // 2026-10-18 12:00 UTC
+    /// NBA leagues hadn't scored a week at the switch (league Week 1 is
+    /// Oct 26), so every 2026-27 league goes DK — Wootton nba (Oct 5) too.
+    nonisolated static let nbaDKScoringCutoff = Date(timeIntervalSince1970: 1_785_542_400) // 2026-08-01 00:00 UTC
+
+    nonisolated static func dkCutoff(sport: String) -> Date {
+        sport == "NBA" ? nbaDKScoringCutoff : dkScoringCutoff
+    }
 
     nonisolated static func usesDKScoring(sport: String, createdAt: Date) -> Bool {
         switch sport {
         case "NHL", "EPL", "NCAAB": return true
-        case "NBA", "NFL", "CFB", "MLB": return createdAt >= dkScoringCutoff
+        case "NBA", "NFL", "CFB", "MLB": return createdAt >= dkCutoff(sport: sport)
         default: return false
         }
     }

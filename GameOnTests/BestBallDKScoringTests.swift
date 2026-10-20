@@ -8,10 +8,16 @@ struct BestBallDKScoringTests {
     @Test func cutoffGatesOnlyTheSwitchedSports() {
         let before = BestBallScoringEngine.dkScoringCutoff.addingTimeInterval(-60)
         let after = BestBallScoringEngine.dkScoringCutoff.addingTimeInterval(60)
-        for sport in ["NBA", "NFL", "CFB", "MLB"] {
+        for sport in ["NFL", "CFB", "MLB"] {
             #expect(!BestBallScoringEngine.usesDKScoring(sport: sport, createdAt: before))
             #expect(BestBallScoringEngine.usesDKScoring(sport: sport, createdAt: after))
         }
+        // NBA switched for the whole 2026-27 season (no week scored yet);
+        // last season's leagues keep the old weights.
+        let wootton = ISO8601DateFormatter().date(from: "2026-10-05T08:02:15Z")!
+        let lastSeason = ISO8601DateFormatter().date(from: "2025-11-01T00:00:00Z")!
+        #expect(BestBallScoringEngine.usesDKScoring(sport: "NBA", createdAt: wootton))
+        #expect(!BestBallScoringEngine.usesDKScoring(sport: "NBA", createdAt: lastSeason))
         // NHL and EPL were already DK.
         #expect(BestBallScoringEngine.usesDKScoring(sport: "NHL", createdAt: before))
         #expect(BestBallScoringEngine.usesDKScoring(sport: "EPL", createdAt: before))
