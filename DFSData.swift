@@ -7882,7 +7882,90 @@ nonisolated struct ESPNPlayerGameLogProvider {
             return log
         }
 
-        return parseGameLog(json: json, limit: limit)
+        var log = parseGameLog(json: json, limit: limit)
+        // Basketball: same as NHL/football — ESPN's gamelog only lists
+        // finished games, so tonight's in-progress line goes on top.
+        if sportPath.hasPrefix("basketball/") {
+            let comps = Calendar.current.dateComponents([.year, .month], from: Date())
+            let year = comps.year ?? 2026
+            // WNBA seasons are the calendar year; NBA/NCAA are keyed by the
+            // year they end.
+            let currentSeason = sportPath.hasSuffix("/wnba") ? year : ((comps.month ?? 1) >= 8 ? year + 1 : year)
+            if includeLive, season == nil || season == currentSeason,
+               let live = await fetchLiveBasketballGameLogRow(
+                    espnID: espnID, sportPath: sportPath, season: currentSeason,
+                    existingEventIDs: Set(log.map(\.id))) {
+                log = Array(([live] + log).prefix(limit))
+            }
+        }
+        return log
+    }
+
+    /// The in-progress (or just-final, before the gamelog catches up)
+    /// basketball game as a game-log row: newest athlete eventlog entry
+    /// that isn't in the gamelog yet, read from that game's box score.
+    private func fetchLiveBasketballGameLogRow(espnID: String, sportPath: String, season: Int, existingEventIDs: Set<String>) async -> DFSPlayerGameLog? {
+        let parts = sportPath.split(separator: "/").map(String.init)
+        guard parts.count == 2,
+              let logURL = URL(string: "https://sports.core.api.espn.com/v2/sports/\(parts[0])/leagues/\(parts[1])/seasons/\(season)/athletes/\(espnID)/eventlog?lang=en&limit=200"),
+              let (data, _) = try? await session.data(from: logURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = (json["events"] as? [String: Any])?["items"] as? [[String: Any]],
+              let ref = (items.last?["event"] as? [String: Any])?["$ref"] as? String,
+              let eventID = ref.split(separator: "?").first?.split(separator: "/").last.map(String.init),
+              !existingEventIDs.contains(eventID),
+              let sumURL = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/summary?event=\(eventID)"),
+              let (sumData, _) = try? await session.data(from: sumURL),
+              let summary = try? JSONSerialization.jsonObject(with: sumData) as? [String: Any] else { return nil }
+        let competition = ((summary["header"] as? [String: Any])?["competitions"] as? [[String: Any]])?.first
+        let statusType = (competition?["status"] as? [String: Any])?["type"] as? [String: Any]
+        let state = (statusType?["state"] as? String) ?? "pre"
+        guard state == "in" || state == "post" else { return nil }
+
+        var myTeamID: String?
+        var line: [String: String] = [:]
+        for block in ((summary["boxscore"] as? [String: Any])?["players"] as? [[String: Any]]) ?? [] {
+            let teamID = (block["team"] as? [String: Any])?["id"] as? String
+            for category in (block["statistics"] as? [[String: Any]]) ?? [] {
+                guard let labels = category["labels"] as? [String] else { continue }
+                for athlete in (category["athletes"] as? [[String: Any]]) ?? [] {
+                    guard ((athlete["athlete"] as? [String: Any])?["id"] as? String) == espnID,
+                          let values = athlete["stats"] as? [String], !values.isEmpty else { continue }
+                    myTeamID = teamID
+                    for (i, label) in labels.enumerated() where i < values.count {
+                        line[label.uppercased()] = values[i]
+                    }
+                }
+            }
+        }
+        guard let myTeamID, !line.isEmpty else { return nil }
+        var opponent = "?", atVs = "vs"
+        for competitor in (competition?["competitors"] as? [[String: Any]]) ?? [] {
+            let teamID = (competitor["team"] as? [String: Any])?["id"] as? String
+            if teamID == myTeamID {
+                atVs = (competitor["homeAway"] as? String) == "away" ? "@" : "vs"
+            } else {
+                opponent = ((competitor["team"] as? [String: Any])?["abbreviation"] as? String) ?? "?"
+            }
+        }
+        func int(_ key: String) -> Int { Int(line[key] ?? "") ?? 0 }
+        func made(_ key: String) -> (Int, Int) {
+            let p = (line[key] ?? "").split(separator: "-")
+            return (p.count >= 1 ? Int(p[0]) ?? 0 : 0, p.count >= 2 ? Int(p[1]) ?? 0 : 0)
+        }
+        let (fgm, fga) = made("FG"), (tpm, tpa) = made("3PT"), (ftm, fta) = made("FT")
+        let pts = int("PTS"), reb = int("REB"), ast = int("AST")
+        let stl = int("STL"), blk = int("BLK"), tov = int("TO")
+        return DFSPlayerGameLog(
+            extraStats: state == "in" ? ["_LIVE": 1] : nil,
+            id: eventID, date: state == "in" ? "LIVE" : "Final", sortDate: Date(),
+            opponent: "\(atVs) \(opponent)", minutes: line["MIN"] ?? "0",
+            points: pts, rebounds: reb, assists: ast, steals: stl, blocks: blk, turnovers: tov,
+            fgm: fgm, fga: fga, threePM: tpm, threePA: tpa, ftm: ftm, fta: fta,
+            fantasyPoints: DKBasketballScoring.points(
+                pts: pts, threes: tpm, reb: reb, ast: ast, stl: stl, blk: blk, tov: tov
+            )
+        )
     }
 
     /// Preseason NFL game log from team schedule (seasontype=1) + game

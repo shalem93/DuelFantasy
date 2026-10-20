@@ -126,21 +126,9 @@ struct BestBallPlayerDetailSheet: View {
                 let provider = ESPNPlayerGameLogProvider()
                 var loaded: [Int: [DFSPlayerGameLog]] = [:]
                 for season in seasons {
-                    // A 40-game cap silently truncated an 82-game NHL/NBA
-                    // season to its last few months, which read as "the log
-                    // is only showing part of the year".
-                    let logLimit: Int = {
-                        switch sport {
-                        case "NBA", "NHL": return 90
-                        case "NCAAB": return 45
-                        case "MLB": return 170
-                        case "NFL", "CFB": return 25
-                        default: return 45
-                        }
-                    }()
                     let logs = (try? await provider.fetchGameLog(
                         playerID: player.playerID, position: player.position,
-                        limit: logLimit, season: season
+                        limit: logLimit(), season: season
                     )) ?? []
                     loaded[season] = logs
                 }
@@ -152,12 +140,36 @@ struct BestBallPlayerDetailSheet: View {
                     selectedSeason = seasons[1]
                 }
                 isLoading = false
+                // Keep tonight's live row ticking while the sheet is open.
+                while !Task.isCancelled,
+                      logsBySeason[seasons[0]]?.first?.extraStats?["_LIVE"] == 1 {
+                    try? await Task.sleep(for: .seconds(60))
+                    guard !Task.isCancelled,
+                          let fresh = try? await provider.fetchGameLog(
+                            playerID: player.playerID, position: player.position,
+                            limit: logLimit(), season: seasons[0]
+                          ), !fresh.isEmpty else { continue }
+                    logsBySeason[seasons[0]] = fresh
+                }
             }
         }
         .presentationDetents([.large])
     }
 
     private var selectedLogs: [DFSPlayerGameLog] { logsBySeason[selectedSeason] ?? [] }
+
+    /// A 40-game cap silently truncated an 82-game NHL/NBA season to its
+    /// last few months, which read as "the log is only showing part of
+    /// the year".
+    private func logLimit() -> Int {
+        switch sport {
+        case "NBA", "NHL": return 90
+        case "NCAAB": return 45
+        case "MLB": return 170
+        case "NFL", "CFB": return 25
+        default: return 45
+        }
+    }
 
     // MARK: - Header
 
