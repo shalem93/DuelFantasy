@@ -1349,6 +1349,7 @@ private struct BestBallRankingsSheet: View {
     @Bindable var viewModel: BestBallViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
+    @State private var detailPlayer: BBPlayerRef? = nil
 
     private var ranked: [BestBallPlayer] {
         let sport = viewModel.currentLeague?.sport ?? ""
@@ -1380,28 +1381,37 @@ private struct BestBallRankingsSheet: View {
                 } else {
                     List {
                         ForEach(Array(ranked.enumerated()), id: \.element.id) { index, player in
-                            HStack(spacing: 10) {
-                                Text("\(index + 1)")
-                                    .font(.caption.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 30, alignment: .trailing)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(player.name)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(1)
-                                    Text("\(player.team) · \(player.position)")
-                                        .font(.caption2)
+                            Button {
+                                detailPlayer = BBPlayerRef(playerID: player.id, name: player.name, team: player.team, position: player.position)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Text("\(index + 1)")
+                                        .font(.caption.weight(.bold).monospacedDigit())
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 30, alignment: .trailing)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(player.name)
+                                            .font(.subheadline.weight(.medium))
+                                            .lineLimit(1)
+                                        Text("\(player.team) · \(player.position)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
+                                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(Color(red: 0.48, green: 0.23, blue: 0.93))
                                 }
-                                Spacer()
-                                Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(Color(red: 0.48, green: 0.23, blue: 0.93))
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                     .listStyle(.plain)
                     .searchable(text: $searchText, prompt: "Search players or teams")
+                    .sheet(item: $detailPlayer) { ref in
+                        BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
+                    }
                 }
             }
             .navigationTitle("Player Rankings")
