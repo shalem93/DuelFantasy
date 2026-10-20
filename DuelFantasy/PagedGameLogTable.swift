@@ -14,6 +14,32 @@ struct GameLogColumn {
     func text(_ g: DFSPlayerGameLog) -> String { display?(g) ?? "\(Int(value(g)))" }
 }
 
+extension GameLogColumn {
+    /// Categories at 10+ among PTS/REB/AST/STL/BLK (DK's double-double rule).
+    static func doubleDigitCats(_ g: DFSPlayerGameLog) -> Int {
+        [g.points, g.rebounds, g.assists, g.steals, g.blocks].filter { $0 >= 10 }.count
+    }
+
+    /// NBA/NCAAB/WNBA: two pages of five — MIN PTS REB AST STL, then
+    /// BLK 3PM TO DD TD.
+    static let basketball: [GameLogColumn] = [
+        GameLogColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
+        GameLogColumn(label: "PTS", value: { Double($0.points) }),
+        GameLogColumn(label: "REB", value: { Double($0.rebounds) }),
+        GameLogColumn(label: "AST", value: { Double($0.assists) }),
+        GameLogColumn(label: "STL", width: 28, value: { Double($0.steals) }),
+        GameLogColumn(label: "BLK", width: 28, value: { Double($0.blocks) }),
+        GameLogColumn(label: "3PM", value: { Double($0.threePM) }),
+        GameLogColumn(label: "TO", width: 28, value: { Double($0.turnovers) }),
+        GameLogColumn(label: "DD", width: 28, value: { doubleDigitCats($0) >= 2 ? 1 : 0 },
+                      display: { doubleDigitCats($0) >= 2 ? "✓" : "-" },
+                      tint: { doubleDigitCats($0) >= 2 ? Color(red: 0.48, green: 0.23, blue: 0.93) : nil }),
+        GameLogColumn(label: "TD", width: 28, value: { doubleDigitCats($0) >= 3 ? 1 : 0 },
+                      display: { doubleDigitCats($0) >= 3 ? "✓" : "-" },
+                      tint: { doubleDigitCats($0) >= 3 ? Color(red: 0.48, green: 0.23, blue: 0.93) : nil })
+    ]
+}
+
 /// DATE · OPP · stat columns · FPTS table shared by the DFS and Best Ball
 /// player sheets. When there are more columns than `pageSize` (soccer has
 /// ~14 scoring categories) it shows a window of them with ‹ › chevrons in
@@ -29,6 +55,11 @@ struct PagedGameLogTable: View {
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
+    }
+
+    /// A live row's clock ("Q3 4:12") needs more room than "10/14".
+    private var dateWidth: CGFloat {
+        logs.contains { ($0.extraStats?["_LIVE"] ?? 0) == 1 } ? 46 : 36
     }
 
     private var pageCount: Int {
@@ -47,7 +78,7 @@ struct PagedGameLogTable: View {
         let cols = visible
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text("DATE").frame(width: 36, alignment: .leading)
+                Text("DATE").frame(width: dateWidth, alignment: .leading)
                 Text("OPP").frame(width: 48, alignment: .leading)
                 Spacer(minLength: 0)
                 if pageCount > 1 { chevron(left: true) }
@@ -112,7 +143,7 @@ struct PagedGameLogTable: View {
                     .foregroundStyle(live ? Color.red : Color.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(width: 36, alignment: .leading)
+                    .frame(width: dateWidth, alignment: .leading)
                 Text(log.opponent)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)

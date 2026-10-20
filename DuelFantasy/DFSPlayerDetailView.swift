@@ -341,74 +341,19 @@ struct DFSPlayerDetailView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
-                // Header
-                HStack(spacing: 0) {
-                    Text("DATE")
-                        .frame(width: 44, alignment: .leading)
-                    Text("OPP")
-                        .frame(width: 56, alignment: .leading)
-                    Text("MIN")
-                        .frame(width: 36, alignment: .trailing)
-                    Text("PTS")
-                        .frame(width: 32, alignment: .trailing)
-                    Text("REB")
-                        .frame(width: 32, alignment: .trailing)
-                    Text("AST")
-                        .frame(width: 32, alignment: .trailing)
-                    Text("STL")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("BLK")
-                        .frame(width: 28, alignment: .trailing)
-                    Spacer()
-                    Text("FPTS")
-                        .frame(width: 44, alignment: .trailing)
-                }
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-
-                ForEach(gameLogs) { log in
-                    gameLogRow(log)
-                }
+                // Two pages of five with ‹ › — MIN…STL, then BLK 3PM TO DD TD.
+                PagedGameLogTable(
+                    logs: gameLogs,
+                    columns: GameLogColumn.basketball,
+                    points: { $0.fantasyPoints }
+                )
+                .id(showLastSeason)
             }
         }
         .padding(16)
         .background(.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-    }
-
-    private func gameLogRow(_ log: DFSPlayerGameLog) -> some View {
-        HStack(spacing: 0) {
-            Text(log.date)
-                .frame(width: 44, alignment: .leading)
-            Text(log.opponent)
-                .frame(width: 56, alignment: .leading)
-                .lineLimit(1)
-            Text(log.minutes)
-                .frame(width: 36, alignment: .trailing)
-            Text("\(log.points)")
-                .frame(width: 32, alignment: .trailing)
-                .fontWeight(log.points >= 25 ? .bold : .regular)
-            Text("\(log.rebounds)")
-                .frame(width: 32, alignment: .trailing)
-            Text("\(log.assists)")
-                .frame(width: 32, alignment: .trailing)
-            Text("\(log.steals)")
-                .frame(width: 28, alignment: .trailing)
-            Text("\(log.blocks)")
-                .frame(width: 28, alignment: .trailing)
-            Spacer()
-            Text(String(format: "%.1f", log.fantasyPoints))
-                .frame(width: 44, alignment: .trailing)
-                .foregroundStyle(log.fantasyPoints >= 35 ? brandPurple : .primary)
-                .fontWeight(log.fantasyPoints >= 35 ? .semibold : .regular)
-        }
-        .font(.caption.monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(log.fantasyPoints >= 40 ? brandPurple.opacity(0.06) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     // MARK: - MLB Averages

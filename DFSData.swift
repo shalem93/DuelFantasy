@@ -7921,6 +7921,18 @@ nonisolated struct ESPNPlayerGameLogProvider {
         let statusType = (competition?["status"] as? [String: Any])?["type"] as? [String: Any]
         let state = (statusType?["state"] as? String) ?? "pre"
         guard state == "in" || state == "post" else { return nil }
+        // "Q3 4:12" / "Half" / "End Q1" (college: "2H 8:30"), not a bare LIVE.
+        let liveLabel: String = {
+            let status = competition?["status"] as? [String: Any]
+            let period = (status?["period"] as? Int) ?? 0
+            let clock = (status?["displayClock"] as? String) ?? ""
+            let isCollege = sportPath.contains("college")
+            let regPeriods = isCollege ? 2 : 4
+            let periodLabel = period > regPeriods ? "OT" : (isCollege ? "\(max(1, period))H" : "Q\(max(1, period))")
+            if (statusType?["name"] as? String) == "STATUS_HALFTIME" { return "Half" }
+            if (statusType?["name"] as? String) == "STATUS_END_PERIOD" || clock == "0.0" || clock == "0:00" { return "End \(periodLabel)" }
+            return clock.isEmpty ? periodLabel : "\(periodLabel) \(clock)"
+        }()
 
         var myTeamID: String?
         var line: [String: String] = [:]
@@ -7958,7 +7970,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
         let stl = int("STL"), blk = int("BLK"), tov = int("TO")
         return DFSPlayerGameLog(
             extraStats: state == "in" ? ["_LIVE": 1] : nil,
-            id: eventID, date: state == "in" ? "LIVE" : "Final", sortDate: Date(),
+            id: eventID, date: state == "in" ? liveLabel : "Final", sortDate: Date(),
             opponent: "\(atVs) \(opponent)", minutes: line["MIN"] ?? "0",
             points: pts, rebounds: reb, assists: ast, steals: stl, blocks: blk, turnovers: tov,
             fgm: fgm, fga: fga, threePM: tpm, threePA: tpa, ftm: ftm, fta: fta,

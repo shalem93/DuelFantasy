@@ -312,7 +312,7 @@ struct BestBallPlayerDetailSheet: View {
                     logs: selectedLogs,
                     columns: logColumns,
                     points: { fantasyPoints($0) },
-                    pageSize: sport == "EPL" || isFootball ? 5 : max(logColumns.count, 1)
+                    pageSize: sport == "EPL" || isFootball || bbIsBasketball(sport) ? 5 : max(logColumns.count, 1)
                 )
                 // A season switch starts back on the first column page.
                 .id(selectedSeason)
@@ -348,14 +348,7 @@ struct BestBallPlayerDetailSheet: View {
             return GameLogColumn.football(position: player.position, fumbles: { self.fumbles($0) })
                 .filter { sport == "NFL" || $0.label != "TGT" }
         case "NBA", "NCAAB":
-            return [
-                GameLogColumn(label: "MIN", width: 32, value: { Double($0.minutes) ?? 0 }, display: { $0.minutes }),
-                GameLogColumn(label: "PTS", value: { Double($0.points) }),
-                GameLogColumn(label: "REB", value: { Double($0.rebounds) }),
-                GameLogColumn(label: "AST", value: { Double($0.assists) }),
-                GameLogColumn(label: "STL", width: 28, value: { Double($0.steals) }),
-                GameLogColumn(label: "BLK", width: 28, value: { Double($0.blocks) })
-            ]
+            return GameLogColumn.basketball
         case "MLB":
             // parseMLBGameLog — pitchers: minutes=IP, points=K, rebounds=ER,
             // assists=decision (1 W / -1 L), steals=H, blocks=BB. Batters:

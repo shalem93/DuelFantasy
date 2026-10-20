@@ -23,6 +23,9 @@ struct DFSLiveContestView: View {
     @State private var showLateSwap = false
     /// Player whose game-log sheet is open (tap a name in any lineup row).
     @State private var inspectedPlayer: DFSPlayer? = nil
+    /// Basketball box-score page in expanded lineups: 0 = PTS…BLK,
+    /// 1 = 3PM TO DD TD.
+    @State private var hoopsStatPage = 0
     @State private var isRegeneratingBots = false
     @State private var showRegenConfirm = false
 
@@ -1271,6 +1274,59 @@ struct DFSLiveContestView: View {
             .lineLimit(1)
     }
 
+    private var hoopsColumns: [(label: String, width: CGFloat)] {
+        hoopsStatPage == 0
+            ? [("PTS", 28), ("REB", 28), ("AST", 28), ("STL", 24), ("BLK", 24)]
+            : [("3PM", 28), ("TO", 28), ("DD", 28), ("TD", 28)]
+    }
+
+    private func hoopsValue(_ label: String, _ s: DFSPlayerLiveStats) -> String {
+        let doubles = [s.points, s.rebounds, s.assists, s.steals, s.blocks].filter { $0 >= 10 }.count
+        switch label {
+        case "PTS": return "\(s.points)"
+        case "REB": return "\(s.rebounds)"
+        case "AST": return "\(s.assists)"
+        case "STL": return "\(s.steals)"
+        case "BLK": return "\(s.blocks)"
+        case "3PM": return "\(s.threePM)"
+        case "TO": return "\(s.turnovers)"
+        case "DD": return doubles >= 2 ? "✓" : "-"
+        case "TD": return doubles >= 3 ? "✓" : "-"
+        default: return "-"
+        }
+    }
+
+    /// One row's basketball cells for the current page, with blank space
+    /// where the header's ‹ › sit so the columns line up.
+    private func hoopsCells(_ text: @escaping (String) -> String) -> some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 14, height: 1)
+            ForEach(hoopsColumns, id: \.label) { col in
+                let t = text(col.label)
+                Text(t)
+                    .foregroundStyle(t == "✓" ? brandPurple : Color.primary)
+                    .frame(width: col.width, alignment: .trailing)
+            }
+            Color.clear.frame(width: 14, height: 1)
+        }
+    }
+
+    private func hoopsChevron(left: Bool) -> some View {
+        let enabled = left ? hoopsStatPage > 0 : hoopsStatPage < 1
+        return Button {
+            Haptics.light()
+            withAnimation(.easeInOut(duration: 0.15)) { hoopsStatPage = left ? 0 : 1 }
+        } label: {
+            Image(systemName: left ? "chevron.left" : "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(enabled ? brandPurple : Color(.systemGray4))
+                .frame(width: 14, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
     private func expandedBoxScore(fieldEntry: DFSFieldEntry) -> some View {
         VStack(spacing: 0) {
             // Box score header — sport-aware
@@ -1317,16 +1373,11 @@ struct DFSLiveContestView: View {
                     Text("LL")
                         .frame(width: 28, alignment: .trailing)
                 } else {
-                    Text("PTS")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("REB")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("AST")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("STL")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("BLK")
-                        .frame(width: 24, alignment: .trailing)
+                    hoopsChevron(left: true)
+                    ForEach(hoopsColumns, id: \.label) { col in
+                        Text(col.label).frame(width: col.width, alignment: .trailing)
+                    }
+                    hoopsChevron(left: false)
                 }
                 Text("FPTS")
                     .frame(width: 36, alignment: .trailing)
@@ -1546,16 +1597,7 @@ struct DFSLiveContestView: View {
                             Text("\(stats.rebounds)")
                                 .frame(width: 28, alignment: .trailing)
                         } else {
-                            Text("\(stats.points)")
-                                .frame(width: 28, alignment: .trailing)
-                            Text("\(stats.rebounds)")
-                                .frame(width: 28, alignment: .trailing)
-                            Text("\(stats.assists)")
-                                .frame(width: 28, alignment: .trailing)
-                            Text("\(stats.steals)")
-                                .frame(width: 24, alignment: .trailing)
-                            Text("\(stats.blocks)")
-                                .frame(width: 24, alignment: .trailing)
+                            hoopsCells { hoopsValue($0, stats) }
                         }
                     } else if isPGA {
                         // No live stats yet for this golfer
@@ -1589,17 +1631,9 @@ struct DFSLiveContestView: View {
                         Text("-").frame(width: 28, alignment: .trailing)
                         Text("-").frame(width: 28, alignment: .trailing)
                     } else if gameStartedOrDone {
-                        Text("0").frame(width: 28, alignment: .trailing)
-                        Text("0").frame(width: 28, alignment: .trailing)
-                        Text("0").frame(width: 28, alignment: .trailing)
-                        Text("0").frame(width: 24, alignment: .trailing)
-                        Text("0").frame(width: 24, alignment: .trailing)
+                        hoopsCells { ["DD", "TD"].contains($0) ? "-" : "0" }
                     } else {
-                        Text("-").frame(width: 28, alignment: .trailing)
-                        Text("-").frame(width: 28, alignment: .trailing)
-                        Text("-").frame(width: 28, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
+                        hoopsCells { _ in "-" }
                     }
 
                     Text(hideOpponentPick ? "—" : String(format: "%.1f", displayFPTS))
