@@ -66,7 +66,13 @@ final class BestBallTournamentViewModel {
     var canAddEntry: Bool { !isLocked && !isSettled && myEntries.count < config.maxEntriesPerUser && accessToken != nil }
     var fieldSize: Int { userEntries.count + bots.count }
     var myStandings: [BBTStanding] { standings.filter { $0.entry.isCurrentUser } }
-    var bestRank: Int? { myStandings.map(\.rank).min() }
+    /// Only meaningful once the bot field is in: before lock (or while the
+    /// bots are still loading) the user's entries rank only against each
+    /// other and every one reads "#1".
+    var bestRank: Int? {
+        guard isLocked, !bots.isEmpty else { return nil }
+        return myStandings.map(\.rank).min()
+    }
     var currentWeek: Int { config.currentWeek }
     var statusLabel: String {
         if isSettled { return "FINAL" }
@@ -94,6 +100,8 @@ final class BestBallTournamentViewModel {
         guard let token = accessToken else { return }
         if isLoading { return }
         if hasAttemptedLoad, !force, !pool.isEmpty {
+            // Status/lock can change between visits (open → live at lock).
+            try? await syncTournament(token: token)
             // Include entries submitted since the last visit, especially
             // when this client crossed lock with a pre-lock roster cache.
             await loadEntries()
@@ -106,28 +114,7 @@ final class BestBallTournamentViewModel {
         defer { isLoading = false; hasAttemptedLoad = true }
         error = nil
         do {
-            // 1. Tournament row (mint once per season).
-            if let rec = try await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token) {
-                tournament = rec
-            } else {
-                let rec = BBTTournamentRecord(id: config.tournamentID, title: config.title, season: config.season, status: "open", lockTime: config.lockTime)
-                try await SupabaseService.shared.ensureBBTTournament(record: rec, accessToken: token)
-                tournament = (try? await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token)) ?? rec
-            }
-            // The persisted lock time is whatever BBTConfig said when the row
-            // was minted (Thu Sep 10 for a while); while still open, the
-            // config is the source of truth — correct the row so every
-            // client locks at the real opener kickoff.
-            if let t = tournament, t.status == "open",
-               let serverLock = t.lockTime, abs(serverLock.timeIntervalSince(config.lockTime)) > 60 {
-                try? await SupabaseService.shared.updateBBTTournamentLockTime(id: t.id, lockTime: config.lockTime, accessToken: token)
-                tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: t.status, lockTime: config.lockTime)
-            }
-            // Status roll-forward: open → live at lock (any client may flip it).
-            if let t = tournament, t.status == "open", Date() >= (t.lockTime ?? config.lockTime) {
-                try? await SupabaseService.shared.updateBBTTournamentStatus(id: t.id, status: "live", accessToken: token)
-                tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: "live", lockTime: t.lockTime)
-            }
+            try await syncTournament(token: token)
 
             // 2. Priced pool.
             if pool.isEmpty || force {
@@ -146,6 +133,32 @@ final class BestBallTournamentViewModel {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             self.error = error.localizedDescription
             print("[BBT] load failed: \(error)")
+        }
+    }
+
+    /// Tournament row: mint once per season, keep the lock time in step with
+    /// the config while open, and roll open → live at lock.
+    private func syncTournament(token: String) async throws {
+        if let rec = try await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token) {
+            tournament = rec
+        } else {
+            let rec = BBTTournamentRecord(id: config.tournamentID, title: config.title, season: config.season, status: "open", lockTime: config.lockTime)
+            try await SupabaseService.shared.ensureBBTTournament(record: rec, accessToken: token)
+            tournament = (try? await SupabaseService.shared.fetchBBTTournament(id: config.tournamentID, accessToken: token)) ?? rec
+        }
+        // The persisted lock time is whatever BBTConfig said when the row
+        // was minted (Thu Sep 10 for a while); while still open, the
+        // config is the source of truth — correct the row so every
+        // client locks at the real opener kickoff.
+        if let t = tournament, t.status == "open",
+           let serverLock = t.lockTime, abs(serverLock.timeIntervalSince(config.lockTime)) > 60 {
+            try? await SupabaseService.shared.updateBBTTournamentLockTime(id: t.id, lockTime: config.lockTime, accessToken: token)
+            tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: t.status, lockTime: config.lockTime)
+        }
+        // Status roll-forward: open → live at lock (any client may flip it).
+        if let t = tournament, t.status == "open", Date() >= (t.lockTime ?? config.lockTime) {
+            try? await SupabaseService.shared.updateBBTTournamentStatus(id: t.id, status: "live", accessToken: token)
+            tournament = BBTTournamentRecord(id: t.id, title: t.title, season: t.season, status: "live", lockTime: t.lockTime)
         }
     }
 

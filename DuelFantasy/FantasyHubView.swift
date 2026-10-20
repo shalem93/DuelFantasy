@@ -287,11 +287,10 @@ struct FantasyHubView: View {
         guard vm.accessToken != nil else { return }
         await vm.loadEntries()
         guard vm.hasEntered else { return }
-        if vm.hasAttemptedLoad {
-            await vm.refreshScores()
-        } else {
-            await vm.loadAll()
-        }
+        // loadAll re-syncs the tournament row, loads the bot field once
+        // locked, and re-scores — refreshScores alone ranked the user's
+        // entries against each other when the bots weren't in yet.
+        await vm.loadAll()
     }
 
     @ViewBuilder
