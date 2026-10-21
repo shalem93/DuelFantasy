@@ -1,5 +1,73 @@
 import Foundation
 
+/// DK NBA classic: PG, SG, SF, PF, C, G (PG/SG), F (SF/PF), UTIL. Players
+/// carry DK's position string ("PG/SF", "PF/C"); ESPN's bare G / F (live
+/// box scores, players DK doesn't price) stand for both halves.
+nonisolated enum NBARosterSlots {
+    static let classic = ["PG", "SG", "SF", "PF", "C", "G", "F", "UTIL"]
+    static let filterPills = ["PG", "SG", "SF", "PF", "C", "G", "F"]
+
+    static func basePositions(_ position: String) -> Set<String> {
+        var out = Set<String>()
+        for part in position.uppercased().split(whereSeparator: { $0 == "/" || $0 == "-" }) {
+            switch part {
+            case "G": out.formUnion(["PG", "SG"])
+            case "F": out.formUnion(["SF", "PF"])
+            case "PG", "SG", "SF", "PF", "C": out.insert(String(part))
+            default: break
+            }
+        }
+        return out
+    }
+
+    static func fits(_ position: String, slot: String) -> Bool {
+        let base = basePositions(position)
+        // A position we can't read (a stub for a player missing from the
+        // pool) fits anywhere so a saved lineup never drops him.
+        if base.isEmpty { return true }
+        switch slot {
+        case "G": return base.contains("PG") || base.contains("SG")
+        case "F": return base.contains("SF") || base.contains("PF")
+        case "UTIL": return true
+        default: return base.contains(slot)
+        }
+    }
+
+    /// DK's position for a priced player, else ESPN's G / F widened to the
+    /// DK pair so unpriced players still slot.
+    static func dkPosition(dk: String?, espn: String) -> String {
+        if let dk, !dk.isEmpty { return dk }
+        switch espn.uppercased() {
+        case "G": return "PG/SG"
+        case "F": return "SF/PF"
+        default: return espn
+        }
+    }
+}
+
+/// Maximum matching of players to roster slots (augmenting paths). First-fit
+/// broke on multi-position players: a PG/SF parked at PG blocked a pure PG
+/// even though he could slide to SF. Returns the player index in each slot.
+nonisolated enum DFSSlotMatcher {
+    static func match(playerCount: Int, slots: [String], fits: (Int, String) -> Bool) -> [Int?] {
+        var owner = [Int?](repeating: nil, count: slots.count)
+        func place(_ p: Int, _ seen: inout [Bool]) -> Bool {
+            for s in slots.indices where !seen[s] && fits(p, slots[s]) {
+                seen[s] = true
+                if let current = owner[s], !place(current, &seen) { continue }
+                owner[s] = p
+                return true
+            }
+            return false
+        }
+        for p in 0..<playerCount {
+            var seen = [Bool](repeating: false, count: slots.count)
+            _ = place(p, &seen)
+        }
+        return owner
+    }
+}
+
 /// Lock-guarded LRU of per-slate bot pools, shared by every DFSBotGenerator
 /// snapshot a view model hands out. Small, not single-slot: main-slate
 /// generation and single-game pre-caches interleave, and a single slot made
@@ -55,6 +123,9 @@ nonisolated struct DFSBotGenerator: Sendable {
 
     static func playerMatchesSlot(_ player: DFSPlayer, slot: String, isSingleGame: Bool = false, sport: String) -> Bool {
         let effectiveSport = sport
+        if effectiveSport == "NBA", !isSingleGame, NBARosterSlots.classic.contains(slot) {
+            return NBARosterSlots.fits(player.position, slot: slot)
+        }
         switch slot {
         case "MVP":
             return true

@@ -1784,28 +1784,11 @@ final class DFSViewModel {
                 return (label: "SLOT \(i + 1)", player: p)
             }
         }
-        // Match each selected player to the best fitting slot (uses selectedPlayers for stub support)
+        // Match each selected player to a fitting slot (uses selectedPlayers for stub support)
         let pool = selectedPlayers
-        var assigned = [DFSPlayer?](repeating: nil, count: slots.count)
-        var remaining = pool
-
-        // First pass: assign players to their exact position slot (not UTIL)
-        for (i, slot) in slots.enumerated() where slot != "UTIL" {
-            if let idx = remaining.firstIndex(where: { playerFitsSlot($0, slot: slot) }) {
-                assigned[i] = remaining[idx]
-                remaining.remove(at: idx)
-            }
-        }
-        // Second pass: assign leftover players to UTIL slots
-        for (i, slot) in slots.enumerated() where slot == "UTIL" && assigned[i] == nil {
-            if let idx = remaining.firstIndex(where: { playerFitsSlot($0, slot: "UTIL") }) {
-                assigned[i] = remaining[idx]
-                remaining.remove(at: idx)
-            }
-        }
-
+        let owner = matchSlots(pool.map(\.position), slots: slots)
         return slots.enumerated().map { i, slot in
-            (label: slot, player: assigned[i])
+            (label: slot, player: owner[i].map { pool[$0] })
         }
     }
 
@@ -1813,26 +1796,18 @@ final class DFSViewModel {
     func canFillSlot(_ player: DFSPlayer) -> Bool {
         guard let slots = rosterSlots else { return true }
         let filled = selectedPlayers
-        let filledCount = filled.count
-        guard filledCount < slots.count else { return false }
-        // Check if there's any unfilled slot this player's position can fill
-        var slotTaken = [Bool](repeating: false, count: slots.count)
-        // First pass: assign already-selected players to slots
-        for p in filled {
-            for (i, slot) in slots.enumerated() where !slotTaken[i] {
-                if playerFitsSlot(p, slot: slot) {
-                    slotTaken[i] = true
-                    break
-                }
-            }
-        }
-        // Second pass: can the new player fit any remaining slot?
-        for (i, slot) in slots.enumerated() where !slotTaken[i] {
-            if playerFitsSlot(player, slot: slot) {
-                return true
-            }
-        }
-        return false
+        guard filled.count < slots.count else { return false }
+        return lineupFits(filled.map(\.position) + [player.position], slots: slots)
+    }
+
+    /// Player index in each slot, by maximum matching (see DFSSlotMatcher).
+    private func matchSlots(_ positions: [String], slots: [String]) -> [Int?] {
+        DFSSlotMatcher.match(playerCount: positions.count, slots: slots) { positionFitsSlot(positions[$0], slot: $1) }
+    }
+
+    /// Whether every one of these positions can hold a slot at once.
+    private func lineupFits(_ positions: [String], slots: [String]) -> Bool {
+        matchSlots(positions, slots: slots).compactMap { $0 }.count == positions.count
     }
 
     /// Check if a player's position is compatible with a slot label.
@@ -1842,6 +1817,9 @@ final class DFSViewModel {
 
     private func positionFitsSlot(_ position: String, slot: String) -> Bool {
         let effectiveSport = sport
+        if effectiveSport == "NBA", tournament?.isSingleGame != true, NBARosterSlots.classic.contains(slot) {
+            return NBARosterSlots.fits(position, slot: slot)
+        }
         // NHL classic follows DK exactly: C=C, W=W (LW/RW), D=D, UTIL=any
         // skater, G=G. These slots used to take ANY skater, so the builder
         // parked a defenseman at C and centers at D. A position we can't
@@ -1918,36 +1896,18 @@ final class DFSViewModel {
     func fillablePositions(among positions: Set<String>) -> Set<String> {
         PerfBreadcrumb.set("dfs.fillablePositions \(sport)")
         guard let slots = rosterSlots else { return positions }
-        let filled = selectedPlayers
+        let filled = selectedPlayers.map(\.position)
         guard filled.count < slots.count else { return [] }
-        // Same greedy assignment as canFillSlot: mark slots taken by the
-        // current selection, then test each position against the open slots.
-        var slotTaken = [Bool](repeating: false, count: slots.count)
-        for p in filled {
-            for (i, slot) in slots.enumerated() where !slotTaken[i] {
-                if positionFitsSlot(p.position, slot: slot) {
-                    slotTaken[i] = true
-                    break
-                }
-            }
-        }
-        let openSlots = slots.enumerated().filter { !slotTaken[$0.offset] }.map(\.element)
-        return positions.filter { pos in
-            openSlots.contains { positionFitsSlot(pos, slot: $0) }
-        }
+        // Same matching as canFillSlot, once per distinct position.
+        return positions.filter { lineupFits(filled + [$0], slots: slots) }
     }
 
-    /// Arrange a set of players into roster slots using greedy assignment.
+    /// Arrange a set of players into roster slots.
     private func arrangeIntoSlots(_ pool: [DFSPlayer], slots: [String]) -> [DFSPlayer] {
-        var result = [DFSPlayer?](repeating: nil, count: slots.count)
-        var remaining = pool
-        // First pass: assign players to their most specific slot
-        for (i, slot) in slots.enumerated() {
-            if let idx = remaining.firstIndex(where: { playerFitsSlot($0, slot: slot) }) {
-                result[i] = remaining[idx]
-                remaining.remove(at: idx)
-            }
-        }
+        let owner = matchSlots(pool.map(\.position), slots: slots)
+        var result: [DFSPlayer?] = owner.map { $0.map { pool[$0] } }
+        let placed = Set(owner.compactMap { $0 })
+        var remaining = pool.indices.filter { !placed.contains($0) }.map { pool[$0] }
         // Second pass: a player who matched no slot (e.g. a two-way batter still
         // momentarily typed SP while the slate finishes loading) would otherwise
         // be dropped by compactMap — making a player the user drafted vanish from
@@ -2685,6 +2645,9 @@ final class DFSViewModel {
                 result = result.filter { $0.position == "SP" || $0.position == "RP" }
             } else if filter == "C/1B" {
                 result = result.filter { $0.position == "C" || $0.position == "1B" }
+            } else if sport == "NBA" {
+                // DK positions are multi ("PG/SF"); G and F are combo pills.
+                result = result.filter { NBARosterSlots.fits($0.position, slot: filter) }
             } else {
                 result = result.filter { $0.position == filter }
             }
@@ -2723,9 +2686,13 @@ final class DFSViewModel {
                 "GK": 30, "DEF": 31, "MID": 32, "FWD": 33,  // Soccer
                 "QB": 40, "RB": 41, "WR": 42, "TE": 43, "K": 44, "FLEX": 45,  // Football
             ]
+            // Multi-position strings ("PG/SF") sort by their first position.
+            func rank(_ pos: String) -> Int {
+                posOrder[pos] ?? posOrder[String(pos.split(separator: "/").first ?? "")] ?? 9
+            }
             result.sort {
-                let a = posOrder[$0.position] ?? 9
-                let b = posOrder[$1.position] ?? 9
+                let a = rank($0.position)
+                let b = rank($1.position)
                 if a != b { return a < b }
                 return $0.salary > $1.salary // within same position, sort by salary
             }
@@ -2752,14 +2719,8 @@ final class DFSViewModel {
             let remaining = tournament.lineupSize - count
             // Show which positions still need filling
             if let slots = rosterSlots {
-                let filled = selectedPlayers
-                var slotTaken = [Bool](repeating: false, count: slots.count)
-                for p in filled {
-                    for (i, slot) in slots.enumerated() where !slotTaken[i] {
-                        if playerFitsSlot(p, slot: slot) { slotTaken[i] = true; break }
-                    }
-                }
-                let openSlots = slots.enumerated().filter { !slotTaken[$0.offset] }.map { $0.element }
+                let owner = matchSlots(selectedPlayers.map(\.position), slots: slots)
+                let openSlots = slots.indices.filter { owner[$0] == nil }.map { slots[$0] }
                 let uniqueOpen = Array(Set(openSlots)).sorted()
                 return "Need: \(uniqueOpen.joined(separator: ", "))"
             }
@@ -3367,17 +3328,12 @@ final class DFSViewModel {
         guard let slots = rosterSlots, !slots.isEmpty, !isSingleGame else {
             return playerIDs.map { ($0, position($0)) }
         }
-        var unplaced = playerIDs
-        var slotPlayer = [String?](repeating: nil, count: slots.count)
         // Pass 1: place each player in a slot its position is eligible for.
-        for (i, slot) in slots.enumerated() {
-            if let idx = unplaced.firstIndex(where: { id in
-                let stub = DFSPlayer(id: id, name: "", team: "", position: position(id), salary: 0, projectedPoints: 0)
-                return playerMatchesSlot(stub, slot: slot)
-            }) {
-                slotPlayer[i] = unplaced.remove(at: idx)
-            }
-        }
+        let stubs = playerIDs.map { DFSPlayer(id: $0, name: "", team: "", position: position($0), salary: 0, projectedPoints: 0) }
+        let owner = DFSSlotMatcher.match(playerCount: stubs.count, slots: slots) { playerMatchesSlot(stubs[$0], slot: $1) }
+        var slotPlayer: [String?] = owner.map { $0.map { playerIDs[$0] } }
+        let placed = Set(owner.compactMap { $0 })
+        var unplaced = playerIDs.indices.filter { !placed.contains($0) }.map { playerIDs[$0] }
         // Pass 2: fill any still-empty slots with leftovers (flex / a UTIL-tagged
         // two-way batter that didn't match a concrete slot, missing-from-pool ids).
         for i in slotPlayer.indices where slotPlayer[i] == nil {

@@ -443,6 +443,8 @@ struct DFSLineupBuilderView: View {
             "GK": 30, "DEF": 31, "MID": 32, "FWD": 33,  // Soccer
             "QB": 40, "RB": 41, "WR": 42, "TE": 43, "FLEX": 44, "SFLEX": 45, "DST": 46, "K": 47,  // Football
         ]
+        // NBA positions are DK combos ("PG/SF"); pill by DK's slots instead.
+        if viewModel.sport == "NBA" { return NBARosterSlots.filterPills }
         let excluded: Set<String> = ["—"]
         var unique = Set(viewModel.activePlayers.map(\.position)).subtracting(excluded)
         // Always include UTIL for MLB and NHL so users can browse all batters/skaters

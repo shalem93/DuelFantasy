@@ -1102,6 +1102,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                     .filter { RotoGrindersSalaryProvider.lookupSalary(espnName: $0.name, in: realSalaries) != nil }
                     .sorted { $0.projectedPoints > $1.projectedPoints }
                 deduped = deduplicatePlayers(deduped + dkPriced)
+                // DK positions ("PG/SF") drive the PG/SG/SF/PF/C/G/F/UTIL slots.
+                let dkPositions = await RotoGrindersSalaryProvider.shared.fetchLineupHQPositions(sport: "nba")
                 // RG salary range for calibrating unmatched players
                 let rgMin = realSalaries.values.min() ?? 3500
                 let rgMax = realSalaries.values.max() ?? 13000
@@ -1116,7 +1118,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                         applied += 1
                         var matched = DFSPlayer(
                             id: player.id, name: player.name, team: player.team,
-                            position: player.position, salary: realSalary,
+                            position: NBARosterSlots.dkPosition(dk: dkPositions[RotoGrindersSalaryProvider.normalizeName(player.name)], espn: player.position),
+                            salary: realSalary,
                             projectedPoints: player.projectedPoints,
                             gameID: player.gameID, injuryStatus: player.injuryStatus
                         )
@@ -1130,7 +1133,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                     let roundedSalary = (salary / 100) * 100
                     var unmatched = DFSPlayer(
                         id: player.id, name: player.name, team: player.team,
-                        position: player.position, salary: max(rgMin, roundedSalary),
+                        position: NBARosterSlots.dkPosition(dk: nil, espn: player.position), salary: max(rgMin, roundedSalary),
                         projectedPoints: player.projectedPoints,
                         gameID: player.gameID, injuryStatus: player.injuryStatus
                     )
@@ -1273,7 +1276,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             league: "NBA",
             mainSalaryCap: 50000,
             mainLineupSize: 8,
-            mainRosterSlots: nil,
+            mainRosterSlots: NBARosterSlots.classic,
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
