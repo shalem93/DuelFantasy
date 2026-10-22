@@ -1803,7 +1803,12 @@ final class DFSViewModel {
             }
         }
         // Match each selected player to a fitting slot (uses selectedPlayers for stub support)
-        let pool = selectedPlayers
+        var pool = selectedPlayers
+        // Single game: the MVP holds the first slot, under the MVP label.
+        if tournament?.isSingleGame == true, let mvp = mvpPlayerID,
+           let i = pool.firstIndex(where: { $0.id == mvp }) {
+            pool.insert(pool.remove(at: i), at: 0)
+        }
         let owner = matchSlots(pool.map(\.position), slots: slots)
         return slots.enumerated().map { i, slot in
             (label: slot, player: owner[i].map { pool[$0] })

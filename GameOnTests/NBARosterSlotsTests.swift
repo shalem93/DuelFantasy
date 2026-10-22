@@ -33,6 +33,12 @@ struct NBARosterSlotsTests {
         #expect(slotOf[4] == "C")
     }
 
+    @Test func matcherKeepsPickOrderInOpenSlots() {
+        let slots = ["CPT", "FLEX", "FLEX", "FLEX", "FLEX", "FLEX"]
+        let owner = DFSSlotMatcher.match(playerCount: 4, slots: slots) { _, _ in true }
+        #expect(owner == [0, 1, 2, 3, nil, nil])
+    }
+
     @Test func matcherRejectsAnImpossibleLineup() {
         let positions = ["C", "C", "C"]   // C + UTIL only
         let owner = DFSSlotMatcher.match(playerCount: 3, slots: NBARosterSlots.classic) {

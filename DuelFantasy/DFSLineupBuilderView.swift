@@ -278,9 +278,13 @@ struct DFSLineupBuilderView: View {
                     .font(.caption)
                     .foregroundStyle(viewModel.salaryRemaining < 0 ? .red : .secondary)
                 Spacer()
+                // Green once the lineup is full and under the cap, red until
+                // then — a single game shows 5 chips at a time for 6 spots.
+                let lineupReady = viewModel.selectedPlayers.count == viewModel.lineupSize
+                    && viewModel.selectedSalary <= viewModel.salaryCap
                 Text("\(viewModel.selectedPlayers.count)/\(viewModel.lineupSize) players")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(lineupReady ? Color.green : Color.red)
             }
         }
         .padding(.horizontal, 16)

@@ -52,6 +52,14 @@ nonisolated enum DFSSlotMatcher {
     static func match(playerCount: Int, slots: [String], fits: (Int, String) -> Bool) -> [Int?] {
         var owner = [Int?](repeating: nil, count: slots.count)
         func place(_ p: Int, _ seen: inout [Bool]) -> Bool {
+            // An open slot first, so picks keep the order they were made in
+            // (all-FLEX single games stayed reversed when each new pick
+            // bumped the earlier ones along); bump only when nothing's open.
+            if let s = slots.indices.first(where: { owner[$0] == nil && !seen[$0] && fits(p, slots[$0]) }) {
+                seen[s] = true
+                owner[s] = p
+                return true
+            }
             for s in slots.indices where !seen[s] && fits(p, slots[s]) {
                 seen[s] = true
                 if let current = owner[s], !place(current, &seen) { continue }
