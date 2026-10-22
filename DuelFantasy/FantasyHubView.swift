@@ -166,7 +166,11 @@ struct FantasyHubView: View {
             )
             .navigationTitle("Fantasy")
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await pullToRefresh() }
+            // SwiftUI cancels the gesture's task when the hub re-renders
+            // mid-refresh (any card's VM publishing), and every URLSession
+            // fetch then throws — loadMyLeagues bailed and the matchup cards
+            // kept their old scores. Run it in its own task.
+            .refreshable { await Task { await pullToRefresh() }.value }
             .task {
                 // Preload playoff tiers data so navigation can correctly route
                 // to LobbyView vs LiveView when the user taps the card.
