@@ -547,7 +547,7 @@ struct BestBallDraftView: View {
     /// the available list, newest first.
     private func filteredPicks(_ state: BestBallDraftState) -> [BestBallPick] {
         var picks = Array(state.picks.reversed())
-        if let pos = selectedPosition { picks = picks.filter { $0.playerPosition == pos } }
+        if let pos = selectedPosition { picks = picks.filter { BestBallLineupConfig.matchesFilter($0.playerPosition, pos, sport: state.league.sport) } }
         if let team = selectedTeam { picks = picks.filter { $0.playerTeam == team } }
         if !searchText.isEmpty {
             let query = searchText.lowercased()
@@ -863,18 +863,15 @@ struct BestBallDraftView: View {
         _ state: BestBallDraftState, roster: [BestBallPick]
     ) -> (starters: [(slot: String, pick: BestBallPick?)], bench: [BestBallPick]) {
         let (_, constraints) = BestBallLineupConfig.requirements(for: state.league)
-        var remaining = roster.sorted { $0.pickNumber < $1.pickNumber }
-        var starters: [(String, BestBallPick?)] = []
-        for requirement in constraints {
-            for _ in 0..<requirement.count {
-                if let idx = remaining.firstIndex(where: { requirement.eligible.contains($0.playerPosition) }) {
-                    starters.append((requirement.label, remaining.remove(at: idx)))
-                } else {
-                    starters.append((requirement.label, nil))
-                }
-            }
-        }
-        return (starters, remaining)
+        let ordered = roster.sorted { $0.pickNumber < $1.pickNumber }
+        // Matching (earlier picks take open slots first), so an NBA combo
+        // player slides to his other position instead of blocking a slot.
+        let slots = constraints.flatMap { c in Array(repeating: c, count: c.count) }
+        let positions = Dictionary(ordered.map { ($0.playerID, $0.playerPosition) }, uniquingKeysWith: { a, _ in a })
+        let owner = BestBallScoringEngine.matchSlots(players: ordered.map(\.playerID), positions: positions, slots: slots)
+        let starters: [(String, BestBallPick?)] = slots.enumerated().map { i, slot in (slot.label, owner[i].map { ordered[$0] }) }
+        let placed = Set(owner.compactMap { $0 })
+        return (starters, ordered.indices.filter { !placed.contains($0) }.map { ordered[$0] })
     }
 
     /// "1/3 WR"-style chips: drafted count vs the league's draft minimum
@@ -882,7 +879,14 @@ struct BestBallDraftView: View {
     private func positionCountChips(_ state: BestBallDraftState, roster: [BestBallPick]) -> some View {
         let league = state.league
         let minimums = BestBallLineupConfig.groupedMinimums(BestBallLineupConfig.draftMinimums(for: league), sport: league.sport)
-        let counts = Dictionary(grouping: roster, by: { BestBallLineupConfig.draftGroup($0.playerPosition, sport: league.sport) }).mapValues { $0.count }
+        // A combo player counts toward each group he can fill; "met" comes
+        // from the matching, so one PF/C can't satisfy F and C at once.
+        var counts: [String: Int] = [:]
+        for pick in roster {
+            for group in BestBallLineupConfig.draftGroups(pick.playerPosition, sport: league.sport) { counts[group, default: 0] += 1 }
+        }
+        let unmet = BestBallLineupConfig.unmetMinimums(positions: roster.map(\.playerPosition),
+                                                       minimums: BestBallLineupConfig.draftMinimums(for: league), sport: league.sport)
         let ordered = minimums.sorted { a, b in
             let order = ["QB", "RB", "WR", "TE", "SP", "PG", "SG", "G", "SF", "PF", "F", "C", "W", "D", "G", "GK", "DEF", "MID", "FWD"]
             return (order.firstIndex(of: a.key) ?? 99) < (order.firstIndex(of: b.key) ?? 99)
@@ -890,7 +894,7 @@ struct BestBallDraftView: View {
         return HStack(spacing: 8) {
             ForEach(ordered, id: \.key) { position, need in
                 let have = counts[position] ?? 0
-                let met = have >= need
+                let met = (unmet[position] ?? 0) == 0
                 Text("\(have)/\(need) \(position)")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundStyle(met ? Color.green : Color.orange)
@@ -1051,8 +1055,10 @@ struct BestBallDraftView: View {
     private var positionsForSport: [String] {
         guard let league = viewModel.currentLeague else { return [] }
         switch league.sport {
-        // ESPN's NBA pool is G / F / C only (see nbaEligible).
-        case "NBA", "NCAAB": return ["G", "F", "C"]
+        // NBA players carry ESPN fantasy's PG/SG/SF/PF/C eligibility; the
+        // NCAAB pool is G / F / C only (see nbaEligible).
+        case "NBA": return ["PG", "SG", "SF", "PF", "C"]
+        case "NCAAB": return ["G", "F", "C"]
         case "NHL": return ["C", "W", "D", "G"]
         case "MLB":
             if league.isDingersOnly {
@@ -1084,7 +1090,7 @@ struct BestBallDraftView: View {
             if pos == "OF" {
                 players = players.filter { ["OF", "LF", "CF", "RF"].contains($0.position) }
             } else {
-                players = players.filter { $0.position == pos }
+                players = players.filter { BestBallLineupConfig.matchesFilter($0.position, pos, sport: state.league.sport) }
             }
         }
 

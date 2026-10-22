@@ -1445,8 +1445,9 @@ struct BestBallLeadersView: View {
     private var isDingers: Bool { viewModel.currentLeague?.isDingersOnly == true }
 
     private var positions: [String] {
-        let set = Set(viewModel.leagueLeaders.map { $0.position.uppercased() }.filter { !$0.isEmpty })
-        let preferred = ["QB", "RB", "WR", "TE", "GK", "DEF", "MID", "FWD", "SP", "C", "1B", "2B", "3B", "SS", "OF"]
+        // Combo positions ("PF/C") contribute each part as its own pill.
+        let set = Set(viewModel.leagueLeaders.flatMap { BestBallLineupConfig.positionParts($0.position.uppercased()) }.filter { !$0.isEmpty })
+        let preferred = ["QB", "RB", "WR", "TE", "GK", "DEF", "MID", "FWD", "SP", "PG", "SG", "SF", "PF", "C", "1B", "2B", "3B", "SS", "OF"]
         let ordered = preferred.filter { set.contains($0) } + set.subtracting(preferred).sorted()
         return ["All"] + ordered
     }
@@ -1461,7 +1462,8 @@ struct BestBallLeadersView: View {
             case .freeAgents: if row.ownerMemberID != nil { return nil }
             case .mine: if row.ownerMemberID != viewModel.myMemberID { return nil }
             }
-            guard positionFilter == "All" || row.position.uppercased() == positionFilter else { return nil }
+            guard positionFilter == "All"
+                    || BestBallLineupConfig.matchesFilter(row.position, positionFilter, sport: viewModel.currentLeague?.sport ?? "") else { return nil }
             if !query.isEmpty {
                 let haystack = "\(row.name) \(row.team) \(row.ownerName ?? "")".lowercased()
                 guard haystack.contains(query) else { return nil }

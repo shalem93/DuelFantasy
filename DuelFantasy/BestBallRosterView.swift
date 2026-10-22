@@ -740,7 +740,7 @@ struct BestBallRosterView: View {
             }
             let fits: (BestBallPick) -> Bool = { p in
                 guard let eligible = eligibleByLabel[label] else { return true }
-                return eligible.contains(p.playerPosition.uppercased())
+                return BestBallLineupConfig.fits(p.playerPosition.uppercased(), eligible)
             }
             let filler = sortedRoster.first(where: { p in
                 !used.contains(p.playerID) && fits(p)
@@ -775,6 +775,8 @@ struct BestBallRosterView: View {
             // Position / slot badge
             Text(badgeText)
                 .font(.system(size: 9, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)   // bench combos ("PG/SG")
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 18)
                 .background(badgeColor)
@@ -943,7 +945,8 @@ struct BestBallRosterView: View {
     }
 
     private func positionColor(_ position: String) -> Color {
-        switch position {
+        // Combo positions ("PF/C") color by the first one listed.
+        switch BestBallLineupConfig.positionParts(position).first ?? position {
         case "PG", "SG": return .blue
         case "SF", "PF": return .orange
         case "C": return .purple

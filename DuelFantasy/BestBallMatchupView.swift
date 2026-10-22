@@ -282,7 +282,7 @@ private struct BestBallMatchupContent: View {
             let candidate = roster.first(where: { p in
                 guard !used.contains(p.playerID) else { return false }
                 guard let eligible = eligibleByLabel[label] else { return true }
-                return eligible.contains(p.playerPosition.uppercased())
+                return BestBallLineupConfig.fits(p.playerPosition.uppercased(), eligible)
             })
             guard let filler = candidate else { continue }
             used.insert(filler.playerID)

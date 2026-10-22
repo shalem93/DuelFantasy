@@ -135,6 +135,9 @@ struct BestBallPlayer: Identifiable, Hashable {
     let projectedPoints: Double
     let sport: String
     let lastSeasonHR: Int
+    /// NBA: ESPN's roster position (G / F / C) when `position` was widened
+    /// to ESPN fantasy's eligibility ("PF/C"). BBT rosters keep G/F/C.
+    var espnPosition: String? = nil
     /// Market average draft position (FantasyFootballCalculator). PPR is
     /// the 1-QB board; 2QB is the superflex board where QBs rise. NFL only.
     var adpPPR: Double? = nil
@@ -543,15 +546,61 @@ enum BestBallLineupConfig {
         }
     }
 
+    /// NBA players carry ESPN fantasy's combo positions ("PF/C", "PG/SG");
+    /// every other position is a single label.
+    static func positionParts(_ position: String) -> [String] {
+        position.contains("/") ? position.split(separator: "/").map(String.init) : [position]
+    }
+
+    /// Whether a (possibly combo) position fills a slot taking `eligible`.
+    static func fits(_ position: String, _ eligible: Set<String>) -> Bool {
+        eligible.contains(position) || positionParts(position).contains { eligible.contains($0) }
+    }
+
     /// Position group used to COUNT draft needs. NBA collapses to the
-    /// G / F / C groups the pool actually carries; other sports count
-    /// their exact position labels.
+    /// G / F / C groups; other sports count their exact position labels.
+    /// A combo position counts as its first listed group here (see
+    /// `draftGroups` for every group it can fill).
     static func draftGroup(_ position: String, sport: String) -> String {
         guard bbIsBasketball(sport) else { return position }
-        switch position {
+        switch positionParts(position).first ?? position {
         case "PG", "SG", "G": return "G"
         case "SF", "PF", "F": return "F"
         default: return position
+        }
+    }
+
+    /// Every need group a position can fill (NBA "PF/C" → F and C).
+    static func draftGroups(_ position: String, sport: String) -> Set<String> {
+        guard bbIsBasketball(sport) else { return [position] }
+        return Set(positionParts(position).map { draftGroup($0, sport: sport) })
+    }
+
+    /// Minimums the roster can't cover yet, by maximum matching — a PF/C
+    /// counts toward F or C, whichever is still open.
+    static func unmetMinimums(positions: [String], minimums: [String: Int], sport: String) -> [String: Int] {
+        let grouped = groupedMinimums(minimums, sport: sport)
+        let slots = grouped.sorted { $0.key < $1.key }.flatMap { Array(repeating: $0.key, count: max(0, $0.value)) }
+        let groups = positions.map { draftGroups($0, sport: sport) }
+        let owner = DFSSlotMatcher.match(playerCount: groups.count, slots: slots) { groups[$0].contains($1) }
+        var unmet: [String: Int] = [:]
+        for (i, slot) in slots.enumerated() where owner[i] == nil { unmet[slot, default: 0] += 1 }
+        return unmet
+    }
+
+    /// Position filter pill match: NBA "PG" matches PG, PG/SG and plain G.
+    static func matchesFilter(_ position: String, _ filter: String, sport: String) -> Bool {
+        let parts = positionParts(position.uppercased())
+        if parts.contains(filter) { return true }
+        guard bbIsBasketball(sport) else { return false }
+        return parts.contains { part in
+            switch part {
+            case "G": return filter == "PG" || filter == "SG"
+            case "F": return filter == "SF" || filter == "PF"
+            case "PG", "SG": return filter == "G"
+            case "SF", "PF": return filter == "F"
+            default: return false
+            }
         }
     }
 
@@ -759,6 +808,20 @@ enum BestBallLineupConfig {
     ) -> [(label: String, playerID: String)] {
         var remaining = scoringIDs.sorted { (points[$0] ?? 0) > (points[$1] ?? 0) }
         var result: [(label: String, playerID: String)] = []
+
+        // NBA combo positions ("PF/C"): slot by matching, best scorers
+        // first, so a PG/SG taking PG never strands the slot only he could
+        // fill. Single-position rosters keep the greedy fill below.
+        if remaining.contains(where: { (positions[$0] ?? "").contains("/") }) {
+            let flexLabels: Set<String> = ["FLEX", "SFLEX"]
+            let ordered = constraints.filter { !flexLabels.contains($0.label) } + constraints.filter { flexLabels.contains($0.label) }
+            let slots = ordered.flatMap { c in Array(repeating: c, count: c.count) }
+            let owner = BestBallScoringEngine.matchSlots(players: remaining, positions: positions, slots: slots)
+            for (i, slot) in slots.enumerated() {
+                if let p = owner[i] { result.append((label: slot.label, playerID: remaining[p])) }
+            }
+            return result
+        }
 
         // Two passes: position-specific constraints first (so a top WR
         // doesn't get stolen by a FLEX/SFLEX slot), then flex absorbs
@@ -1021,11 +1084,26 @@ nonisolated enum BestBallScoringEngine {
         return result
     }
 
+    /// Player index (into `players`) holding each slot, by maximum matching.
+    static func matchSlots(players: [String], positions: [String: String], slots: [BestBallPositionRequirement]) -> [Int?] {
+        DFSSlotMatcher.match(playerCount: players.count, slots: slots.indices.map(String.init)) { p, s in
+            guard let pos = positions[players[p]] else { return false }
+            return BestBallLineupConfig.fits(pos, slots[Int(s)!].eligible)
+        }
+    }
+
     private static func satisfiesConstraints(
         lineup: [String],
         positions: [String: String],
         constraints: [BestBallPositionRequirement]
     ) -> Bool {
+        // Combo positions need a real matching (a PG/SG placed at PG can
+        // strand SG); single positions keep the greedy check, which is exact
+        // for them — so already-scored leagues score identically.
+        if lineup.contains(where: { (positions[$0] ?? "").contains("/") }) {
+            let slots = constraints.flatMap { c in Array(repeating: c, count: c.count) }
+            return matchSlots(players: lineup, positions: positions, slots: slots).allSatisfy { $0 != nil }
+        }
         var assigned = Set<String>()
         for constraint in constraints {
             var filled = 0
@@ -1385,26 +1463,26 @@ nonisolated enum BestBallBotDrafter {
             candidates = candidates.filter { !BestBallLineupConfig.isPitcher($0.position) }
         }
 
-        let minimums = BestBallLineupConfig.groupedMinimums(positionMinimums ?? BestBallLineupConfig.draftMinimums(
+        let rawMinimums = positionMinimums ?? BestBallLineupConfig.draftMinimums(
             for: sport,
             pitcherSlots: pitcherSlots,
             batterSlots: batterSlots,
             nflQB: nflQB, nflRB: nflRB, nflWR: nflWR, nflTE: nflTE,
             eplGK: eplGK, eplDEF: eplDEF, eplMID: eplMID, eplFWD: eplFWD
-        ), sport: sport)
-        let pickedPositions = Dictionary(grouping: existingRoster, by: { BestBallLineupConfig.draftGroup($0.playerPosition, sport: sport) })
-            .mapValues { $0.count }
+        )
+        let minimums = BestBallLineupConfig.groupedMinimums(rawMinimums, sport: sport)
+        // A combo player (NBA "PF/C") counts toward each group he can fill.
+        var pickedPositions: [String: Int] = [:]
+        for pick in existingRoster {
+            for group in BestBallLineupConfig.draftGroups(pick.playerPosition, sport: sport) { pickedPositions[group, default: 0] += 1 }
+        }
         let remainingPicks = rosterSize - existingRoster.count
 
-        // Determine which minimums are NOT yet met
+        // Determine which minimums are NOT yet met (matching, so one combo
+        // player never covers two groups at once)
         var neededPositions: [String] = []
-        for (pos, minCount) in minimums {
-            let have = pickedPositions[pos] ?? 0
-            if have < minCount {
-                for _ in 0..<(minCount - have) {
-                    neededPositions.append(pos)
-                }
-            }
+        for (pos, n) in BestBallLineupConfig.unmetMinimums(positions: existingRoster.map(\.playerPosition), minimums: rawMinimums, sport: sport).sorted(by: { $0.key < $1.key }) {
+            neededPositions += Array(repeating: pos, count: n)
         }
 
         let sorted: [BestBallPlayer]
@@ -1456,7 +1534,7 @@ nonisolated enum BestBallBotDrafter {
 
         // If we're running out of picks, force-fill needed positions
         if neededPositions.count >= remainingPicks, let mustFillPos = neededPositions.first {
-            if let forced = sorted.first(where: { BestBallLineupConfig.draftGroup($0.position, sport: sport) == mustFillPos }) {
+            if let forced = sorted.first(where: { BestBallLineupConfig.draftGroups($0.position, sport: sport).contains(mustFillPos) }) {
                 return forced
             }
         }
@@ -1539,13 +1617,66 @@ nonisolated enum BestBallBotDrafter {
         // Prefer balanced approach: underrepresented positions (< 3).
         // NBA G / F groups each cover two starting spots, so allow 5.
         if let balanced = sorted.first(where: {
-            let group = BestBallLineupConfig.draftGroup($0.position, sport: sport)
-            let cap = bbIsBasketball(sport) && group != "C" ? 5 : 3
-            return (pickedPositions[group] ?? 0) < cap
+            BestBallLineupConfig.draftGroups($0.position, sport: sport).contains { group in
+                let cap = bbIsBasketball(sport) && group != "C" ? 5 : 3
+                return (pickedPositions[group] ?? 0) < cap
+            }
         }) {
             return balanced
         }
         return sorted.first
+    }
+}
+
+// MARK: - NBA Fantasy Positions
+
+/// ESPN's NBA rosters only say G / F / C; ESPN fantasy lists each player's
+/// real eligibility (Mobley PF/C, LeBron SF/PF). Same athlete ids.
+nonisolated enum ESPNNBAFantasyPositions {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cached: (at: Date, map: [String: String])?
+
+    /// "nba-<id>" → "PF/C". Empty on failure (callers keep G/F/C).
+    static func fetch() async -> [String: String] {
+        lock.lock()
+        if let c = cached, Date().timeIntervalSince(c.at) < 6 * 3600 { lock.unlock(); return c.map }
+        lock.unlock()
+        let now = Date()
+        let comps = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: now)
+        let season = (comps.month ?? 1) >= 7 ? (comps.year ?? 2026) + 1 : (comps.year ?? 2026)
+        guard let url = URL(string: "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/\(season)/segments/0/leaguedefaults/1?view=players_wl") else { return [:] }
+        var request = URLRequest(url: url)
+        request.setValue(#"{"players":{"limit":1500,"sortDraftRanks":{"sortPriority":100,"sortAsc":true,"value":"STANDARD"}}}"#,
+                         forHTTPHeaderField: "X-Fantasy-Filter")
+        request.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = json["players"] as? [[String: Any]] else { return [:] }
+        let labels = [0: "PG", 1: "SG", 2: "SF", 3: "PF", 4: "C"]
+        var map: [String: String] = [:]
+        for row in rows {
+            guard let player = row["player"] as? [String: Any],
+                  let id = (player["id"] as? Int).map(String.init),
+                  let slots = player["eligibleSlots"] as? [Int] else { continue }
+            let positions = slots.sorted().compactMap { labels[$0] }
+            if !positions.isEmpty { map["nba-\(id)"] = positions.joined(separator: "/") }
+        }
+        guard map.count >= 100 else { return [:] }
+        lock.lock(); cached = (now, map); lock.unlock()
+        return map
+    }
+
+    static func apply(to players: [BestBallPlayer]) async -> [BestBallPlayer] {
+        let map = await fetch()
+        guard !map.isEmpty else { return players }
+        return players.map { p in
+            guard let fantasy = map[p.id] else { return p }
+            var widened = p
+            widened.espnPosition = p.position
+            widened.position = fantasy
+            return widened
+        }
     }
 }
 
@@ -1827,7 +1958,9 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
 
     @concurrent func fetchPlayers(sport: String, cfbPool: String? = nil) async throws -> [BestBallPlayer] {
         switch sport {
-        case "NBA": return try await fetchSportPlayers(sport: "basketball", league: "nba", sportName: "NBA", teamLimit: 30)
+        case "NBA":
+            let players = try await fetchSportPlayers(sport: "basketball", league: "nba", sportName: "NBA", teamLimit: 30)
+            return await ESPNNBAFantasyPositions.apply(to: players)
         case "NCAAB": return try await fetchNCAABPlayers()
         case "NHL": return try await fetchSportPlayers(sport: "hockey", league: "nhl", sportName: "NHL", teamLimit: 32)
         case "MLB": return try await fetchSportPlayers(sport: "baseball", league: "mlb", sportName: "MLB", teamLimit: 30)

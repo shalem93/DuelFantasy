@@ -233,7 +233,7 @@ nonisolated enum BBTPricing {
         var seen = Set<String>()
         return sorted(players.compactMap { p in
             guard seen.insert(p.id).inserted else { return nil }
-            let position = BestBallLineupConfig.draftGroup(p.position, sport: "NBA")
+            let position = BestBallLineupConfig.draftGroup(p.espnPosition ?? p.position, sport: "NBA")
             guard BBTConfig.nba.positions.contains(position) else { return nil }
             let value = values[p.id]
             return BBTPlayer(
