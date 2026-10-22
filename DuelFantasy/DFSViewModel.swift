@@ -955,6 +955,24 @@ final class DFSViewModel {
     /// real-DK-priced, the contest isn't locked, and the snapshot disagrees
     /// on several players, hand back the pool's prices as the new canonical.
     private func freshCanonicalSalaries(for tournamentID: String, server: [String: Int], allowLocked: Bool = false) -> [String: Int]? {
+        // NBA/WNBA classic snapshots frozen by the old $3,500 floor: DK's
+        // $3,000–$3,400 players sat at $3,500. Swap in the pool's price for
+        // exactly those players; every other price stays as frozen.
+        if sport == "NBA" || sport == "WNBA",
+           let t = tournaments.first(where: { $0.id == tournamentID }), !t.isSingleGame,
+           allowLocked || !isTournamentLocked(t) {
+            let pool = Dictionary(players.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+            var healed = server
+            for (id, frozen) in server where frozen == 3500 {
+                if let real = pool[id], real >= 3000, real < 3500 { healed[id] = real }
+            }
+            let moved = healed.filter { server[$0.key] != $0.value }.count
+            if moved >= 3 {
+                print("[DFS-\(sport)] \(tournamentID): snapshot had \(moved) players at the old $3,500 floor — using DK prices")
+                return healed
+            }
+            return nil
+        }
         guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
               let gid = t.gameID,
               allowLocked || !isTournamentLocked(t),
@@ -3048,7 +3066,9 @@ final class DFSViewModel {
                     // DK NHL classic floor is $2,500 (skaters). A $3,000
                     // floor was rewriting real $2,500–$2,900 DK prices.
                     minSal = 2500
-                } else if sport == "NFL" || sport == "CFB" {
+                } else if sport == "NFL" || sport == "CFB" || sport == "NBA" || sport == "WNBA" {
+                    // DK's NBA/WNBA classic floor is $3,000 — a $3,500 floor
+                    // raised every $3,000–$3,400 DK price.
                     minSal = 3000
                 } else {
                     minSal = 3500
@@ -12842,7 +12862,8 @@ final class DFSViewModel {
         else if pid.hasPrefix("ncaam-") { minSalary = 3500 }
         else if pid.hasPrefix("epl-") || pid.hasPrefix("ucl-") || pid.hasPrefix("wc-") { minSalary = 3500 }
         else if pid.hasPrefix("pga-") { minSalary = 6000 }
-        else { minSalary = 3500 } // NBA
+        else if pid.hasPrefix("nba-") || pid.hasPrefix("wnba-") { minSalary = 3000 }
+        else { minSalary = 3500 }
         // A saved NFL salary is authoritative too: restoring a cheap DST/TE
         // must not silently raise its price while rebuilding the lineup.
         let salary = pid.hasPrefix("nfl-") && salary > 0 ? salary : max(salary, minSalary)
