@@ -89,7 +89,12 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     var usesDKScoring: Bool { BestBallScoringEngine.usesDKScoring(sport: sport, createdAt: createdAt) }
     /// `_V` stamp for this league's weekly rows: 3 from the DK switch on, so
     /// the DB trigger refuses an old build's v2 (old-formula) overwrite.
-    var scorerVersion: Double { createdAt >= BestBallScoringEngine.dkCutoff(sport: sport) ? 3 : SupabaseService.weeklyScorerVersion }
+    /// NBA is 4 since combo positions ("PF/C"): a v3 build can't slot a
+    /// combo player and would write those weeks low.
+    var scorerVersion: Double {
+        guard createdAt >= BestBallScoringEngine.dkCutoff(sport: sport) else { return SupabaseService.weeklyScorerVersion }
+        return sport == "NBA" ? 4 : 3
+    }
     /// `startsOn` as a local midnight (nil = starts in week 1).
     var startDay: Date? { BestBallSeasonHelper.day(fromKey: startsOn) }
 
