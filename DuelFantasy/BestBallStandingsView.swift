@@ -16,6 +16,16 @@ struct BestBallStandingsView: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
+    private func refreshScores(_ league: BestBallLeague, weeksBehind: Int) async {
+        if league.isDingersOnly {
+            await viewModel.refreshDingersLive(leagueID: leagueID, forceRefresh: true)
+        } else if weeksBehind > 0 {
+            await viewModel.catchUpScoring(leagueID: leagueID)
+        } else {
+            await viewModel.computeWeeklyScores(leagueID: leagueID)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -47,15 +57,7 @@ struct BestBallStandingsView: View {
                     let weeksBehind = max(0, realWeek - league.currentWeek)
 
                     Button {
-                        Task {
-                            if league.isDingersOnly {
-                                await viewModel.refreshDingersLive(leagueID: leagueID, forceRefresh: true)
-                            } else if weeksBehind > 0 {
-                                await viewModel.catchUpScoring(leagueID: leagueID)
-                            } else {
-                                await viewModel.computeWeeklyScores(leagueID: leagueID)
-                            }
-                        }
+                        Task { await refreshScores(league, weeksBehind: weeksBehind) }
                     } label: {
                         HStack(spacing: 6) {
                             if !viewModel.catchUpProgress.isEmpty {
@@ -84,6 +86,12 @@ struct BestBallStandingsView: View {
                 }
             }
             .padding(16)
+        }
+        // Pull to refresh does what the Refresh Scores button does.
+        .refreshable {
+            guard let league = viewModel.currentLeague, league.status == "active" else { return }
+            let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
+            await refreshScores(league, weeksBehind: max(0, realWeek - league.currentWeek))
         }
         .task {
             // For dingers-only, fetch live HR data on load
