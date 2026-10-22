@@ -78,6 +78,10 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     /// Dame; nil/"all" = every FBS program (legacy default).
     var cfbPool: String? = nil
 
+    /// First fantasy day ("yyyy-MM-dd") of a league drafted mid-season;
+    /// nil = drafted before the season, starts in week 1.
+    var startsOn: String? = nil
+
     var memberCount: Int { draftOrder.count }
     var isFull: Bool { draftOrder.count >= maxMembers }
     var isDingersOnly: Bool { scoringMode == .dingersOnly }
@@ -86,6 +90,8 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     /// `_V` stamp for this league's weekly rows: 3 from the DK switch on, so
     /// the DB trigger refuses an old build's v2 (old-formula) overwrite.
     var scorerVersion: Double { createdAt >= BestBallScoringEngine.dkCutoff(sport: sport) ? 3 : SupabaseService.weeklyScorerVersion }
+    /// `startsOn` as a local midnight (nil = starts in week 1).
+    var startDay: Date? { BestBallSeasonHelper.day(fromKey: startsOn) }
 
     /// Total starting-lineup size for NFL (sum of all per-position
     /// counts). Used as the minimum allowed roster size when editing
@@ -4241,13 +4247,112 @@ enum BestBallSeasonHelper {
         return start
     }
 
+    // MARK: Mid-season leagues
+
+    /// NBA and NFL take new leagues all season. A league drafted after
+    /// opening night starts on its first game day: the draft day itself if
+    /// it wraps before that day's first game, else the next day. Weeks
+    /// before that are empty; the first week counts only games from then on.
+    static func allowsMidSeasonLeagues(_ sport: String) -> Bool {
+        sport == "NBA" || sport == "NFL"
+    }
+
+    /// Mid-season leagues stop opening once fewer than three weeks remain.
+    static func midSeasonEntryOpen(for sport: String) -> Bool {
+        allowsMidSeasonLeagues(sport) && currentWeekNumber(for: sport) <= totalWeeks(for: sport) - 2
+    }
+
+    static func dayKey(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    static func day(fromKey key: String?) -> Date? {
+        guard let key, !key.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: String(key.prefix(10)))
+    }
+
+    /// The league's week that holds its first fantasy day.
+    static func startWeek(sport: String, startDay: Date?) -> Int {
+        guard let startDay else { return 1 }
+        return weekNumber(for: sport, on: startDay.addingTimeInterval(12 * 3600))
+    }
+
+    /// The scoring window for a league's week: nil for weeks before the
+    /// league started, and the start week trimmed to begin on its first day.
+    static func leagueWeekRange(sport: String, week: Int, startDay: Date?) -> (start: Date, end: Date)? {
+        let range = weekDateRange(sport: sport, week: week)
+        guard let startDay else { return range }
+        let first = startWeek(sport: sport, startDay: startDay)
+        if week < first { return nil }
+        return week == first ? (max(range.start, startDay), range.end) : range
+    }
+
+    /// Mid-season leagues shipped Oct 21 2026. Older leagues that drafted
+    /// late already scored from week 1 — never re-trim their settled weeks.
+    static let midSeasonLeaguesSince = Date(timeIntervalSince1970: 1_792_540_800) // 2026-10-21 00:00 UTC
+
+    /// Without a stored start (the starts_on column missing), assume the
+    /// day after the draft wrapped — never earlier than the real start.
+    static func fallbackStartDay(sport: String, createdAt: Date, lastPickAt: Date?) -> Date? {
+        guard allowsMidSeasonLeagues(sport), createdAt >= midSeasonLeaguesSince, let lastPickAt else { return nil }
+        let calendar = Calendar(identifier: .gregorian)
+        let draftDay = calendar.startOfDay(for: lastPickAt.addingTimeInterval(-dayRolloverHours * 3600))
+        let next = calendar.date(byAdding: .day, value: 1, to: draftDay) ?? draftDay
+        return next > weekDateRange(sport: sport, week: 1).start ? next : nil
+    }
+
+    /// First fantasy day for a draft that wrapped at `completedAt`, or nil
+    /// when it wrapped before the season (the league starts in week 1).
+    static func leagueStartDay(sport: String, draftCompletedAt completedAt: Date) async -> Date? {
+        guard allowsMidSeasonLeagues(sport) else { return nil }
+        let calendar = Calendar(identifier: .gregorian)
+        let draftDay = calendar.startOfDay(for: completedAt.addingTimeInterval(-dayRolloverHours * 3600))
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: draftDay) ?? draftDay
+        var start = nextDay
+        let path = sport == "NFL" ? "football/nfl" : "basketball/nba"
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.dateFormat = "yyyyMMdd"
+        if let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(path)/scoreboard?dates=\(f.string(from: draftDay))"),
+           let json = await ESPNJSON.fetchObject(url),
+           let events = json["events"] as? [[String: Any]] {
+            let iso = DateFormatter()
+            iso.locale = Locale(identifier: "en_US_POSIX")
+            iso.timeZone = TimeZone(identifier: "UTC")
+            let tips = events.compactMap { e -> Date? in
+                guard let raw = e["date"] as? String else { return nil }
+                for format in ["yyyy-MM-dd'T'HH:mmX", "yyyy-MM-dd'T'HH:mm:ssX"] {
+                    iso.dateFormat = format
+                    if let d = iso.date(from: raw) { return d }
+                }
+                return nil
+            }
+            // No games that day, or the draft beat the first tip: start today.
+            if tips.isEmpty || completedAt < (tips.min() ?? .distantFuture) { start = draftDay }
+        }
+        return start > weekDateRange(sport: sport, week: 1).start ? start : nil
+    }
+
     /// Returns the current week number for a sport based on today's date
     static func currentWeekNumber(for sport: String) -> Int {
+        weekNumber(for: sport, on: Date())
+    }
+
+    /// The week a moment falls in (same 4 AM rollover as the live week).
+    static func weekNumber(for sport: String, on now: Date) -> Int {
         let calendar = Calendar(identifier: .gregorian)
         // 4 AM rollover — see weekDateRange. At 12:15 AM after the Labor
         // Day Monday game the hub flipped to "Wk 2" and stopped live-
         // refreshing week 1 while FSU–SMU was still on.
-        let today = calendar.startOfDay(for: Date().addingTimeInterval(-dayRolloverHours * 3600))
+        let today = calendar.startOfDay(for: now.addingTimeInterval(-dayRolloverHours * 3600))
 
         // EPL: the current MATCHWEEK — the last gameweek whose window has
         // started (a Tue-Thu gap between rounds stays on the finished week

@@ -337,6 +337,7 @@ struct BestBallLeagueRecord: Codable, Identifiable {
     let eplFwdStarters: Int?
     let eplFlexStarters: Int?
     let cfbPool: String?
+    let startsOn: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, sport, season, status, schedule
@@ -376,6 +377,7 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         case eplFwdStarters = "epl_fwd_starters"
         case eplFlexStarters = "epl_flex_starters"
         case cfbPool = "cfb_pool"
+        case startsOn = "starts_on"
     }
 
     func toModel() -> BestBallLeague {
@@ -415,6 +417,7 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         league.eplFwdStarters = eplFwdStarters
         league.eplFlexStarters = eplFlexStarters
         league.cfbPool = cfbPool
+        league.startsOn = startsOn
         return league
     }
 }
@@ -2873,6 +2876,19 @@ nonisolated final class SupabaseService {
         }
         let iso = date.map { ISO8601DateFormatter().string(from: $0) }
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(draftStartTime: iso), bearerToken: accessToken)
+    }
+
+    /// First fantasy day of a league drafted mid-season (needs the
+    /// starts_on column — see supabase_schema.sql).
+    func updateLeagueStart(leagueID: String, startsOn: String, accessToken: String) async throws {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_leagues"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "id", value: "eq.\(leagueID)")]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        struct Payload: Codable {
+            let startsOn: String
+            enum CodingKeys: String, CodingKey { case startsOn = "starts_on" }
+        }
+        try await requestNoResponse(url: url, method: "PATCH", body: Payload(startsOn: startsOn), bearerToken: accessToken)
     }
 
     func updateLeagueWeek(leagueID: String, week: Int, accessToken: String) async throws {

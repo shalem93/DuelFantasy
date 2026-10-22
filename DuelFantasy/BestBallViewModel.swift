@@ -440,8 +440,8 @@ final class BestBallViewModel {
             guard let myMembership = myMemberships.first(where: { $0.leagueId == league.id }) else { continue }
             let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
             let week = min(realWeek, league.schedule.count)
-            guard week > 0, let preview = leagueMatchupPreviews[league.id], preview.week == week else { continue }
-            let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+            guard week > 0, let preview = leagueMatchupPreviews[league.id], preview.week == week,
+                  let (start, end) = BestBallSeasonHelper.leagueWeekRange(sport: league.sport, week: week, startDay: league.startDay) else { continue }
             let endPlusDay = Calendar.current.date(byAdding: .day, value: 1, to: end) ?? end
             guard Date() >= start, Date() <= endPlusDay else { continue }
             if !force, let last = livePreviewRefreshedAt[league.id], Date().timeIntervalSince(last) < 120 { continue }
@@ -831,6 +831,7 @@ final class BestBallViewModel {
     /// that's already half burned.
     static func isSportJoinable(_ sport: String) -> Bool {
         Date() < BestBallSeasonHelper.joinDeadline(for: sport)
+            || BestBallSeasonHelper.midSeasonEntryOpen(for: sport)
     }
 
     /// Whether the sport should be offered for NEW leagues right now.
@@ -845,13 +846,17 @@ final class BestBallViewModel {
             let calendar = Calendar(identifier: .gregorian)
             let year = calendar.component(.year, from: Date())
             let opens = calendar.date(from: DateComponents(year: year, month: 9, day: 15)) ?? Date()
-            return Date() >= opens
+            // January–June is the back half of a season that opened last fall.
+            return Date() >= opens || calendar.component(.month, from: Date()) < 7
         }
         return true
     }
 
     static func joinDeadlineNote(for sport: String) -> String {
         let deadline = BestBallSeasonHelper.joinDeadline(for: sport)
+        if Date() >= deadline, BestBallSeasonHelper.allowsMidSeasonLeagues(sport) {
+            return "Starts after the draft"
+        }
         let fmt = DateFormatter()
         fmt.dateFormat = "MMM d"
         return "Join by \(fmt.string(from: deadline.addingTimeInterval(-24 * 3600)))"
@@ -1756,15 +1761,61 @@ final class BestBallViewModel {
         try? await SupabaseService.shared.batchUpsertStandings(standings: rows, accessToken: token)
     }
 
+    /// A league drafted mid-season (NBA/NFL) records its first fantasy day
+    /// and jumps to that week. Returns the league's first week.
+    private func establishLeagueStart(leagueID: String) async -> Int {
+        guard let token = accessToken, let league = currentLeague, league.id == leagueID else { return 1 }
+        if let day = league.startDay {
+            return BestBallSeasonHelper.startWeek(sport: league.sport, startDay: day)
+        }
+        guard BestBallSeasonHelper.allowsMidSeasonLeagues(league.sport) else { return 1 }
+        let lastPick = draftState?.league.id == leagueID ? draftState?.picks.map(\.pickedAt).max() : nil
+        // Only a draft that just wrapped (or a league from the mid-season
+        // era) — an old league healing a missing schedule keeps week 1.
+        let justDrafted = (lastPick ?? Date()) > Date().addingTimeInterval(-2 * 86400)
+        guard league.createdAt >= BestBallSeasonHelper.midSeasonLeaguesSince || justDrafted else { return 1 }
+        guard let day = await BestBallSeasonHelper.leagueStartDay(sport: league.sport, draftCompletedAt: lastPick ?? Date()) else { return 1 }
+        let key = BestBallSeasonHelper.dayKey(day)
+        let week = min(BestBallSeasonHelper.startWeek(sport: league.sport, startDay: day), league.totalWeeks)
+        do {
+            try await SupabaseService.shared.updateLeagueStart(leagueID: leagueID, startsOn: key, accessToken: token)
+        } catch {
+            print("[BestBall] Couldn't save starts_on for \(leagueID) (run the starts_on SQL) — using the day after the draft: \(error)")
+        }
+        currentLeague?.startsOn = key
+        if week > league.currentWeek {
+            try? await SupabaseService.shared.updateLeagueWeek(leagueID: leagueID, week: week, accessToken: token)
+            currentLeague?.currentWeek = week
+        }
+        print("[BestBall] \(league.title) drafted mid-season — starts \(key) (week \(week))")
+        return week
+    }
+
+    /// First fantasy day: the stored start, else the day after the draft
+    /// for a mid-season league (see fallbackStartDay).
+    func startDay(for league: BestBallLeague) -> Date? {
+        if let day = league.startDay { return day }
+        let lastPick = draftState?.league.id == league.id ? draftState?.picks.map(\.pickedAt).max() : nil
+        return BestBallSeasonHelper.fallbackStartDay(sport: league.sport, createdAt: league.createdAt, lastPickAt: lastPick)
+    }
+
+    /// Scoring window for a league's week; nil before the league started.
+    func leagueWeekRange(_ league: BestBallLeague, week: Int) -> (start: Date, end: Date)? {
+        BestBallSeasonHelper.leagueWeekRange(sport: league.sport, week: week, startDay: startDay(for: league))
+    }
+
     private func generateScheduleAfterDraft(leagueID: String) async {
+        let startWeek = await establishLeagueStart(leagueID: leagueID)
         guard let token = accessToken, let league = currentLeague else { return }
         // Skip schedule for dingers-only leagues (no H2H matchups)
         guard !league.isDingersOnly else { return }
         await seedInitialStandings(leagueID: leagueID)
         let memberIDs = currentMembers.map { $0.id }
-        let schedule = BestBallScheduleGenerator.generateSchedule(
-            memberIDs: memberIDs, totalWeeks: league.totalWeeks
+        // Weeks before a mid-season league's start have no matchups.
+        let played = BestBallScheduleGenerator.generateSchedule(
+            memberIDs: memberIDs, totalWeeks: max(1, league.totalWeeks - startWeek + 1)
         )
+        let schedule = played.isEmpty ? [] : Array(repeating: [[String]](), count: max(0, startWeek - 1)) + played
         // NEVER persist an empty schedule — an empty write poisons the
         // league (the Matchup tab reads [] forever and the auto-heal keeps
         // regenerating the same emptiness). With bye support in the
@@ -1850,7 +1901,8 @@ final class BestBallViewModel {
         league: BestBallLeague, state: BestBallDraftState,
         token: String, advanceWeek: Bool
     ) async {
-        let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+        // A mid-season league has nothing to score before its first day.
+        guard let (start, end) = leagueWeekRange(league, week: week) else { return }
 
         do {
             // Build player positions map from draft picks
@@ -2071,7 +2123,8 @@ final class BestBallViewModel {
 
         // Figure out which weeks actually need scoring BEFORE starting any work
         var weeksToScore: [Int] = []
-        for week in 1...targetWeek {
+        let firstWeek = BestBallSeasonHelper.startWeek(sport: league.sport, startDay: startDay(for: league))
+        for week in firstWeek...max(firstWeek, targetWeek) where week <= targetWeek {
             let weekScores = weeklyScores.filter { $0.week == week }
             let (_, catchUpWeekEnd) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
             let weekEndedLongEnough = Date() > (Calendar.current.date(byAdding: .day, value: 1, to: catchUpWeekEnd) ?? catchUpWeekEnd)
@@ -2139,7 +2192,7 @@ final class BestBallViewModel {
         guard league.status == "active" else { return }
 
         let week = selectedWeek
-        let (start, end) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
+        guard let (start, end) = leagueWeekRange(league, week: week) else { return }
 
         if league.sport == "CFB" {
             let saved = weeklyScores.filter { $0.leagueID == leagueID && $0.week == week }

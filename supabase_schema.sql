@@ -1609,6 +1609,8 @@ select pg_notify('pgrst', 'reload schema');
 -- 'power' = ACC/Big Ten/Big 12/SEC + Notre Dame; nil/'all' = all FBS.
 -- ============================================================
 alter table public.bestball_leagues add column if not exists cfb_pool text;
+-- First fantasy day of a league drafted mid-season (NBA/NFL); null = week 1.
+alter table public.bestball_leagues add column if not exists starts_on date;
 select pg_notify('pgrst', 'reload schema');
 
 

@@ -94,7 +94,7 @@ struct BestBallBrowseView: View {
             return SportOption(
                 name: "NBA", icon: "basketball.fill",
                 tagline: "Nightly buckets",
-                seasonNote: "Tips off October · 24 wks",
+                seasonNote: "Tips off October · 25 wks",
                 gradient: [Color(red: 0.30, green: 0.08, blue: 0.35), Color(red: 0.55, green: 0.18, blue: 0.55)]
             )
         case "NCAAB":
@@ -520,7 +520,9 @@ struct BestBallBrowseView: View {
                         Text("•")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
-                        Text("\(option.seasonNote) · \(BestBallViewModel.joinDeadlineNote(for: league.sport))")
+                        Text(Date() >= BestBallSeasonHelper.joinDeadline(for: league.sport)
+                             ? "In season · \(BestBallViewModel.joinDeadlineNote(for: league.sport))"
+                             : "\(option.seasonNote) · \(BestBallViewModel.joinDeadlineNote(for: league.sport))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
