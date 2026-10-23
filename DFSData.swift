@@ -1217,6 +1217,29 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                 return out
             }
         }
+        // A game off every DK classic slate (CHI@MIL at 4pm) only has the
+        // top-9-per-team estimate pool, so anyone else DK prices in that
+        // game's showdown (Kel'el Ware, AJ Green) was missing from it. They
+        // join that game's single-game pool only, never the main pool.
+        var nbaShowdownOnly: [DFSPlayer] = []
+        if !nbaPerGameShowdown.isEmpty {
+            let pooled = Set(sortedPlayers.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
+            let dkPositions = await DKNBAPositions.fetch()
+            for player in fullNBARosterByName.values {
+                guard let gid = player.gameID, let sd = nbaPerGameShowdown[gid],
+                      let price = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd),
+                      !pooled.contains(RotoGrindersSalaryProvider.normalizeName(player.name)) else { continue }
+                var extra = DFSPlayer(
+                    id: player.id, name: player.name, team: player.team,
+                    position: NBARosterSlots.dkPosition(dk: dkPositions.position(name: player.name, team: player.team), espn: player.position),
+                    salary: price,
+                    projectedPoints: player.projectedPoints,
+                    gameID: gid, injuryStatus: player.injuryStatus
+                )
+                extra.isConfirmedActive = true
+                nbaShowdownOnly.append(extra)
+            }
+        }
 
         // Phase 2.5: augment the player pool with any RG-slate player not
         // already in our ESPN-derived list. Without this, slate-builder
@@ -1281,7 +1304,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
             showdownSalaries: dkShowdownSalaries,
-            perGameShowdownSalaries: nbaPerGameShowdown.isEmpty ? nil : nbaPerGameShowdown
+            perGameShowdownSalaries: nbaPerGameShowdown.isEmpty ? nil : nbaPerGameShowdown,
+            showdownOnlyPlayers: nbaShowdownOnly
         )
 
         let slate = DFSSlate(
