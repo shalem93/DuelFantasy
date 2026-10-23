@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // MARK: - Content Moderation
 
@@ -84,6 +85,39 @@ final class ChatViewModel {
             await refreshAvatars(accessToken: accessToken)
         } catch {
             errorMessage = "Failed to send message."
+        }
+    }
+
+    /// True while a photo uploads — the input bar shows a spinner on "+".
+    var isUploadingMedia: Bool = false
+
+    /// Sends a GIF/photo as its own message (body = the encoded media URL).
+    /// Leaves the text draft untouched.
+    func sendMedia(_ media: ChatMedia, userId: String, username: String, accessToken: String) async {
+        do {
+            try await SupabaseService.shared.sendMessage(
+                userId: userId,
+                username: username,
+                body: media.body,
+                leagueId: leagueId,
+                accessToken: accessToken
+            )
+            messages = try await SupabaseService.shared.fetchRecentMessages(leagueId: leagueId, accessToken: accessToken)
+            await refreshAvatars(accessToken: accessToken)
+        } catch {
+            errorMessage = "Failed to send message."
+        }
+    }
+
+    func sendPhoto(_ item: PhotosPickerItem, userId: String, username: String, accessToken: String) async {
+        isUploadingMedia = true
+        defer { isUploadingMedia = false }
+        do {
+            let media = try await ChatPhotoUpload.upload(item: item, userID: userId, accessToken: accessToken)
+            await sendMedia(media, userId: userId, username: username, accessToken: accessToken)
+        } catch {
+            print("[Chat] photo upload failed: \(error.localizedDescription)")
+            errorMessage = "Failed to send photo."
         }
     }
 
@@ -224,7 +258,10 @@ struct ChatListView: View {
                                     icon: "person.fill",
                                     iconColor: .blue,
                                     title: displayName,
-                                    subtitle: String(convo.body.prefix(40)) + (convo.body.count > 40 ? "..." : ""),
+                                    subtitle: {
+                                        let text = ChatMedia.previewText(convo.body)
+                                        return String(text.prefix(40)) + (text.count > 40 ? "..." : "")
+                                    }(),
                                     showUnreadDot: hasUnread(leagueId: convo.leagueId),
                                     leagueId: convo.leagueId
                                 )
@@ -503,7 +540,7 @@ struct ChatListView: View {
         }()
         let preview: String = {
             guard let latest else { return subtitle }
-            let body = latest.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = ChatMedia.previewText(latest.body.trimmingCharacters(in: .whitespacesAndNewlines))
             let mine = latest.userId == auth.userID
             let sender = mine ? "You" : latest.username
             return "\(sender): \(body)"
@@ -637,6 +674,10 @@ struct ChatRoomView: View {
     /// When non-nil, presents a small profile preview sheet for this
     /// (userId, username). Set by tapping a username in a chat bubble.
     @State private var previewedUser: (userId: String, username: String)?
+    @State private var showGIFPicker = false
+    @State private var photoItem: PhotosPickerItem?
+    /// Photo tapped in a bubble → full-screen viewer.
+    @State private var viewingMedia: ChatMedia?
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
@@ -717,6 +758,26 @@ struct ChatRoomView: View {
             ChatListView.markAsRead(leagueId: leagueId)
             viewModel.stopPolling()
         }
+        .fullScreenCover(item: Binding(
+            get: { viewingMedia.map { IdentifiedMedia(media: $0) } },
+            set: { viewingMedia = $0?.media }
+        )) { item in
+            ZStack {
+                Color.black.ignoresSafeArea()
+                RemoteAnimatedImage(url: item.media.url, maxPixel: 1600)
+                    .aspectRatio(item.media.width / item.media.height, contentMode: .fit)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button { viewingMedia = nil } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .white.opacity(0.25))
+                }
+                .padding()
+            }
+            .onTapGesture { viewingMedia = nil }
+        }
         .sheet(isPresented: Binding(
             get: { previewedUser != nil },
             set: { if !$0 { previewedUser = nil } }
@@ -739,6 +800,11 @@ struct ChatRoomView: View {
     /// A consecutive run of messages by the same sender within a short
     /// time window. Bunching them lets us draw the avatar + name once
     /// and tighten the spacing between bubbles in the same burst.
+    private struct IdentifiedMedia: Identifiable {
+        let media: ChatMedia
+        var id: String { media.url.absoluteString }
+    }
+
     private struct MessageGroup: Identifiable {
         let id: String
         let userId: String
@@ -875,12 +941,24 @@ struct ChatRoomView: View {
         // corner shape regardless of sender.
         let shape = bubbleShape(for: position, isMe: false)
         let bg: Color = isMe ? brandPurple.opacity(0.12) : Color(.systemGray6)
+        let media = ChatMedia(body: message.body)
         return VStack(alignment: .leading, spacing: 0) {
-            messageBody(message.body, isMe: false)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(bg)
-                .clipShape(shape)
+            Group {
+                if let media {
+                    let size = media.displaySize()
+                    RemoteAnimatedImage(url: media.url)
+                        .frame(width: size.width, height: size.height)
+                        .clipShape(shape)
+                        .contentShape(shape)
+                        .onTapGesture { viewingMedia = media }
+                } else {
+                    messageBody(message.body, isMe: false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(bg)
+                        .clipShape(shape)
+                }
+            }
                 .background(
                     // Publishes this bubble's global frame into the
                     // shared `bubbleFrames` dict so the long-press
@@ -1139,8 +1217,53 @@ struct ChatRoomView: View {
 
     // MARK: - Input Bar
 
+    private func sendMediaAction(_ send: @escaping (String, String, String) async -> Void) {
+        guard let token = auth.accessToken, let userId = auth.userID else { return }
+        let username = profileName.isEmpty ? "Anonymous" : profileName
+        Task { await send(userId, username, token) }
+    }
+
     private var inputBar: some View {
         HStack(spacing: 10) {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                ZStack {
+                    Circle().fill(Color(.systemGray5)).frame(width: 32, height: 32)
+                    if viewModel.isUploadingMedia {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(brandPurple)
+                    }
+                }
+            }
+            .disabled(viewModel.isUploadingMedia)
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                Haptics.light()
+                sendMediaAction { await viewModel.sendPhoto(item, userId: $0, username: $1, accessToken: $2) }
+            }
+
+            Button {
+                Haptics.light()
+                showGIFPicker = true
+            } label: {
+                Text("GIF")
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(brandPurple)
+                    .frame(width: 32, height: 32)
+                    .background(Color(.systemGray5))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .sheet(isPresented: $showGIFPicker) {
+                GIFPickerSheet { media in
+                    sendMediaAction { await viewModel.sendMedia(media, userId: $0, username: $1, accessToken: $2) }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+
             TextField("Message...", text: $viewModel.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...4)

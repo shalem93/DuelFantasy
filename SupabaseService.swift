@@ -2009,6 +2009,27 @@ nonisolated final class SupabaseService {
         return "\(SupabaseConfig.url.absoluteString)/storage/v1/object/public/avatars/\(path)?t=\(cacheBuster)"
     }
 
+    /// Uploads a chat photo to `avatars/{userID}/chat/{uuid}.jpg` (the
+    /// bucket's RLS scopes writes to the user's own folder) and returns
+    /// its public URL.
+    func uploadChatImage(userID: String, jpegData: Data, accessToken: String) async throws -> URL {
+        let path = "\(userID)/chat/\(UUID().uuidString.lowercased()).jpg"
+        let url = SupabaseConfig.url.appending(path: "/storage/v1/object/avatars/\(path)")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.httpBody = jpegData
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let message = String(data: data, encoding: .utf8) ?? "unknown"
+            throw NSError(domain: "Supabase", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "chat image upload failed: \(message)"])
+        }
+        return SupabaseConfig.url.appending(path: "/storage/v1/object/public/avatars/\(path)")
+    }
+
     /// Persists an avatar URL onto the user's profile row.
     func updateProfileAvatarURL(userID: String, avatarURL: String, accessToken: String) async throws {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/profiles"), resolvingAgainstBaseURL: false)
