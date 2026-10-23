@@ -194,6 +194,77 @@ final class ChatViewModel {
 
 // MARK: - Chat List View (Messages-style room list)
 
+/// Unread message counts per chat room, shared by the Chat tab badge and
+/// the chat list rows. Unread = someone else's message newer than the room's
+/// `chat_last_read_` time (stamped when you enter and leave the room).
+@Observable
+@MainActor
+final class ChatUnreadStore {
+    static let shared = ChatUnreadStore()
+
+    /// leagueId (nil = All Chat) → unread count. A room missing here failed
+    /// to load, so the list falls back to its dot.
+    private(set) var counts: [String?: Int] = [:]
+    var total: Int { counts.values.reduce(0, +) }
+
+    /// The room on screen right now; it always reads 0.
+    private var openRoom: String?? = .none
+    /// When each room was last marked read, so a refresh that started
+    /// earlier can't bring its old count back.
+    private var markedReadAt: [String?: Date] = [:]
+    /// DM + group rooms (Best Ball leagues come from the VM each time).
+    private var otherRooms: [String] = []
+    private var lastRoomDiscovery: Date = .distantPast
+
+    func enter(_ leagueId: String?) {
+        openRoom = .some(leagueId)
+        markRead(leagueId)
+    }
+
+    func leave(_ leagueId: String?) {
+        if openRoom == .some(leagueId) { openRoom = .none }
+        markRead(leagueId)
+    }
+
+    func markRead(_ leagueId: String?) {
+        markedReadAt[leagueId] = Date()
+        if counts[leagueId] != nil { counts[leagueId] = 0 }
+    }
+
+    /// Chat list path: it has already loaded every room.
+    func refresh(rooms: [String?], userID: String, accessToken: String) async {
+        otherRooms = rooms.compactMap { $0 }.filter { $0.hasPrefix("dm-") || $0.hasPrefix("group-") }
+        lastRoomDiscovery = Date()
+        await fetch(rooms: rooms, userID: userID, accessToken: accessToken)
+    }
+
+    /// Tab badge path (launch, foreground, 60s poll): rediscovers DM and
+    /// group rooms at most every 10 minutes.
+    func refresh(leagueIDs: [String], userID: String, accessToken: String) async {
+        if Date().timeIntervalSince(lastRoomDiscovery) > 600 {
+            async let dms = SupabaseService.shared.fetchDMConversations(userID: userID, accessToken: accessToken)
+            async let groups = ChatListView.fetchGroupChats(userID: userID, accessToken: accessToken)
+            let dmRooms = ((try? await dms) ?? []).compactMap(\.leagueId)
+            otherRooms = dmRooms + (await groups).map(\.leagueId)
+            lastRoomDiscovery = Date()
+        }
+        let rooms: [String?] = [nil] + Array(Set(leagueIDs + otherRooms))
+        await fetch(rooms: rooms, userID: userID, accessToken: accessToken)
+    }
+
+    private func fetch(rooms: [String?], userID: String, accessToken: String) async {
+        let started = Date()
+        var lastRead: [String?: Date] = [:]
+        for room in rooms { lastRead[room] = ChatListView.lastRead(leagueId: room) }
+        var fresh = await SupabaseService.shared.fetchUnreadCounts(lastRead: lastRead, excludingUserID: userID, accessToken: accessToken)
+        for (room, at) in markedReadAt where at > started && fresh[room] != nil {
+            fresh[room] = 0
+        }
+        if case let .some(open) = openRoom, fresh[open] != nil { fresh[open] = 0 }
+        counts = fresh
+    }
+}
+
 struct ChatListView: View {
     var bestBallViewModel: BestBallViewModel
     var golfTiersViewModel: GolfTiersViewModel
@@ -211,21 +282,21 @@ struct ChatListView: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    /// Key for storing last-read timestamp per chat room in UserDefaults
-    private func lastReadKey(for leagueId: String?) -> String {
-        "chat_last_read_\(leagueId ?? "all")"
+    static func lastRead(leagueId: String?) -> Date {
+        UserDefaults.standard.object(forKey: "chat_last_read_\(leagueId ?? "all")") as? Date ?? .distantPast
     }
 
     private func hasUnread(leagueId: String?) -> Bool {
+        if let count = ChatUnreadStore.shared.counts[leagueId] { return count > 0 }
         guard let latest = latestMessageDates[leagueId] else { return false }
-        let lastRead = UserDefaults.standard.object(forKey: lastReadKey(for: leagueId)) as? Date ?? .distantPast
-        return latest > lastRead
+        return latest > Self.lastRead(leagueId: leagueId)
     }
 
     /// Mark a chat as read (call when user enters the room)
     static func markAsRead(leagueId: String?) {
         let key = "chat_last_read_\(leagueId ?? "all")"
         UserDefaults.standard.set(Date(), forKey: key)
+        ChatUnreadStore.shared.markRead(leagueId)
     }
 
     var body: some View {
@@ -392,7 +463,11 @@ struct ChatListView: View {
 
     private func loadGroupChats() async {
         guard let token = auth.accessToken, let userID = auth.userID else { return }
+        groupChatInfos = await Self.fetchGroupChats(userID: userID, accessToken: token)
+    }
 
+    /// Every Tiers / Bracket group the user is in, as chat rooms.
+    static func fetchGroupChats(userID: String, accessToken token: String) async -> [GroupChatInfo] {
         // Fetch all groups from all 4 game types in parallel
         var infos: [GroupChatInfo] = []
 
@@ -480,7 +555,7 @@ struct ChatListView: View {
         // the user backs out of a chat room — TaskGroup completion order is
         // non-deterministic, which made FIFA / golf group rows visibly swap
         // positions after sending a message and returning.
-        groupChatInfos = infos.sorted { $0.id < $1.id }
+        return infos.sorted { $0.id < $1.id }
     }
 
     private func loadUnreadIndicators() async {
@@ -502,6 +577,9 @@ struct ChatListView: View {
         for convo in dmConversations {
             latestMessageDates[convo.leagueId] = convo.createdAt
             latestMessages[convo.leagueId] = convo
+        }
+        if let userID = auth.userID {
+            await ChatUnreadStore.shared.refresh(rooms: roomIds + dmConversations.map(\.leagueId), userID: userID, accessToken: token)
         }
     }
 
@@ -538,6 +616,10 @@ struct ChatListView: View {
             guard case let .some(lid) = leagueId else { return nil }
             return latestMessages[lid]
         }()
+        let unreadCount: Int? = {
+            guard case let .some(lid) = leagueId else { return nil }
+            return ChatUnreadStore.shared.counts[lid]
+        }()
         let preview: String = {
             guard let latest else { return subtitle }
             let body = ChatMedia.previewText(latest.body.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -571,7 +653,16 @@ struct ChatListView: View {
                         .foregroundStyle(showUnreadDot ? .primary : .secondary)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if showUnreadDot {
+                    if let count = unreadCount, count > 0 {
+                        Text(count > 99 ? "99+" : "\(count)")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(brandPurple, in: Capsule())
+                            .padding(.top, 1)
+                    } else if showUnreadDot {
                         Circle()
                             .fill(brandPurple)
                             .frame(width: 10, height: 10)
@@ -750,12 +841,14 @@ struct ChatRoomView: View {
         .task {
             viewModel.leagueId = leagueId
             ChatListView.markAsRead(leagueId: leagueId)
+            ChatUnreadStore.shared.enter(leagueId)
             guard let token = auth.accessToken else { return }
             await viewModel.loadMessages(accessToken: token)
             viewModel.startPolling(accessToken: token)
         }
         .onDisappear {
             ChatListView.markAsRead(leagueId: leagueId)
+            ChatUnreadStore.shared.leave(leagueId)
             viewModel.stopPolling()
         }
         .fullScreenCover(item: Binding(

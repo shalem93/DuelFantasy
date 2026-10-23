@@ -27,6 +27,8 @@ struct GameOnApp: App {
         HangWatchdog.shared.start()
         // Retry ESPN requests on site.web.api when site.api refuses them.
         URLProtocol.registerClass(ESPNFallbackURLProtocol.self)
+        // Tab badges (Chat unread, DFS invites) in brand purple, not red.
+        UITabBarItem.appearance().badgeColor = UIColor(red: 0.48, green: 0.23, blue: 0.93, alpha: 1)
     }
 
     var body: some Scene {

@@ -356,6 +356,16 @@ struct ContentView: View {
          ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel]
             .reduce(0) { $0 + $1.pendingInvites.count }
     }
+    /// Purple count on the Chat tab: unread messages across every room.
+    private var chatUnreadBadge: Text? {
+        let total = ChatUnreadStore.shared.total
+        return total > 0 ? Text(total > 99 ? "99+" : "\(total)") : nil
+    }
+
+    private func refreshChatUnread() async {
+        guard let userID = auth.userID, let token = auth.accessToken else { return }
+        await ChatUnreadStore.shared.refresh(leagueIDs: bestBallViewModel.myLeagues.map(\.id), userID: userID, accessToken: token)
+    }
     /// Private contest opened from an invite deep link (duelfantasy://join?code=X).
     @State private var inviteContest: InvitedContest?
     private struct InvitedContest: Identifiable {
@@ -754,6 +764,7 @@ struct ContentView: View {
                 .tabItem {
                     Label("Chat", systemImage: "bubble.left.and.bubble.right")
                 }
+                .badge(chatUnreadBadge)
                 .tag(3)
 
             profileTab
@@ -963,6 +974,15 @@ struct ContentView: View {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
+        // Chat tab badge — every 60s in the foreground (first pass waits
+        // for the launch league load so league rooms are counted).
+        .task(id: "chat-unread-timer") {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            while !Task.isCancelled {
+                if scenePhase == .active { await refreshChatUnread() }
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
         // DFS settlement — slower loop (every 60s) for slate loading, tournament
         // settlement, history sync, and live refresh.
         .task(id: "dfs-settlement-timer") {
@@ -1121,6 +1141,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
+            Task { await refreshChatUnread() }
             // Returning to the foreground: re-check the App Store version so a
             // build that ships while the app sits suspended for days still
             // hits the update wall (launch-only checking let stale builds

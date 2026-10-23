@@ -3788,6 +3788,38 @@ nonisolated final class SupabaseService {
         return result
     }
 
+    /// Unread count per room: other people's messages newer than that room's
+    /// last-read time, capped at `cap` (the badge shows "99+"). A room whose
+    /// request fails is left out, so callers can fall back to the dot.
+    func fetchUnreadCounts(lastRead: [String?: Date], excludingUserID userID: String, cap: Int = 100, accessToken: String) async -> [String?: Int] {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let since = lastRead.mapValues { iso.string(from: $0 == .distantPast ? Date(timeIntervalSince1970: 0) : $0) }
+        var result: [String?: Int] = [:]
+        await withTaskGroup(of: (String?, Int?).self) { group in
+            for (lid, after) in since {
+                group.addTask {
+                    var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/chat_messages"), resolvingAgainstBaseURL: false)
+                    components?.queryItems = [
+                        URLQueryItem(name: "select", value: "created_at"),
+                        URLQueryItem(name: "created_at", value: "gt.\(after)"),
+                        URLQueryItem(name: "user_id", value: "neq.\(userID)"),
+                        URLQueryItem(name: "limit", value: "\(cap)"),
+                        lid.map { URLQueryItem(name: "league_id", value: "eq.\($0)") } ?? URLQueryItem(name: "league_id", value: "is.null")
+                    ]
+                    guard let url = components?.url else { return (lid, nil) }
+                    struct Row: Codable { let createdAt: Date; enum CodingKeys: String, CodingKey { case createdAt = "created_at" } }
+                    let rows: [Row]? = try? await self.request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+                    return (lid, rows?.count)
+                }
+            }
+            for await (lid, count) in group {
+                if let count { result[lid] = count }
+            }
+        }
+        return result
+    }
+
     func fetchLatestMessageDates(leagueIds: [String?], accessToken: String) async throws -> [String?: Date] {
         var result: [String?: Date] = [:]
         // Fetch in parallel-ish — one request per room, but they're tiny (limit 1)
