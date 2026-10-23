@@ -16,7 +16,7 @@ struct UserProfileView: View {
     @State private var isSendingFriendRequest: Bool = false
     /// Pick'em / DFS / Fantasy split of `profile.rrScore`, like the home
     /// pill row. nil until every source loaded — a partial fetch would
-    /// push its shortfall into the DFS remainder.
+    /// push its shortfall into the Fantasy remainder.
     @State private var rrBreakdown: (pickem: Int, dfs: Int, fantasy: Int)?
 
     /// Flattened Best Ball entry for the profile section. Built from a
@@ -580,16 +580,17 @@ struct UserProfileView: View {
     }
 
     /// Rebuilds the home screen's RR split for this user from the server.
-    /// Pick'em (every settled pick) and Fantasy (ledger + Tiers/Bracket
-    /// rows, same rules as BestBallViewModel.reconcileFantasyLedger) are
-    /// summed directly. DFS is the remainder: server DFS rows carry
-    /// re-settle duplicates, and each device pushes rr_score as
-    /// baseline + pickem + dfs + fantasy, so the remainder is exactly the
-    /// DFS number that user's own home pill shows — and the pills add up.
+    /// Pick'em sums every settled pick; DFS sums their contest results with
+    /// the leaderboard's rules (newest row per contest + lineup — re-settles
+    /// insert duplicates — no Fantasy-mode or #group- rows, no admin-excluded
+    /// contests). Fantasy is the remainder of rr_score: its sources (Best
+    /// Ball / Survivor / BBT ledger rows, Tiers results) are settled lazily
+    /// by each user's own device and aren't all readable here, while every
+    /// device pushes rr_score as baseline + pickem + dfs + fantasy.
     private func loadRRBreakdown() async {
         let service = SupabaseService.shared
-        var settled: [SettledPickRecord] = []
         let pageSize = 200
+        var settled: [SettledPickRecord] = []
         while true {
             guard let page = try? await service.fetchSettledPicks(
                 userID: profile.id, limit: pageSize, offset: settled.count, accessToken: accessToken
@@ -597,41 +598,38 @@ struct UserProfileView: View {
             settled.append(contentsOf: page)
             if page.count < pageSize { break }
         }
+        var results: [DFSTournamentResultRecord] = []
+        while true {
+            guard let page = try? await service.fetchUserDFSHistory(
+                userID: profile.id, limit: pageSize, offset: results.count, accessToken: accessToken
+            ) else { return }
+            results.append(contentsOf: page)
+            if page.count < pageSize { break }
+        }
+
         let pickem = settled.reduce(0) { $0 + $1.rrDelta }
-
-        guard let ledger = try? await service.fetchFantasyLedger(userID: profile.id, accessToken: accessToken),
-              let results = try? await service.fetchUserDFSHistory(userID: profile.id, limit: 1000, accessToken: accessToken)
-        else { return }
-
-        // Best Ball entry fees only count once their league completes.
-        let entryLeagueIDs = Array(Set(ledger.filter { $0.kind == "bestball_entry" }.map(\.refID)))
-        var completedLeagueIDs: Set<String> = []
-        if !entryLeagueIDs.isEmpty {
-            guard let leagues = try? await service.fetchLeaguesByIDs(entryLeagueIDs, accessToken: accessToken) else { return }
-            completedLeagueIDs = Set(leagues.filter { $0.status == "completed" }.map(\.id))
-        }
-        let ledgerNet = ledger.reduce(0) { sum, row in
-            if row.kind.hasPrefix("bestball") {
-                if row.kind == "bestball_entry", !completedLeagueIDs.contains(row.refID) { return sum }
-                return sum + row.rrDelta
-            }
-            if row.kind.hasPrefix("survivor") || row.kind.hasPrefix("bbt") { return sum + row.rrDelta }
-            return sum
-        }
-
-        // Tiers/Bracket: newest row per fantasy tid.
-        var newestByTid: [String: DFSTournamentResultRecord] = [:]
+        let excluded = DFSViewModel.excludedTournamentIDs
+        var latestByKey: [String: DFSTournamentResultRecord] = [:]
         for row in results {
             let tid = row.tournamentID
-            guard DFSViewModel.isFantasyModeTid(tid), !tid.contains("#group-") else { continue }
-            if let existing = newestByTid[tid],
+            let baseTid = tid.components(separatedBy: "#group-").first ?? tid
+            guard !DFSViewModel.isFantasyModeTid(baseTid), !tid.contains("#group-"),
+                  !excluded.contains(tid) else { continue }
+            let key = "\(tid)|\(Self.lineupOrdinal(row.entryName))"
+            if let existing = latestByKey[key],
                (existing.createdAt ?? .distantPast) >= (row.createdAt ?? .distantPast) { continue }
-            newestByTid[tid] = row
+            latestByKey[key] = row
         }
-        let fantasy = ledgerNet + newestByTid.values.reduce(0) { $0 + $1.rrDelta }
-
-        let dfs = profile.rrScore - rrBaselineScore - pickem - fantasy
+        let dfs = latestByKey.values.reduce(0) { $0 + $1.rrDelta }
+        let fantasy = profile.rrScore - rrBaselineScore - pickem - dfs
         rrBreakdown = (pickem, dfs, fantasy)
+    }
+
+    /// "Name #3" → 3; unnumbered → 1 (same as AllUserDFSResult).
+    private static func lineupOrdinal(_ entryName: String) -> Int {
+        guard let hash = entryName.range(of: "#", options: .backwards),
+              let n = Int(entryName[hash.upperBound...].trimmingCharacters(in: .whitespaces)) else { return 1 }
+        return n
     }
 
     private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
