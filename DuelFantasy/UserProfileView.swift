@@ -101,9 +101,7 @@ struct UserProfileView: View {
                         HStack(spacing: 16) {
                             rrBreakdownPill(label: "Pick'em", delta: rrBreakdown.pickem)
                             rrBreakdownPill(label: "DFS", delta: rrBreakdown.dfs)
-                            if rrBreakdown.fantasy != 0 {
-                                rrBreakdownPill(label: "Fantasy", delta: rrBreakdown.fantasy)
-                            }
+                            rrBreakdownPill(label: "Fantasy", delta: rrBreakdown.fantasy)
                         }
                     }
 

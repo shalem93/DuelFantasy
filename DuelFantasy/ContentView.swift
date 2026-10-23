@@ -2977,13 +2977,11 @@ struct ContentView: View {
 
             Divider().padding(.horizontal, 16)
 
-            // Pick'em vs DFS RR breakdown
+            // Pick'em / DFS / Fantasy RR breakdown
             HStack(spacing: 16) {
                 rrBreakdownPill(label: "Pick'em", delta: pickemRRDelta)
                 rrBreakdownPill(label: "DFS", delta: shownDfsRR)
-                if fantasyRRDelta != 0 {
-                    rrBreakdownPill(label: "Fantasy", delta: fantasyRRDelta)
-                }
+                rrBreakdownPill(label: "Fantasy", delta: fantasyRRDelta)
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 16)
