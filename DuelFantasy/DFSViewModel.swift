@@ -989,7 +989,11 @@ final class DFSViewModel {
             let same = shared.filter { server[$0] == mainByID[$0] && local[$0] != mainByID[$0] }.count
             return same * 10 >= shared.count * 8
         }()
-        guard realShowdownGameIDs.contains(gid) || snapshotIsClassic else { return nil }
+        // NBA games DK doesn't run were priced with a $4,000 floor before
+        // the DK-shaped curve; those snapshots can't hold a $1,000 bench.
+        let snapshotIsOldNBAFloor = sport == "NBA"
+            && local.filter { server[$0.key] == 4000 && $0.value < 4000 }.count >= 3
+        guard realShowdownGameIDs.contains(gid) || snapshotIsClassic || snapshotIsOldNBAFloor else { return nil }
         let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
         guard moved >= 3 else { return nil }
         print("[DFS-\(sport)] \(tournamentID): server price snapshot is stale (\(moved) players differ from DK showdown) — replacing pre-lock")

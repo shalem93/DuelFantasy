@@ -470,6 +470,18 @@ nonisolated struct DFSShowdownPriceCurve {
         (7750, 9800), (8250, 10300), (8750, 10500), (9700, 10900), (11500, 11600)
     ]
 
+    /// NBA fit from 139 real DK pairs on Oct 23 2026 (NYK@BOS, DET@MIA,
+    /// HOU@SAS, LAC@LAL showdowns vs that night's classic slates): the
+    /// $3,000 classic floor → $1,000 (DK runs 9–12 bench players there per
+    /// game), ≈1.05× at $4K, ≈1.17× at $6K, ≈1.2× at $8K+.
+    static let nbaStaticAnchors: [(classic: Int, showdown: Int)] = [
+        (3000, 1000), (3100, 1600), (3200, 2000), (3400, 2400), (3500, 2800),
+        (3600, 3200), (3800, 3600), (4000, 4200), (4200, 4800), (4400, 5200),
+        (4600, 5800), (4800, 6400), (5000, 6600), (5500, 6800), (6000, 7000),
+        (6500, 7800), (7000, 8400), (7500, 9400), (8000, 9800), (9000, 10400),
+        (10000, 11800), (11000, 13000), (12000, 14000), (13000, 15000)
+    ]
+
     /// Fit from the day's pairs; fewer than `minPairs` → static anchors.
     init(pairs: [(classic: Int, showdown: Int)], floor: Int = 2000, minPairs: Int = 40,
          fallback: [(classic: Int, showdown: Int)] = DFSShowdownPriceCurve.nhlStaticAnchors) {
@@ -525,6 +537,12 @@ func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
     }
     if league == "EPL" || league == "UCL" || league == "WC" {
         return DFSShowdownPriceCurve(pairs: [], floor: 3000, fallback: DFSShowdownPriceCurve.soccerStaticAnchors)
+            .price(classic: mainSalary)
+    }
+    // NBA games DK runs no showdown for: DK's own classic→showdown shape
+    // ($1,000 bench floor), not the old ×1.33 with a $4,000 floor.
+    if league == "NBA" {
+        return DFSShowdownPriceCurve(pairs: [], floor: 1000, fallback: DFSShowdownPriceCurve.nbaStaticAnchors)
             .price(classic: mainSalary)
     }
 
@@ -1103,7 +1121,17 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                     .sorted { $0.projectedPoints > $1.projectedPoints }
                 deduped = deduplicatePlayers(deduped + dkPriced)
                 // DK positions ("PG/SF") drive the PG/SG/SF/PF/C/G/F/UTIL slots.
+                // Players off today's classic slates (a 4pm showdown-only
+                // game) take their newest DK position from dk_player_positions
+                // instead of ESPN's G/F (Giddey PG, not PG/SG).
                 let dkPositions = await RotoGrindersSalaryProvider.shared.fetchLineupHQPositions(sport: "nba")
+                let dkPositionIndex = await DKNBAPositions.fetch()
+                func dkPosition(_ player: DFSPlayer) -> String {
+                    NBARosterSlots.dkPosition(
+                        dk: dkPositions[RotoGrindersSalaryProvider.normalizeName(player.name)]
+                            ?? dkPositionIndex.position(name: player.name, team: player.team),
+                        espn: player.position)
+                }
                 // RG salary range for calibrating unmatched players
                 let rgMin = realSalaries.values.min() ?? 3500
                 let rgMax = realSalaries.values.max() ?? 13000
@@ -1118,7 +1146,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                         applied += 1
                         var matched = DFSPlayer(
                             id: player.id, name: player.name, team: player.team,
-                            position: NBARosterSlots.dkPosition(dk: dkPositions[RotoGrindersSalaryProvider.normalizeName(player.name)], espn: player.position),
+                            position: dkPosition(player),
                             salary: realSalary,
                             projectedPoints: player.projectedPoints,
                             gameID: player.gameID, injuryStatus: player.injuryStatus
@@ -1133,7 +1161,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
                     let roundedSalary = (salary / 100) * 100
                     var unmatched = DFSPlayer(
                         id: player.id, name: player.name, team: player.team,
-                        position: NBARosterSlots.dkPosition(dk: nil, espn: player.position), salary: max(rgMin, roundedSalary),
+                        position: dkPosition(player), salary: max(rgMin, roundedSalary),
                         projectedPoints: player.projectedPoints,
                         gameID: player.gameID, injuryStatus: player.injuryStatus
                     )
@@ -1312,7 +1340,10 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             tournaments: tournaments,
             includedGames: includedGames,
             players: sortedPlayers,
-            singleGamePlayers: sgPlayers
+            singleGamePlayers: sgPlayers,
+            // 1-game days carry DK's showdown in the flat map instead.
+            realShowdownGameIDs: Set(nbaPerGameShowdown.keys)
+                .union(isSingleGame && dkShowdownSalaries != nil ? includedGames.prefix(1).map(\.id) : [])
         )
         cache.setSlate(slate)
         return slate
