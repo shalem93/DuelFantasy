@@ -217,7 +217,7 @@ private struct BestBallMatchupContent: View {
                         // either side's label if one team has no scoring
                         // player for that row.
                         let badge = row1?.label ?? row2?.label ?? "FLEX"
-                        matchupRow(badge: badge, player1: row1?.entry, player2: row2?.entry)
+                        matchupRow(badge: badge, player1: row1?.entry ?? nil, player2: row2?.entry ?? nil)
                         if index < count - 1 { Divider() }
                     }
                 }
@@ -266,10 +266,10 @@ private struct BestBallMatchupContent: View {
         eligibleByLabel: [String: Set<String>],
         roster: [BestBallPick],
         weekScore: BestBallWeeklyScore?
-    ) -> [(label: String, entry: (pick: BestBallPick, pts: Double))] {
+    ) -> [(label: String, entry: (pick: BestBallPick, pts: Double)?)] {
         var pool = slots
         var used = Set(slots.map { $0.entry.pick.playerID })
-        var out: [(label: String, entry: (pick: BestBallPick, pts: Double))] = []
+        var out: [(label: String, entry: (pick: BestBallPick, pts: Double)?)] = []
         for label in fullLabels {
             if let i = pool.firstIndex(where: { $0.label == label }) {
                 out.append(pool.remove(at: i))
@@ -278,20 +278,25 @@ private struct BestBallMatchupContent: View {
             // Real eligibility from the lineup config — a label-string
             // heuristic put a GOALKEEPER in an EPL FLEX slot. A slot with
             // no eligible roster player stays empty rather than taking an
-            // ineligible one.
+            // ineligible one — but keeps its row, so both teams' rows stay
+            // paired by label (a skipped label shifted one whole side up a
+            // row: Durant in the SG row, Gobert at PF).
             let candidate = roster.first(where: { p in
                 guard !used.contains(p.playerID) else { return false }
                 guard let eligible = eligibleByLabel[label] else { return true }
                 return BestBallLineupConfig.fits(p.playerPosition.uppercased(), eligible)
             })
-            guard let filler = candidate else { continue }
+            guard let filler = candidate else {
+                out.append((label: label, entry: nil))
+                continue
+            }
             used.insert(filler.playerID)
             let pts = weekScore?.playerPoints[filler.playerID] ?? 0
             out.append((label: label, entry: (pick: filler, pts: pts)))
         }
         // Any assigned slots whose label isn't in the canonical list (shouldn't
         // happen, but never drop a real scorer).
-        out.append(contentsOf: pool)
+        out.append(contentsOf: pool.map { (label: $0.label, entry: Optional($0.entry)) })
         return out
     }
 
@@ -439,8 +444,8 @@ private struct BestBallMatchupContent: View {
             let o2 = orderedSlots(team: slots2, constraints: constraints)
             let p1 = padSlots(o1, fullLabels: fullLabels, eligibleByLabel: eligibleByLabel, roster: roster1, weekScore: weekScore1)
             let p2 = padSlots(o2, fullLabels: fullLabels, eligibleByLabel: eligibleByLabel, roster: roster2, weekScore: weekScore2)
-            return (Set(p1.map { $0.entry.pick.playerID }).subtracting(o1.map { $0.entry.pick.playerID }),
-                    Set(p2.map { $0.entry.pick.playerID }).subtracting(o2.map { $0.entry.pick.playerID }))
+            return (Set(p1.compactMap { $0.entry?.pick.playerID }).subtracting(o1.map { $0.entry.pick.playerID }),
+                    Set(p2.compactMap { $0.entry?.pick.playerID }).subtracting(o2.map { $0.entry.pick.playerID }))
         }
         let starterTarget = viewModel.currentLeague.map { BestBallLineupConfig.requirements(for: $0).starters } ?? 0
         let n = max(max(slots1.count, slots2.count), starterTarget)
