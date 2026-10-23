@@ -1672,15 +1672,172 @@ nonisolated enum ESPNNBAFantasyPositions {
         return map
     }
 
+    /// DraftKings' position wins (what users see on DK — Dyson Daniels
+    /// PG/SF), then ESPN fantasy's eligibility, then ESPN's G/F/C.
     static func apply(to players: [BestBallPlayer]) async -> [BestBallPlayer] {
-        let map = await fetch()
-        guard !map.isEmpty else { return players }
+        async let fantasyMap = fetch()
+        async let dkIndex = DKNBAPositions.fetch()
+        let (map, dk) = await (fantasyMap, dkIndex)
+        guard !map.isEmpty || !dk.isEmpty else { return players }
         return players.map { p in
-            guard let fantasy = map[p.id] else { return p }
+            guard let position = dk.position(name: p.name, team: p.team) ?? map[p.id] else { return p }
             var widened = p
             widened.espnPosition = p.position
-            widened.position = fantasy
+            widened.position = position
             return widened
+        }
+    }
+}
+
+// MARK: - DraftKings NBA Positions
+
+/// DraftKings' NBA positions ("PG/SF"), which DK revises during the season
+/// (newest draft group wins). Two sources, merged by draft-group id:
+///   • `dk_player_positions` — every team, kept fresh by the
+///     refresh-dk-positions edge function (DK's lobby only lists the next
+///     day or two of slates, so the table remembers teams not on them);
+///   • DK's live lobby, read directly, so a fresh change shows even before
+///     the function runs.
+nonisolated enum DKNBAPositions {
+    struct Entry { let team: String; let position: String; let group: Int }
+
+    struct Index {
+        fileprivate var byName: [String: [Entry]] = [:]
+        var isEmpty: Bool { byName.isEmpty }
+
+        fileprivate mutating func add(name: String, team: String, position: String, group: Int) {
+            guard DKNBAPositions.isValid(position) else { return }
+            let key = DKNBAPositions.nameKey(name), t = DKNBAPositions.teamKey(team)
+            var list = byName[key] ?? []
+            if let i = list.firstIndex(where: { $0.team == t }) {
+                if list[i].group <= group { list[i] = Entry(team: t, position: position, group: group) }
+            } else {
+                list.append(Entry(team: t, position: position, group: group))
+            }
+            byName[key] = list
+        }
+
+        /// Name + team, then a unique name, then a unique last name on the
+        /// team (ESPN "Alex Sarr" vs DK "Alexandre Sarr").
+        func position(name: String, team: String) -> String? {
+            let key = DKNBAPositions.nameKey(name), t = DKNBAPositions.teamKey(team)
+            if let list = byName[key] {
+                if let hit = list.first(where: { $0.team == t }) { return hit.position }
+                if list.count == 1 { return list[0].position }
+            }
+            guard let last = key.split(separator: " ").last.map(String.init) else { return nil }
+            let sameLast = byName.filter { $0.key.split(separator: " ").last.map(String.init) == last }
+                .flatMap(\.value).filter { $0.team == t }
+            return sameLast.count == 1 ? sameLast[0].position : nil
+        }
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cached: (at: Date, index: Index)?
+
+    static func fetch() async -> Index {
+        lock.lock()
+        if let c = cached, Date().timeIntervalSince(c.at) < 6 * 3600 { lock.unlock(); return c.index }
+        lock.unlock()
+        triggerServerRefresh()
+        async let table = fetchTable()
+        async let lobby = fetchLobby()
+        var index = Index()
+        for row in await table { index.add(name: row.name, team: row.team, position: row.position, group: row.group) }
+        for row in await lobby { index.add(name: row.name, team: row.team, position: row.position, group: row.group) }
+        guard !index.isEmpty else { return index }
+        lock.lock(); cached = (Date(), index); lock.unlock()
+        return index
+    }
+
+    private typealias Row = (name: String, team: String, position: String, group: Int)
+
+    private static func fetchTable() async -> [Row] {
+        var comps = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dk_player_positions"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [
+            URLQueryItem(name: "sport", value: "eq.NBA"),
+            URLQueryItem(name: "select", value: "display_name,team,position,dk_group_id"),
+            URLQueryItem(name: "limit", value: "3000")
+        ]
+        guard let url = comps?.url else { return [] }
+        var request = URLRequest(url: url)
+        request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SupabaseConfig.publishableKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return rows.compactMap { r in
+            guard let n = r["display_name"] as? String, let t = r["team"] as? String,
+                  let p = r["position"] as? String else { return nil }
+            return (n, t, p, (r["dk_group_id"] as? Int) ?? 0)
+        }
+    }
+
+    /// Classic (70) + showdown (81) NBA draft groups on DK's lobby. WNBA
+    /// slates share the NBA lobby with a " (WNBA)" suffix — skipped.
+    private static func fetchLobby() async -> [Row] {
+        guard let lobbyURL = URL(string: "https://www.draftkings.com/lobby/getcontests?sport=NBA"),
+              let (data, _) = try? await URLSession.shared.data(from: lobbyURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let groups = json["DraftGroups"] as? [[String: Any]] else { return [] }
+        let ids: [Int] = groups.compactMap { g in
+            guard let id = g["DraftGroupId"] as? Int, let type = g["GameTypeId"] as? Int,
+                  type == 70 || type == 81,
+                  !((g["ContestStartTimeSuffix"] as? String) ?? "").contains("WNBA") else { return nil }
+            return id
+        }
+        return await withTaskGroup(of: [Row].self) { group in
+            for id in ids {
+                group.addTask {
+                    guard let url = URL(string: "https://api.draftkings.com/draftgroups/v1/draftgroups/\(id)/draftables"),
+                          let (data, _) = try? await URLSession.shared.data(from: url),
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let list = json["draftables"] as? [[String: Any]] else { return [] }
+                    return list.compactMap { d in
+                        guard let n = d["displayName"] as? String, let t = d["teamAbbreviation"] as? String,
+                              let p = d["position"] as? String else { return nil }
+                        return (n, t, p, id)
+                    }
+                }
+            }
+            var all: [Row] = []
+            for await rows in group { all += rows }
+            return all
+        }
+    }
+
+    /// Fire-and-forget nudge; the function throttles itself.
+    private static func triggerServerRefresh() {
+        let url = SupabaseConfig.url.appending(path: "/functions/v1/refresh-dk-positions")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SupabaseConfig.publishableKey)", forHTTPHeaderField: "Authorization")
+        Task.detached { _ = try? await URLSession.shared.data(for: request) }
+    }
+
+    static func isValid(_ position: String) -> Bool {
+        let parts = position.split(separator: "/").map(String.init)
+        return !parts.isEmpty && parts.count <= 2 && parts.allSatisfy { ["PG", "SG", "SF", "PF", "C"].contains($0) }
+    }
+
+    static func nameKey(_ name: String) -> String {
+        RotoGrindersSalaryProvider.stripNameSuffix(RotoGrindersSalaryProvider.normalizeName(name))
+    }
+
+    /// ESPN and DK abbreviations to one form.
+    static func teamKey(_ team: String) -> String {
+        switch team.uppercased() {
+        case "WAS", "WSH": return "WSH"
+        case "NY", "NYK": return "NYK"
+        case "GS", "GSW": return "GSW"
+        case "SA", "SAS": return "SAS"
+        case "NO", "NOP": return "NOP"
+        case "UTAH", "UTA": return "UTA"
+        case "BKN", "BRK": return "BKN"
+        case "PHX", "PHO": return "PHX"
+        default: return team.uppercased()
         }
     }
 }

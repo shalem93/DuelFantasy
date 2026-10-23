@@ -192,7 +192,7 @@ enum AppSecrets {
     static let defaultOddsAPIKey = "380bb85ffc24cc7c960796c732b7eb5c"
     /// GIPHY API key for the chat GIF picker (developers.giphy.com). Empty
     /// = the picker shows "GIFs aren't available yet."
-    nonisolated static let giphyAPIKey = ""
+    nonisolated static let giphyAPIKey = "xd6gKvnGbayfcAG2aRartJ3mPlKFxV4o"
 }
 
 struct ConfiguredMatchProvider: MatchProvider {

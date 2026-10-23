@@ -1795,3 +1795,22 @@ alter table public.bestball_leagues add constraint bestball_leagues_sport_check
   check (sport in ('NBA', 'MLB', 'NFL', 'CFB', 'EPL', 'NHL', 'NCAAB'));
 
 select pg_notify('pgrst', 'reload schema');
+
+-- ============================================================
+-- DraftKings NBA positions (Best Ball pool). Read by everyone; written only
+-- by the refresh-dk-positions edge function (service role).
+create table if not exists public.dk_player_positions (
+    sport text not null,
+    name_key text not null,
+    team text not null,
+    display_name text not null,
+    position text not null,
+    dk_group_id bigint not null default 0,
+    updated_at timestamptz not null default now(),
+    primary key (sport, name_key, team)
+);
+alter table public.dk_player_positions enable row level security;
+grant select on table public.dk_player_positions to anon, authenticated;
+grant all on table public.dk_player_positions to service_role;
+drop policy if exists "dkpp_select_all" on public.dk_player_positions;
+create policy "dkpp_select_all" on public.dk_player_positions for select using (true);
