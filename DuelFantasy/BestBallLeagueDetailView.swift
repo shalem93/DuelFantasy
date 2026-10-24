@@ -1342,68 +1342,93 @@ private struct CommishSettingsSheet: View {
 
 // MARK: - Pre-Draft Player Rankings Sheet
 
-/// Top-200 draft board preview for people waiting in the lobby — same
-/// provider and same ordering as the draft room's Available list.
+/// Top-200 player board for people waiting in the lobby. NFL and NBA rank
+/// by projected fantasy points for the games left this season (or by
+/// season average); other sports keep the draft room's projection order.
 private struct BestBallRankingsSheet: View {
     @Bindable var viewModel: BestBallViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var detailPlayer: BBPlayerRef? = nil
+    @State private var sortMode: SortMode = .restOfSeason
+    @State private var positionFilter = "All"
+    @State private var stats: BestBallRankingStats.Table?
+    @State private var statsLoaded = false
 
-    private var ranked: [BestBallPlayer] {
-        let sport = viewModel.currentLeague?.sport ?? ""
-        var pool = viewModel.availablePlayers
-        if sport == "NFL" {
-            // Draft board convention: market ADP first, projections fallback.
+    private enum SortMode: String, CaseIterable { case restOfSeason = "Rest of Season", seasonAvg = "Season Avg" }
+
+    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
+    private var sport: String { viewModel.currentLeague?.sport ?? "" }
+    private var hasStats: Bool { stats != nil }
+
+    private var positions: [String] {
+        let set = Set(viewModel.availablePlayers.flatMap { BestBallLineupConfig.positionParts($0.position.uppercased()) }.filter { !$0.isEmpty })
+        let preferred = ["QB", "RB", "WR", "TE", "K", "PG", "SG", "SF", "PF", "C", "G", "F", "GK", "DEF", "MID", "FWD", "SP", "RP", "1B", "2B", "3B", "SS", "OF", "W", "D"]
+        return ["All"] + preferred.filter { set.contains($0) } + set.subtracting(preferred).sorted()
+    }
+
+    /// The board order, numbered before any search or position filter so a
+    /// filtered row keeps its overall rank.
+    private var board: [(rank: Int, player: BestBallPlayer, line: BestBallRankingStats.Line?)] {
+        var pool = viewModel.availablePlayers.map { (player: $0, line: stats?.line(for: $0)) }
+        if let _ = stats {
+            switch sortMode {
+            case .restOfSeason:
+                pool.sort { ($0.line?.rosPoints ?? -1, $0.player.projectedPoints) > ($1.line?.rosPoints ?? -1, $1.player.projectedPoints) }
+            case .seasonAvg:
+                // Two games minimum so a one-game spike doesn't top the board.
+                func key(_ l: BestBallRankingStats.Line?) -> Double {
+                    guard let l, let avg = l.avgPoints, l.gamesPlayed >= 2 else { return -1 }
+                    return avg
+                }
+                pool.sort { (key($0.line), $0.line?.rosPoints ?? 0) > (key($1.line), $1.line?.rosPoints ?? 0) }
+            }
+        } else if sport == "NFL" {
             let use2QB = (viewModel.currentLeague?.nflSflexStarters ?? 0) > 0
             pool.sort { a, b in
-                let aADP = (use2QB ? a.adp2QB : a.adpPPR) ?? 999
-                let bADP = (use2QB ? b.adp2QB : b.adpPPR) ?? 999
+                let aADP = (use2QB ? a.player.adp2QB : a.player.adpPPR) ?? 999
+                let bADP = (use2QB ? b.player.adp2QB : b.player.adpPPR) ?? 999
                 if aADP != bADP { return aADP < bADP }
-                return a.projectedPoints > b.projectedPoints
+                return a.player.projectedPoints > b.player.projectedPoints
             }
         } else {
-            pool.sort { $0.projectedPoints > $1.projectedPoints }
+            pool.sort { $0.player.projectedPoints > $1.player.projectedPoints }
         }
-        let top = Array(pool.prefix(200))
-        guard !searchText.isEmpty else { return top }
-        let q = searchText.lowercased()
-        return top.filter { $0.name.lowercased().contains(q) || $0.team.lowercased().contains(q) }
+        return pool.prefix(200).enumerated().map { (rank: $0.offset + 1, player: $0.element.player, line: $0.element.line) }
+    }
+
+    private var rows: [(rank: Int, player: BestBallPlayer, line: BestBallRankingStats.Line?)] {
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        return board.filter { row in
+            guard positionFilter == "All" || BestBallLineupConfig.matchesFilter(row.player.position, positionFilter, sport: sport) else { return false }
+            return q.isEmpty || row.player.name.lowercased().contains(q) || row.player.team.lowercased().contains(q)
+        }
+    }
+
+    private var valueHeader: String {
+        guard hasStats else { return "SEASON PROJ" }
+        return sortMode == .restOfSeason ? "PROJ LEFT" : "PTS / GAME"
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if viewModel.availablePlayers.isEmpty {
+                if viewModel.availablePlayers.isEmpty || (BestBallRankingStats.supports(sport) && !statsLoaded) {
                     ProgressView("Loading rankings…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
-                        ForEach(Array(ranked.enumerated()), id: \.element.id) { index, player in
-                            Button {
-                                detailPlayer = BBPlayerRef(playerID: player.id, name: player.name, team: player.team, position: player.position)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Text("\(index + 1)")
-                                        .font(.caption.weight(.bold).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 30, alignment: .trailing)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(player.name)
-                                            .font(.subheadline.weight(.medium))
-                                            .lineLimit(1)
-                                        Text("\(player.team) · \(player.position)")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(Color(red: 0.48, green: 0.23, blue: 0.93))
+                        Section {
+                            ForEach(rows, id: \.player.id) { row in
+                                Button {
+                                    detailPlayer = BBPlayerRef(playerID: row.player.id, name: row.player.name, team: row.player.team, position: row.player.position)
+                                } label: {
+                                    playerRow(row)
                                 }
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        } header: {
+                            header
                         }
                     }
                     .listStyle(.plain)
@@ -1420,8 +1445,101 @@ private struct BestBallRankingsSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task { await viewModel.loadPlayerRankingsIfNeeded() }
+            .task {
+                async let players: () = viewModel.loadPlayerRankingsIfNeeded()
+                if BestBallRankingStats.supports(sport) {
+                    stats = await BestBallRankingStats.fetch(sport: sport)
+                }
+                statsLoaded = true
+                await players
+            }
         }
+    }
+
+    private var header: some View {
+        VStack(spacing: 10) {
+            if hasStats {
+                Picker("Sort", selection: $sortMode) {
+                    ForEach(SortMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            if positions.count > 2 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(positions, id: \.self) { pos in
+                            Button {
+                                positionFilter = pos
+                            } label: {
+                                Text(pos)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(positionFilter == pos ? brandPurple : Color(.systemGray6))
+                                    .foregroundStyle(positionFilter == pos ? .white : .primary)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Text("PLAYER")
+                Spacer()
+                Text(valueHeader)
+            }
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 40)
+        }
+        .padding(.vertical, 6)
+        .textCase(nil)
+    }
+
+    private func playerRow(_ row: (rank: Int, player: BestBallPlayer, line: BestBallRankingStats.Line?)) -> some View {
+        let player = row.player
+        let (value, detail): (String, String?) = {
+            guard hasStats else {
+                return (String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)), nil)
+            }
+            guard let line = row.line else { return ("–", nil) }
+            switch sortMode {
+            case .restOfSeason:
+                let perGame = line.rosGames > 0 ? line.rosPoints / Double(line.rosGames) : 0
+                return (String(format: "%.0f", line.rosPoints),
+                        line.rosGames > 0 ? String(format: "%.1f × %d G", perGame, line.rosGames) : "No games left")
+            case .seasonAvg:
+                guard let avg = line.avgPoints else { return ("–", "No games yet") }
+                return (String(format: "%.1f", avg), "\(line.gamesPlayed) G")
+            }
+        }()
+        return HStack(spacing: 10) {
+            Text("\(row.rank)")
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 30, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(player.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Text("\(player.team) · \(player.position)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(value)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(brandPurple)
+                if let detail {
+                    Text(detail)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

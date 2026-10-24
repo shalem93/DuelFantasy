@@ -1842,6 +1842,183 @@ nonisolated enum DKNBAPositions {
     }
 }
 
+/// Rest-of-season projections and season averages for the Player Rankings
+/// sheet, in DraftKings points. NFL sums Sleeper's weekly projections over
+/// the weeks left (skipping a game already played this week; byes have no
+/// row) and averages Sleeper's season stats. NBA multiplies ESPN fantasy's
+/// projected per-game line by its projected games left. The old sheet
+/// ranked NFL by preseason ADP and showed an unlabeled full-season number.
+nonisolated enum BestBallRankingStats {
+    struct Line: Sendable {
+        var rosPoints: Double = 0
+        var rosGames: Int = 0
+        var avgPoints: Double?
+        var gamesPlayed: Int = 0
+    }
+
+    struct Table: Sendable {
+        var byID: [String: Line] = [:]
+        var byName: [String: [(team: String, line: Line)]] = [:]
+
+        func line(for player: BestBallPlayer) -> Line? {
+            if let hit = byID[player.id] { return hit }
+            guard let list = byName[bbNormalizeName(player.name)] else { return nil }
+            let team = BestBallRankingStats.teamKey(player.team)
+            if let hit = list.first(where: { $0.team == team }) { return hit.line }
+            return list.count == 1 ? list[0].line : nil
+        }
+    }
+
+    static func supports(_ sport: String) -> Bool { sport == "NFL" || sport == "NBA" }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: (at: Date, table: Table)] = [:]
+
+    static func fetch(sport: String) async -> Table? {
+        lock.lock()
+        if let c = cache[sport], Date().timeIntervalSince(c.at) < 3 * 3600 { lock.unlock(); return c.table }
+        lock.unlock()
+        let table: Table?
+        switch sport {
+        case "NFL": table = await fetchNFL()
+        case "NBA": table = await fetchNBA()
+        default: table = nil
+        }
+        guard let table, !(table.byID.isEmpty && table.byName.isEmpty) else { return nil }
+        lock.lock(); cache[sport] = (Date(), table); lock.unlock()
+        return table
+    }
+
+    static func teamKey(_ team: String) -> String {
+        team.uppercased() == "WAS" ? "WSH" : team.uppercased()
+    }
+
+    // MARK: NFL (Sleeper)
+
+    private static func json(_ url: String) async -> Any? {
+        guard let u = URL(string: url),
+              let (data, response) = try? await URLSession.shared.data(from: u),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+
+    /// DK classic NFL scoring from a Sleeper stat line (yardage bonuses
+    /// can't be read off a projection or a season total).
+    private static func nflDK(_ s: [String: Any]) -> Double {
+        func g(_ k: String) -> Double { (s[k] as? NSNumber)?.doubleValue ?? 0 }
+        return g("pass_yd") * 0.04 + g("pass_td") * 4 - g("pass_int")
+            + g("rush_yd") * 0.1 + g("rush_td") * 6
+            + g("rec") + g("rec_yd") * 0.1 + g("rec_td") * 6
+            - g("fum_lost") + 2 * (g("pass_2pt") + g("rush_2pt") + g("rec_2pt"))
+    }
+
+    private struct SleeperRow { let id: String; let name: String; let team: String; let stats: [String: Any] }
+
+    private static func sleeperRows(_ path: String) async -> [SleeperRow]? {
+        let positions = ["QB", "RB", "WR", "TE"].map { "position%5B%5D=\($0)" }.joined(separator: "&")
+        guard let arr = await json("https://api.sleeper.app/\(path)?season_type=regular&\(positions)") as? [[String: Any]] else { return nil }
+        return arr.compactMap { r in
+            guard let id = r["player_id"] as? String, let stats = r["stats"] as? [String: Any],
+                  let p = r["player"] as? [String: Any] else { return nil }
+            let name = "\(p["first_name"] as? String ?? "") \(p["last_name"] as? String ?? "")"
+            return SleeperRow(id: id, name: name, team: (r["team"] as? String) ?? (p["team"] as? String) ?? "", stats: stats)
+        }
+    }
+
+    private static func fetchNFL() async -> Table? {
+        guard let state = await json("https://api.sleeper.app/v1/state/nfl") as? [String: Any],
+              (state["season_type"] as? String) == "regular",
+              let season = state["season"] as? String,
+              let week = (state["week"] as? NSNumber)?.intValue, week >= 1 else { return nil }
+        let weeks = Array(max(1, week)...18)
+        async let seasonStats = sleeperRows("stats/nfl/\(season)")
+        async let thisWeekStats = sleeperRows("stats/nfl/\(season)/\(week)")
+        let projections: [Int: [SleeperRow]] = await withTaskGroup(of: (Int, [SleeperRow]?).self) { group in
+            for w in weeks { group.addTask { (w, await sleeperRows("projections/nfl/\(season)/\(w)")) } }
+            var out: [Int: [SleeperRow]] = [:]
+            for await (w, rows) in group { if let rows { out[w] = rows } }
+            return out
+        }
+        guard !projections.isEmpty else { return nil }
+        let playedThisWeek = Set((await thisWeekStats ?? []).filter { (($0.stats["gp"] as? NSNumber)?.doubleValue ?? 0) > 0 }.map(\.id))
+
+        var lines: [String: Line] = [:]
+        var info: [String: (name: String, team: String)] = [:]
+        for (w, rows) in projections {
+            for row in rows {
+                if w == week && playedThisWeek.contains(row.id) { continue }
+                let pts = nflDK(row.stats)
+                guard pts > 0 else { continue }
+                lines[row.id, default: Line()].rosPoints += pts
+                lines[row.id, default: Line()].rosGames += 1
+                if w == week || info[row.id] == nil { info[row.id] = (row.name, row.team) }
+            }
+        }
+        for row in await seasonStats ?? [] {
+            let gp = Int((row.stats["gp"] as? NSNumber)?.doubleValue ?? 0)
+            guard gp > 0 else { continue }
+            lines[row.id, default: Line()].gamesPlayed = gp
+            lines[row.id, default: Line()].avgPoints = nflDK(row.stats) / Double(gp)
+            if info[row.id] == nil { info[row.id] = (row.name, row.team) }
+        }
+        var table = Table()
+        for (id, line) in lines {
+            guard let i = info[id] else { continue }
+            table.byName[bbNormalizeName(i.name), default: []].append((teamKey(i.team), line))
+        }
+        return table
+    }
+
+    // MARK: NBA (ESPN fantasy)
+
+    private static func fetchNBA() async -> Table? {
+        let now = Date()
+        let cal = Calendar(identifier: .gregorian)
+        let season = cal.component(.year, from: now) + (cal.component(.month, from: now) >= 7 ? 1 : 0)
+        guard let url = URL(string: "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/\(season)/segments/0/leaguedefaults/1?view=kona_player_info") else { return nil }
+        var request = URLRequest(url: url)
+        // Season-level lines only — the per-day splits made 40 players 2 MB.
+        request.setValue(#"{"players":{"limit":600,"sortPercOwned":{"sortPriority":1,"sortAsc":false},"filterStatsForSourceIds":{"value":[0,1]},"filterStatsForSplitTypeIds":{"value":[0]},"filterStatsForExternalIds":{"value":[\#(season)]}}}"#, forHTTPHeaderField: "X-Fantasy-Filter")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let players = root["players"] as? [[String: Any]] else { return nil }
+
+        // DK NBA: PTS 1, 3PM 0.5, REB 1.25, AST 1.5, STL 2, BLK 2, TO -0.5
+        // (ESPN ids 0, 17, 6, 3, 2, 1, 11; 42 = games).
+        func dk(_ a: [String: Any]) -> Double {
+            func g(_ k: String) -> Double { (a[k] as? NSNumber)?.doubleValue ?? 0 }
+            return g("0") + 0.5 * g("17") + 1.25 * g("6") + 1.5 * g("3") + 2 * g("2") + 2 * g("1") - 0.5 * g("11")
+        }
+        var table = Table()
+        for entry in players {
+            guard let p = entry["player"] as? [String: Any],
+                  let id = (p["id"] as? NSNumber)?.intValue,
+                  let stats = p["stats"] as? [[String: Any]] else { continue }
+            var line = Line()
+            for s in stats where (s["seasonId"] as? NSNumber)?.intValue == season && (s["statSplitTypeId"] as? NSNumber)?.intValue == 0 {
+                let avg = s["averageStats"] as? [String: Any] ?? [:]
+                let games = ((s["stats"] as? [String: Any])?["42"] as? NSNumber)?.doubleValue ?? 0
+                switch (s["statSourceId"] as? NSNumber)?.intValue {
+                case 1:
+                    line.rosPoints = dk(avg)          // per game for now
+                    line.rosGames = Int(games.rounded())
+                case 0 where games > 0:
+                    line.avgPoints = dk(avg)
+                    line.gamesPlayed = Int(games.rounded())
+                default: break
+                }
+            }
+            guard line.rosGames > 0 || line.avgPoints != nil else { continue }
+            line.rosGames = max(0, line.rosGames - line.gamesPlayed)
+            line.rosPoints *= Double(line.rosGames)
+            table.byID["nba-\(id)"] = line
+        }
+        return table
+    }
+}
+
+
 // MARK: - Protocols
 
 nonisolated protocol BestBallPlayerProvider {
