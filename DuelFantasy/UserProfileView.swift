@@ -10,6 +10,7 @@ struct UserProfileView: View {
     @State private var dfsResults: [DFSTournamentResultRecord] = []
     @State private var dfsTournaments: [String: DFSTournamentRecord] = [:]
     @State private var bestBallResults: [BestBallProfileRow] = []
+    @State private var survivorResults: [SurvivorProfileRow] = []
     @State private var isLoading: Bool = true
     @State private var friendship: FriendshipRecord?
     @State private var friendshipLoaded: Bool = false
@@ -31,6 +32,22 @@ struct UserProfileView: View {
         let totalPoints: Double  // total fantasy points
         let isCompleted: Bool    // league.status == "completed"
         let endedAt: Date?       // updated_at on standing → proxy for "ended"
+        let entryFee: Int        // RR buy-in; 0 = free
+        let rrNet: Int?          // payout − fee once completed; nil while running
+    }
+
+    /// One NFL Survivor pool the user entered, graded from the pool's
+    /// persisted entries + pick results (the RR ledger isn't readable for
+    /// other users).
+    struct SurvivorProfileRow: Identifiable {
+        let id: String           // pool ID
+        let fee: Int
+        let rank: Int
+        let totalEntries: Int
+        let eliminatedWeek: Int? // nil = still alive / survived
+        let isFinal: Bool
+        let isWinner: Bool
+        let rrNet: Int?          // realized RR once final
     }
 
     private var brandPurple: Color {
@@ -322,8 +339,9 @@ struct UserProfileView: View {
                         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                     }
 
-                    // Fantasy Results (Tiers + Brackets + Best Ball — placement only, no RR)
-                    if !fantasyTabResults.isEmpty || !bestBallResults.isEmpty {
+                    // Fantasy Results (Best Ball + Survivor + Tiers/Brackets) with
+                    // each league's RR: the buy-in while running, the net once settled.
+                    if !fantasyTabResults.isEmpty || !bestBallResults.isEmpty || !survivorResults.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Fantasy Results")
                                 .font(.headline)
@@ -380,6 +398,64 @@ struct UserProfileView: View {
                                         }
                                     }
                                     Spacer()
+                                    fantasyRRColumn(fee: row.entryFee, net: row.rrNet)
+                                }
+                                .padding(.vertical, 2)
+                            }
+
+                            ForEach(survivorResults) { row in
+                                HStack {
+                                    Image(systemName: "football.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(brandPurple)
+                                        .frame(width: 20)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            Text("NFL SURVIVOR")
+                                                .font(.system(size: 9, weight: .bold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(brandPurple.opacity(0.15))
+                                                .foregroundStyle(brandPurple)
+                                                .clipShape(Capsule())
+                                            Text("\(row.fee) RR Pool")
+                                                .font(.caption.weight(.medium))
+                                                .lineLimit(1)
+                                            if row.isFinal && row.isWinner {
+                                                Text("Won")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.yellow.opacity(0.2))
+                                                    .foregroundStyle(.orange)
+                                                    .clipShape(Capsule())
+                                            } else if !row.isFinal && row.eliminatedWeek == nil {
+                                                Text("Alive")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.green.opacity(0.15))
+                                                    .foregroundStyle(.green)
+                                                    .clipShape(Capsule())
+                                            }
+                                        }
+                                        HStack(spacing: 4) {
+                                            Text("#\(row.rank) of \(row.totalEntries)")
+                                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                            if let week = row.eliminatedWeek {
+                                                Text("•")
+                                                    .foregroundStyle(.tertiary)
+                                                Text("Out Week \(week)")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Text("\(String(SurvivorSeason.year)) season")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    Spacer()
+                                    fantasyRRColumn(fee: row.fee, net: row.rrNet)
                                 }
                                 .padding(.vertical, 2)
                             }
@@ -434,6 +510,9 @@ struct UserProfileView: View {
                                         }
                                     }
                                     Spacer()
+                                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
+                                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
                                 }
                                 .padding(.vertical, 2)
                             }
@@ -444,7 +523,7 @@ struct UserProfileView: View {
                         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                     }
 
-                    if activePicks.isEmpty && settledPicks.isEmpty && dfsResults.isEmpty && bestBallResults.isEmpty {
+                    if activePicks.isEmpty && settledPicks.isEmpty && dfsResults.isEmpty && bestBallResults.isEmpty && survivorResults.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "sportscourt")
                                 .font(.title2)
@@ -471,15 +550,19 @@ struct UserProfileView: View {
         .task {
             async let friends: () = loadFriendship()
             async let breakdown: () = loadRRBreakdown()
+            async let survivor: () = loadSurvivorResults()
             await loadUserPicks()
             await friends
             await breakdown
+            await survivor
         }
         .refreshable {
             async let breakdown: () = loadRRBreakdown()
+            async let survivor: () = loadSurvivorResults()
             await loadUserPicks()
             await loadFriendship()
             await breakdown
+            await survivor
         }
     }
 
@@ -598,6 +681,100 @@ struct UserProfileView: View {
                 .font(.caption.weight(.bold).monospacedDigit())
                 .foregroundStyle(delta >= 0 ? .green : .red)
         }
+    }
+
+    /// Right-hand RR for a Fantasy Results row: the net once the league is
+    /// settled (with its buy-in underneath), otherwise the buy-in at stake.
+    private func fantasyRRColumn(fee: Int, net: Int?) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let net {
+                Text("\(net >= 0 ? "+" : "")\(net)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(net >= 0 ? .green : .red)
+                Text(fee > 0 ? "\(fee) RR entry" : "Free")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            } else {
+                Text(fee > 0 ? "\(fee) RR" : "Free")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(brandPurple)
+                Text(fee > 0 ? "entry" : "no RR")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    /// Grades this user's Survivor pools from server rows only. A week
+    /// counts once any pick in the pool has a final result (or the season
+    /// was concluded through it); a loss or a missing pick in a graded week
+    /// is that entry's elimination. Persisted "eliminated" status wins when
+    /// it's earlier — each device grades only its own entry.
+    private func loadSurvivorResults() async {
+        let service = SupabaseService.shared
+        let poolIDs = SurvivorSeason.entryFees.map { SurvivorSeason.poolID(fee: $0) }
+        guard let entries = try? await service.fetchSurvivorEntries(poolIDs: poolIDs, accessToken: accessToken) else { return }
+        let uid = profile.id.lowercased()
+        let myPools = Set(entries.filter { $0.userID.lowercased() == uid }.map(\.poolID))
+        var rows: [SurvivorProfileRow] = []
+        for fee in SurvivorSeason.entryFees {
+            let poolID = SurvivorSeason.poolID(fee: fee)
+            guard myPools.contains(poolID),
+                  let picks = try? await service.fetchSurvivorPicks(poolID: poolID, accessToken: accessToken) else { continue }
+            let poolEntries = entries.filter { $0.poolID == poolID }
+            let gradedWeek = SurvivorSeason.concludedAfterWeek
+                ?? picks.filter { $0.result != "pending" }.map(\.week).max() ?? 0
+            var picksByUser: [String: [Int: SurvivorPickRecord]] = [:]
+            for pick in picks { picksByUser[pick.userID.lowercased(), default: [:]][pick.week] = pick }
+            // A pick only its owner's device grades can sit "pending" for
+            // good; borrow the result anyone else's same team/week got.
+            var teamResult: [String: String] = [:]
+            for pick in picks where pick.result != "pending" { teamResult["\(pick.week)|\(pick.teamAbbr)"] = pick.result }
+            func elimination(_ entry: SurvivorEntryRecord) -> Int? {
+                var computed: Int?
+                if gradedWeek >= 1 {
+                    let mine = picksByUser[entry.userID.lowercased()] ?? [:]
+                    computed = (1...gradedWeek).first { week in
+                        guard let pick = mine[week] else { return true }
+                        let result = pick.result == "pending" ? teamResult["\(week)|\(pick.teamAbbr)"] : pick.result
+                        return result == "loss"
+                    }
+                }
+                let persisted = entry.status == "eliminated" ? (entry.eliminatedWeek ?? 1) : nil
+                switch (computed, persisted) {
+                case let (c?, p?): return min(c, p)
+                default: return computed ?? persisted
+                }
+            }
+            let graded = poolEntries.map { ($0.userID.lowercased(), elimination($0)) }
+            let alive = graded.filter { $0.1 == nil }
+            let maxOut = graded.compactMap(\.1).max()
+            let isFinal = SurvivorSeason.concludedAfterWeek != nil
+                || (poolEntries.count >= 2 && gradedWeek >= 1 && alive.count <= 1)
+                || gradedWeek >= SurvivorSeason.totalWeeks
+            let winners: Set<String> = isFinal
+                ? Set((alive.isEmpty ? graded.filter { $0.1 == maxOut } : alive).map(\.0))
+                : []
+            func survived(_ id: String, _ out: Int?) -> Int {
+                if winners.contains(id) { return Int.max }
+                return out.map { $0 - 1 } ?? gradedWeek
+            }
+            guard let me = graded.first(where: { $0.0 == uid }) else { continue }
+            let mySurvived = survived(me.0, me.1)
+            let rank = 1 + graded.filter { survived($0.0, $0.1) > mySurvived }.count
+            let isWinner = winners.contains(uid)
+            var net: Int?
+            if isFinal {
+                if poolEntries.count < 2 { net = 0 }
+                else if isWinner { net = max(1, fee * poolEntries.count / max(1, winners.count)) - fee }
+                else { net = -fee }
+            }
+            rows.append(SurvivorProfileRow(
+                id: poolID, fee: fee, rank: rank, totalEntries: poolEntries.count,
+                eliminatedWeek: me.1, isFinal: isFinal, isWinner: isWinner, rrNet: net
+            ))
+        }
+        survivorResults = rows
     }
 
     /// Rebuilds the home screen's RR split for this user from the server.
@@ -807,7 +984,14 @@ struct UserProfileView: View {
                             totalMembers: totalMembers,
                             totalPoints: myStanding.totalPoints,
                             isCompleted: league.status == "completed",
-                            endedAt: myStanding.updatedAt
+                            endedAt: myStanding.updatedAt,
+                            entryFee: league.entryFee ?? 10,
+                            rrNet: league.status == "completed"
+                                ? BestBallViewModel.bestBallPayout(
+                                    fee: league.entryFee ?? 10, rank: myStanding.rank,
+                                    members: totalMembers > 0 ? totalMembers : (league.maxMembers ?? 12)
+                                ) - (league.entryFee ?? 10)
+                                : nil
                         ))
                     }
                     // Show completed leagues first (placement history), then
