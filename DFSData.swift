@@ -1047,6 +1047,9 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
 
         // Start fetching real DraftKings salaries in parallel with ESPN data
         async let rgSalaries = RotoGrindersSalaryProvider.shared.fetchSalaries(sport: "nba", maxClassicSalary: 13000)
+        // DK's classic slate list (Main / Night / Late Night) scopes our
+        // main and window tournaments.
+        async let dkClassicSlatesTask = RotoGrindersSalaryProvider.shared.fetchClassicSlates(sport: "nba")
 
         let events = try await fetchUpcomingNBAEvents()
         guard !events.isEmpty else {
@@ -1322,6 +1325,67 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             sortedPlayers = augmented.sorted(by: { $0.salary > $1.salary })
         }
 
+        // Main + window slates mirror DK's classic slates. DK's Main is its
+        // biggest classic slate (Oct 23: 7pm, 6 games); a 4pm game outside
+        // every classic slate is showdown-only, and DK's other classic
+        // slates become windows ("9:30pm (Night)" → Night Only, "10:00pm
+        // (Late Night)" → Late Night). Our Main used to be every game of the
+        // day (locking at that 4pm tip) with a generic 7pm "Evening" slate.
+        // Starts with Oct 24's slate: Oct 23's main and evening contests
+        // were entered under the old scope.
+        var nbaMainWindowIDs: [String]? = nil
+        var nbaWindowSlates: [DFSWindowSlate] = []
+        let dkClassicSlates = await dkClassicSlatesTask
+        if !isSingleGame, dateKey(for: slateDate) > "20261023" {
+            var etCal = Calendar(identifier: .gregorian)
+            etCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            func hourET(_ d: Date) -> Double {
+                let c = etCal.dateComponents([.hour, .minute], from: d)
+                return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
+            }
+            // DK and ESPN codes differ (NYK/NY, GSW/GS, PHO/PHX); compare
+            // normalized codes and, when DK gives a tip time, the tip too
+            // (LineupHQ's date list also carries tomorrow's slates).
+            func dkMatches(_ game: DFSSlateGame, _ pair: (away: String, home: String, start: Date?)) -> Bool {
+                let a = DKNBAPositions.teamKey(pair.away), h = DKNBAPositions.teamKey(pair.home)
+                let ga = DKNBAPositions.teamKey(game.awayTeam), gh = DKNBAPositions.teamKey(game.homeTeam)
+                guard (a == ga && h == gh) || (a == gh && h == ga) else { return false }
+                guard let start = pair.start else { return true }
+                return abs(start.timeIntervalSince(game.startTime)) < 3600
+            }
+            func gamesIn(_ slate: RotoGrindersSalaryProvider.DKClassicSlate) -> [DFSSlateGame] {
+                includedGames.filter { g in slate.games.contains { dkMatches(g, $0) } }
+            }
+            if let primary = dkClassicSlates.first(where: { gamesIn($0).count >= 2 }) {
+                let mainIDs = gamesIn(primary).map(\.id)
+                if mainIDs.count < includedGames.count { nbaMainWindowIDs = mainIDs }
+                var startByToken: [String: Double] = [:]
+                for slate in dkClassicSlates where slate.id != primary.id {
+                    let games = gamesIn(slate)
+                    // Slates inside Main (DK's 2-game "Turbo") are skipped;
+                    // Late Night sits inside Night, not Main, so it stays.
+                    guard games.count >= 2, !Set(games.map(\.id)).isSubset(of: Set(mainIDs)) else { continue }
+                    let startHour = slate.start.map(hourET) ?? (games.map { hourET($0.startTime) }.min() ?? 0)
+                    let token = startHour >= 21.75 ? "late"
+                        : (startHour >= 18.0 ? "night" : (startHour >= 14.0 ? "aft" : "early"))
+                    let title: String = {
+                        switch token {
+                        case "late": return "Late Night"
+                        case "night": return "Night Only"
+                        case "aft": return "Afternoon Only"
+                        default: return "Early Only"
+                        }
+                    }()
+                    // One slate per token, the earliest.
+                    if let existing = startByToken[token], existing <= startHour { continue }
+                    startByToken[token] = startHour
+                    nbaWindowSlates.removeAll { $0.token == token }
+                    nbaWindowSlates.append(DFSWindowSlate(token: token, title: title, gameIDs: games.map(\.id)))
+                }
+                print("[NBA-DFS] Main mirrors DK classic \"\(primary.name)\": \(mainIDs.count)/\(includedGames.count) games; windows: \(nbaWindowSlates.map { "\($0.title) \($0.gameIDs.count)" })")
+            }
+        }
+
         let (tournaments, sgPlayers) = buildMultiTournamentSlate(
             baseID: tournamentID,
             league: "NBA",
@@ -1333,6 +1397,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             mainPlayers: sortedPlayers,
             showdownSalaries: dkShowdownSalaries,
             perGameShowdownSalaries: nbaPerGameShowdown.isEmpty ? nil : nbaPerGameShowdown,
+            mainWindowGameIDs: nbaMainWindowIDs,
+            windowSlates: nbaWindowSlates,
             showdownOnlyPlayers: nbaShowdownOnly
         )
 
