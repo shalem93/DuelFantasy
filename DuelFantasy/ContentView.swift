@@ -501,6 +501,9 @@ struct ContentView: View {
     // Friends & Leaderboard
     @State private var leaderboardProfiles: [LeaderboardProfile] = []
     @State private var friendships: [FriendshipRecord] = []
+    /// Profile tab Fantasy Results: Best Ball leagues + Survivor pools.
+    @State private var myBestBallRows: [BestBallProfileRow] = []
+    @State private var mySurvivorRows: [SurvivorProfileRow] = []
     @State private var friendProfiles: [String: LeaderboardProfile] = [:]
     /// Usernames of people with a pending request to us (friendProfiles
     /// drops profiles without RR stats).
@@ -2004,12 +2007,17 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
-                    // Fantasy Results (Tiers, Brackets, Best Ball RR)
+                    // Fantasy Results (Best Ball, Survivor, Tiers, Brackets) with RR
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Fantasy Results")
                             .font(.headline)
 
-                        if bestBallViewModel.fantasyPastRows.isEmpty {
+                        ProfileFantasyLeagueRows(bestBall: Array(myBestBallRows.prefix(20)), survivor: mySurvivorRows)
+                        if !(myBestBallRows.isEmpty && mySurvivorRows.isEmpty) && !bestBallViewModel.fantasyPastRows.isEmpty {
+                            Divider()
+                        }
+
+                        if bestBallViewModel.fantasyPastRows.isEmpty && myBestBallRows.isEmpty && mySurvivorRows.isEmpty {
                             VStack(spacing: 8) {
                                 Image(systemName: "trophy")
                                     .font(.title3)
@@ -2023,7 +2031,7 @@ struct ContentView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
-                        } else {
+                        } else if !bestBallViewModel.fantasyPastRows.isEmpty {
                             let rows = bestBallViewModel.fantasyPastRows.prefix(10)
                             ForEach(rows) { result in
                                 HStack {
@@ -2390,6 +2398,14 @@ struct ContentView: View {
                 Text(deleteAccountError ?? "")
             }
             .task {
+                if let userID = auth.userID, let token = auth.accessToken {
+                    Task {
+                        async let bestBall = ProfileFantasyLeagues.loadBestBall(userID: userID, accessToken: token)
+                        async let survivor = ProfileFantasyLeagues.loadSurvivor(userID: userID, accessToken: token)
+                        if let rows = await bestBall { myBestBallRows = rows }
+                        if let rows = await survivor { mySurvivorRows = rows }
+                    }
+                }
                 await loadLeaderboardAndFriends()
                 // This .task refires on EVERY Profile tab visit; the heavy
                 // work below (stale-probe + full 13-sport history fetch +
