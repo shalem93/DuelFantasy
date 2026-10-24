@@ -7,19 +7,19 @@ actor DFSAveragePointsProvider {
     private let session: URLSession
     private var indexCache: (Date, Index)?
     private var poolCache: [Int: (Date, Pool)] = [:]
+    private var masterCache: [String: (Date, [Int: StartedGroup])] = [:]
     private let lifetime: TimeInterval = 600
 
     init(session: URLSession = .shared) { self.session = session }
 
     func averages(sport: String, players: [DFSPlayer], games: [DFSSlateGame]) async -> [String: Double] {
         guard !players.isEmpty, !games.isEmpty else { return [:] }
-        guard let index = await index() else { return [:] }
-        let candidates = index.candidates(sport: sport, games: games)
+        let candidates = await candidateGroups(sport: sport, games: games)
         var result: [String: Double] = [:]
         var coveredGames = Set<Int>()
         for candidate in candidates {
             guard !Task.isCancelled else { break }
-            let gameIDs = Set(candidate.games.map(\.gameId))
+            let gameIDs = candidate.gameIDs
             // Classic and showdown pools often repeat the same games. One
             // successful pool covers them; don't fetch one per player/row.
             guard !gameIDs.isSubset(of: coveredGames) else { continue }
@@ -38,13 +38,12 @@ actor DFSAveragePointsProvider {
     /// starters owned at 53% and 82% (SYR @ PITT, Sep 17 2026).
     func statuses(sport: String, players: [DFSPlayer], games: [DFSSlateGame]) async -> [String: String] {
         guard !players.isEmpty, !games.isEmpty else { return [:] }
-        guard let index = await index() else { return [:] }
-        let candidates = index.candidates(sport: sport, games: games)
+        let candidates = await candidateGroups(sport: sport, games: games)
         var result: [String: String] = [:]
         var coveredGames = Set<Int>()
         for candidate in candidates {
             guard !Task.isCancelled else { break }
-            let gameIDs = Set(candidate.games.map(\.gameId))
+            let gameIDs = candidate.gameIDs
             guard !gameIDs.isSubset(of: coveredGames) else { continue }
             guard let pool = await pool(id: candidate.draftGroupId) else { continue }
             let values = pool.statuses(for: players, games: games, sport: sport)
@@ -63,6 +62,78 @@ actor DFSAveragePointsProvider {
         case "Q", "QUESTIONABLE", "GTD", "DTD": return "Q"
         default: return nil
         }
+    }
+
+    /// Draft groups covering the slate, best first: DK's index, then any
+    /// started group it no longer lists. The index only carries groups that
+    /// haven't locked, and football fields generate AT lock — often on a
+    /// device that loaded the slate after kickoff. CFB's 3:30 Afternoon
+    /// group (155461) had dropped out of it, so LJ Martin, Ryan Coleman-
+    /// Williams and Nico Iamaleava, all OUT on DK's board, went into bot
+    /// lineups (Oct 24 2026). LineupHQ's day file still lists started
+    /// groups with DK's competition ids, and DK still serves their boards.
+    private func candidateGroups(sport: String, games: [DFSSlateGame]) async -> [Candidate] {
+        let index = await index()
+        var result = (index?.candidates(sport: sport, games: games) ?? []).map {
+            Candidate(draftGroupId: $0.draftGroupId, gameIDs: Set($0.games.map(\.gameId)))
+        }
+        guard !["PGA", "UFC", "NASCAR"].contains(sport) else { return result }
+        let known = Set(result.map(\.draftGroupId))
+        let started = await startedGroups(sport: sport, games: games).filter { !known.contains($0.draftGroupId) }
+        result += started
+            .sorted {
+                if $0.isClassic != $1.isClassic { return $0.isClassic }
+                if $0.gameIDs.count != $1.gameIDs.count { return $0.gameIDs.count > $1.gameIDs.count }
+                return $0.draftGroupId < $1.draftGroupId
+            }
+            .map { Candidate(draftGroupId: $0.draftGroupId, gameIDs: $0.gameIDs) }
+        return result
+    }
+
+    private func startedGroups(sport: String, games: [DFSSlateGame]) async -> [StartedGroup] {
+        let path: String
+        switch sport {
+        case "EPL", "UCL", "WC": path = "soc"
+        case "WNBA": path = "nba"
+        case "NCAAM": path = "ncaab"
+        default: path = sport.lowercased()
+        }
+        let days = Set(games.map { Self.day($0.startTime) })
+        var groups: [StartedGroup] = []
+        for day in days.sorted() {
+            for group in await master(path: path, day: day).values {
+                let covers = group.starts.contains { start in
+                    games.contains { abs(start.timeIntervalSince($0.startTime)) < 600 }
+                }
+                if covers { groups.append(group) }
+            }
+        }
+        return groups
+    }
+
+    /// LineupHQ's DK slates for one ET day ("yyyyMMdd"), keyed by draft group id.
+    private func master(path: String, day: String) async -> [Int: StartedGroup] {
+        let key = "\(path)|\(day)"
+        if let (date, value) = masterCache[key], Date().timeIntervalSince(date) < lifetime { return value }
+        guard day.count == 8 else { return [:] }
+        let y = day.prefix(4), m = day.dropFirst(4).prefix(2), d = day.suffix(2)
+        guard let file: MasterFile = await fetch("https://s3.amazonaws.com/json.rotogrinders.com/v2.00/\(y)/\(m)/\(d)/slates/\(path)-master.json") else { return [:] }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        var value: [Int: StartedGroup] = [:]
+        for (id, entry) in file.draftkings ?? [:] {
+            guard let groupID = Int(id), let type = entry.type?.lowercased(),
+                  type == "classic" || type == "showdown" else { continue }
+            let rows = entry.games ?? []
+            let gameIDs = Set(rows.compactMap { $0.scheduleId.flatMap { Int($0) } })
+            let starts = rows.compactMap { $0.date.flatMap(format.date(from:)) }
+            guard !gameIDs.isEmpty, !starts.isEmpty else { continue }
+            value[groupID] = StartedGroup(draftGroupId: groupID, gameIDs: gameIDs, starts: starts, isClassic: type == "classic")
+        }
+        masterCache[key] = (Date(), value)
+        return value
     }
 
     private func index() async -> Index? {
@@ -136,6 +207,18 @@ actor DFSAveragePointsProvider {
             }
         }
     }
+
+    nonisolated struct Candidate { let draftGroupId: Int; let gameIDs: Set<Int> }
+    nonisolated struct StartedGroup {
+        let draftGroupId: Int
+        let gameIDs: Set<Int>
+        let starts: [Date]
+        let isClassic: Bool
+    }
+    nonisolated struct MasterFile: Decodable { let draftkings: [String: MasterEntry]? }
+    nonisolated struct MasterEntry: Decodable { let type: String?; let games: [MasterGame]? }
+    /// `date` is UTC ("2026-10-24 19:30:00"); `scheduleId` is DK's competition id.
+    nonisolated struct MasterGame: Decodable { let date: String?; let scheduleId: String? }
 
     nonisolated struct GameType: Decodable { let gameTypeId: Int; let name: String }
     nonisolated struct Group: Decodable {
