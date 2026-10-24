@@ -926,6 +926,14 @@ struct ContentView: View {
                 if bestBallViewModel.myLeagues.isEmpty {
                     await bestBallViewModel.loadMyLeagues()
                 }
+                // Concluded Survivor pools pay out here too, not only on a
+                // Fantasy tab visit: a winner who never opened that tab kept
+                // every entry fee and none of the pot in their RR.
+                let fantasyBefore = fantasyRRDelta
+                await survivorViewModel.settleConcludedPools()
+                if fantasyRRDelta != fantasyBefore {
+                    await loadLeaderboardAndFriends(force: true)
+                }
             }
             // Run leaderboard sync and pick settlement concurrently.
             // Settlement uses resolvedMatches (populated by leaderboard) to avoid
