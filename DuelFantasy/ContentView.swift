@@ -362,6 +362,53 @@ struct ContentView: View {
         return total > 0 ? Text(total > 99 ? "99+" : "\(total)") : nil
     }
 
+    private var allDFSViewModels: [DFSViewModel] {
+        [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel, eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
+         ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel]
+    }
+
+    /// Contest invites and incoming friend requests, refreshed at launch,
+    /// on foreground and every minute — friend requests used to load only
+    /// on a Profile tab visit, and invites only with each sport's slate.
+    private func refreshInbox() async {
+        guard let userID = auth.userID, let token = auth.accessToken else { return }
+        async let invitesTask = SupabaseService.shared.fetchPendingInvites(userID: userID, accessToken: token)
+        async let shipsTask = SupabaseService.shared.fetchFriendships(userID: userID, accessToken: token)
+        if let invites = try? await invitesTask {
+            for vm in allDFSViewModels { await vm.applyPendingInvites(invites) }
+        }
+        if let ships = try? await shipsTask {
+            friendships = ships
+            let unknown = ships.filter { $0.status == "pending" && $0.addresseeID == userID && requesterNames[$0.requesterID] == nil }.map(\.requesterID)
+            if !unknown.isEmpty, let profiles = try? await SupabaseService.shared.fetchProfiles(userIDs: unknown, accessToken: token) {
+                for p in profiles { requesterNames[p.id] = p.username }
+            }
+        }
+        showNextInboxPrompt()
+    }
+
+    /// Pop up the first invite / friend request not shown before.
+    private func showNextInboxPrompt() {
+        guard inboxPrompt == nil else { return }
+        var seen = Set(inboxSeenIDsRaw.split(separator: ",").map(String.init))
+        var seenInvites = Set<String>()
+        let invites = allDFSViewModels.flatMap { vm in vm.pendingInvites.map { (vm, $0) } }
+            .filter { seenInvites.insert($0.1.id).inserted }
+        let next: InboxPrompt? = {
+            if let (vm, invite) = invites.first(where: { !seen.contains("invite-\($0.1.id)") }) { return .invite(vm, invite) }
+            if let request = pendingRequests.first(where: { !seen.contains("friend-\($0.id)") }) { return .friend(request) }
+            return nil
+        }()
+        guard let next else { return }
+        seen.insert(next.id)
+        inboxSeenIDsRaw = seen.suffix(200).joined(separator: ",")
+        inboxPrompt = next
+    }
+
+    private func requesterName(_ request: FriendshipRecord) -> String {
+        friendProfiles[request.requesterID]?.username ?? requesterNames[request.requesterID] ?? "Someone"
+    }
+
     private func refreshChatUnread() async {
         guard let userID = auth.userID, let token = auth.accessToken else { return }
         await ChatUnreadStore.shared.refresh(leagueIDs: bestBallViewModel.myLeagues.map(\.id), userID: userID, accessToken: token)
@@ -455,6 +502,23 @@ struct ContentView: View {
     @State private var leaderboardProfiles: [LeaderboardProfile] = []
     @State private var friendships: [FriendshipRecord] = []
     @State private var friendProfiles: [String: LeaderboardProfile] = [:]
+    /// Usernames of people with a pending request to us (friendProfiles
+    /// drops profiles without RR stats).
+    @State private var requesterNames: [String: String] = [:]
+    /// One-time pop-up for a new contest invite or friend request.
+    @State private var inboxPrompt: InboxPrompt?
+    @AppStorage("inbox_seen_ids") private var inboxSeenIDsRaw: String = ""
+
+    private enum InboxPrompt: Identifiable {
+        case invite(DFSViewModel, DFSTournamentInviteRecord)
+        case friend(FriendshipRecord)
+        var id: String {
+            switch self {
+            case .invite(_, let i): return "invite-\(i.id)"
+            case .friend(let f): return "friend-\(f.id)"
+            }
+        }
+    }
     @State private var isLoadingLeaderboard: Bool = false
     @State private var showAddFriend: Bool = false
     @State private var showDeleteAccountConfirm: Bool = false
@@ -771,9 +835,47 @@ struct ContentView: View {
                 .tabItem {
                     Label("Profile", systemImage: "person.crop.circle")
                 }
+                .badge(pendingRequests.count)
                 .tag(4)
         }
         .tint(brandPurple)
+        .alert(
+            inboxPrompt.map { prompt -> String in
+                if case .invite = prompt { return "Contest Invite" }
+                return "Friend Request"
+            } ?? "",
+            isPresented: Binding(
+                get: { inboxPrompt != nil },
+                set: { if !$0 { inboxPrompt = nil; Task { @MainActor in showNextInboxPrompt() } } }
+            ),
+            presenting: inboxPrompt
+        ) { prompt in
+            switch prompt {
+            case .invite(_, let invite):
+                Button("Build Lineup") {
+                    Haptics.medium()
+                    DeepLinkRouter.shared.pendingTournamentID = invite.tournamentID
+                }
+                Button("Later", role: .cancel) {}
+            case .friend(let request):
+                Button("Accept") {
+                    Haptics.medium()
+                    Task {
+                        guard let token = auth.accessToken else { return }
+                        try? await SupabaseService.shared.acceptFriendRequest(friendshipID: request.id, accessToken: token)
+                        await refreshInbox()
+                    }
+                }
+                Button("Later", role: .cancel) {}
+            }
+        } message: { prompt in
+            switch prompt {
+            case .invite(let vm, let invite):
+                Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you to \(vm.sport) \(vm.inviteTitle(for: invite)). Build your lineup now?")
+            case .friend(let request):
+                Text("\(requesterName(request)) wants to be friends.")
+            }
+        }
         // Dedicated cross-sport history sync that fires whenever the access
         // token resolves (including the initial mount when it's already
         // loaded from keychain). The launch `.task` below can fire BEFORE
@@ -979,7 +1081,10 @@ struct ContentView: View {
         .task(id: "chat-unread-timer") {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             while !Task.isCancelled {
-                if scenePhase == .active { await refreshChatUnread() }
+                if scenePhase == .active {
+                    await refreshChatUnread()
+                    await refreshInbox()
+                }
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
@@ -1141,7 +1246,10 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
-            Task { await refreshChatUnread() }
+            Task {
+                await refreshChatUnread()
+                await refreshInbox()
+            }
             // Returning to the foreground: re-check the App Store version so a
             // build that ships while the app sits suspended for days still
             // hits the update wall (launch-only checking let stale builds
@@ -2017,7 +2125,7 @@ struct ContentView: View {
                                     .foregroundStyle(.orange)
 
                                 ForEach(pendingRequests, id: \.id) { request in
-                                    let senderName = friendProfiles[request.requesterID]?.username ?? "User"
+                                    let senderName = requesterName(request)
                                     HStack {
                                         Text(senderName)
                                             .font(.subheadline.weight(.medium))

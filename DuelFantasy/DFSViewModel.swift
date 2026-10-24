@@ -7545,12 +7545,28 @@ final class DFSViewModel {
 
     func loadPendingInvites() async {
         guard let userID, let token = accessToken else { return }
-        await loadAcceptedFriendIDsIfNeeded()
         do {
             let invites = try await SupabaseService.shared.fetchPendingInvites(userID: userID, accessToken: token)
+            await applyPendingInvites(invites)
+        } catch {
+            print("[DFS] Failed to load pending invites: \(error.localizedDescription)")
+        }
+    }
+
+    /// Keep this sport's share of the user's pending invites (the fetch
+    /// returns every sport's; each VM used to hold all of them, so the DFS
+    /// badge counted one invite once per loaded sport and the invite lists
+    /// showed an NBA invite under NFL). ContentView fetches once and hands
+    /// the same list to every sport.
+    func applyPendingInvites(_ invites: [DFSTournamentInviteRecord]) async {
+        guard let token = accessToken else { return }
+        await loadAcceptedFriendIDsIfNeeded()
+        let prefix = sport.lowercased() + "-"
+        do {
             // Filter out invites for tournaments that have already locked
             let now = Date()
             pendingInvites = invites.filter { invite in
+                guard invite.tournamentID.hasPrefix(prefix) else { return false }
                 if let t = tournaments.first(where: { $0.id == invite.tournamentID }) {
                     return now < lockTimeForTournament(t)
                 }
@@ -7569,6 +7585,22 @@ final class DFSViewModel {
         } catch {
             print("[DFS] Failed to load pending invites: \(error.localizedDescription)")
         }
+    }
+
+    /// "LAL @ WAS · 2K" for an invite card; falls back to the sport when
+    /// this slate isn't loaded.
+    func inviteTitle(for invite: DFSTournamentInviteRecord) -> String {
+        guard let t = tournaments.first(where: { $0.id == invite.tournamentID }) else {
+            return invite.tournamentID.contains("-sg-") ? "\(sport) single game" : "\(sport) contest"
+        }
+        let size: String = {
+            switch t.entryCount {
+            case 2: return "H2H"
+            case 2000: return "2K"
+            default: return "\(t.entryCount)-Man"
+            }
+        }()
+        return t.isSingleGame ? "\(t.title) · \(size)" : t.title
     }
 
     func sendInvites(tournamentID: String, friendIDs: [String]) async {

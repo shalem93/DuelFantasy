@@ -293,6 +293,12 @@ struct DFSContestView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 4)
 
+                    // Invites from every sport, whatever pill is selected —
+                    // an NBA invite was invisible on the NFL pill (only the
+                    // tab badge hinted at it).
+                    if !pendingInvitesAll.isEmpty {
+                        invitesBanner
+                    }
                 }
 
                 // Content
@@ -1904,9 +1910,7 @@ struct DFSContestView: View {
                         // Invites across EVERY sport, not just the selected pill:
                         // each sport's view model keeps its own list, so an EPL
                         // invite was invisible unless the EPL pill was selected.
-                        let invitesAll: [(DFSViewModel, DFSTournamentInviteRecord)] = allViewModels.flatMap { vm in
-                            vm.pendingInvites.map { (vm, $0) }
-                        }
+                        let invitesAll = pendingInvitesAll
                         if !invitesAll.isEmpty {
                             crossSportInvitesSection(invitesAll)
                         }
@@ -2312,6 +2316,72 @@ struct DFSContestView: View {
          ufcViewModel, nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel, nascarViewModel]
     }
 
+    /// Every sport's pending invites, once each.
+    private var pendingInvitesAll: [(DFSViewModel, DFSTournamentInviteRecord)] {
+        var seen = Set<String>()
+        return allViewModels.flatMap { vm in vm.pendingInvites.map { (vm, $0) } }
+            .filter { seen.insert($0.1.id).inserted }
+    }
+
+    /// Accept + open that contest's lineup builder (same path as tapping the
+    /// invite push): flips the pill, loads the slate, accepts, builds.
+    private func joinInvite(_ invite: DFSTournamentInviteRecord) {
+        Haptics.medium()
+        DeepLinkRouter.shared.pendingTournamentID = invite.tournamentID
+    }
+
+    private var invitesBanner: some View {
+        let invites = pendingInvitesAll
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "envelope.badge.fill")
+                    .foregroundStyle(.white, .red)
+                Text(invites.count == 1 ? "You're invited!" : "You have \(invites.count) invites")
+                    .font(.subheadline.weight(.bold))
+            }
+            ForEach(invites.prefix(3), id: \.1.id) { vm, invite in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text("\(vm.sport) · \(vm.inviteTitle(for: invite))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button { joinInvite(invite) } label: {
+                        Text("Build Lineup")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(brandPurple).foregroundStyle(.white).clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button { Task { await vm.declineInvite(invite) } } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(6)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if invites.count > 3 {
+                Text("+\(invites.count - 3) more under My Contests")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(brandPurple.opacity(0.10))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(brandPurple.opacity(0.35), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
     private func crossSportInvitesSection(_ invites: [(DFSViewModel, DFSTournamentInviteRecord)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -2324,26 +2394,17 @@ struct DFSContestView: View {
                     .background(.red).foregroundStyle(.white).clipShape(Capsule())
             }
             ForEach(invites, id: \.1.id) { vm, invite in
-                let title = vm.tournaments.first(where: { $0.id == invite.tournamentID })?.title
-                    ?? invite.tournamentID.replacingOccurrences(of: "-", with: " ").uppercased()
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(vm.remoteProfileNames[invite.inviterID] ?? "Friend")
                             .font(.subheadline.weight(.medium))
-                        Text("\(vm.sport) · \(title)")
+                        Text("\(vm.sport) · \(vm.inviteTitle(for: invite))")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
                     Button {
-                        Task {
-                            await vm.acceptInvite(invite)
-                            if let sport = DFSSport(rawValue: vm.sport) { selectedSport = sport }
-                            if vm.tournaments.contains(where: { $0.id == invite.tournamentID }) {
-                                vm.selectTournament(invite.tournamentID)
-                                vm.editingLineupNumber = nil
-                                vm.showLineupBuilder = true
-                            }
-                        }
+                        selectedTab = .today
+                        joinInvite(invite)
                     } label: {
                         Text("Join")
                             .font(.caption.weight(.bold))
