@@ -20,6 +20,7 @@ struct InviteFriendsSheet: View {
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var isSending = false
+    @FocusState private var searchFocused: Bool
 
     private let brandPurple = Color(red: 0.38, green: 0.15, blue: 0.80)
 
@@ -100,7 +101,10 @@ struct InviteFriendsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search any username")
+            .scrollDismissesKeyboard(.interactively)
+            // Own field, not .searchable: an active system search hides the
+            // navigation bar, taking Cancel and Send with it.
+            .safeAreaInset(edge: .top, spacing: 0) { searchField }
             .navigationTitle("Invite Players")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -128,6 +132,31 @@ struct InviteFriendsSheet: View {
             .task { await loadData() }
             .task(id: trimmedQuery) { await runSearch(trimmedQuery) }
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search any username", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { searchFocused = false }
+            if !searchText.isEmpty {
+                Button { searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(.systemGroupedBackground))
     }
 
     @ViewBuilder
