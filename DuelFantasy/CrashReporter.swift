@@ -145,6 +145,12 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     /// Spools + uploads through the same channel as MetricKit diagnostics,
     /// so reports land in `crash_reports` with kind "watchdog_hang".
     func reportWatchdogHang(_ reason: String, frames: [String] = []) {
+        reportEvent(kind: "watchdog_hang", reason: reason, frames: frames)
+    }
+
+    /// Non-crash diagnostic (e.g. "friendship_load_failed") through the same
+    /// spool, so a failure only seen on a user's phone lands in crash_reports.
+    func reportEvent(kind: String, reason: String, frames: [String] = []) {
         var sysinfo = utsname()
         uname(&sysinfo)
         let model = withUnsafeBytes(of: &sysinfo.machine) { buf in
@@ -153,7 +159,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?"
         let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "?"
         var row: [String: Any] = [
-            "kind": "watchdog_hang",
+            "kind": kind,
             "app_version": "\(version) (\(build))",
             "os_version": ProcessInfo.processInfo.operatingSystemVersionString,
             "device_model": model,

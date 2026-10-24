@@ -498,7 +498,7 @@ struct UserProfileView: View {
                 .background(Color(.systemGray5))
                 .foregroundStyle(.secondary)
                 .clipShape(Capsule())
-        } else if status == "pending", friendship?.requesterID == currentUserID {
+        } else if status == "pending", friendship?.requesterID.lowercased() == currentUserID.lowercased() {
             Label("Requested", systemImage: "clock")
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
@@ -530,10 +530,25 @@ struct UserProfileView: View {
         }
     }
 
+    /// A request Sam sent Jack read back as "Add Friend" after a relaunch
+    /// although the row existed and RLS allowed it; the fetch error was
+    /// swallowed. Retry once, and report a failure so it can be diagnosed.
     private func loadFriendship() async {
         guard let uid = auth.userID else { return }
-        let rows = (try? await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: accessToken)) ?? []
-        friendship = rows.first { $0.requesterID == profile.id || $0.addresseeID == profile.id }
+        var lastError: Error?
+        for attempt in 0..<2 {
+            do {
+                let rows = try await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: auth.accessToken ?? accessToken)
+                friendship = rows.first { $0.requesterID.lowercased() == profile.id.lowercased() || $0.addresseeID.lowercased() == profile.id.lowercased() }
+                friendshipLoaded = true
+                return
+            } catch {
+                lastError = error
+                if Task.isCancelled { return }
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            }
+        }
+        CrashReporter.shared.reportEvent(kind: "friendship_load_failed", reason: String(describing: lastError).prefix(500).description)
         friendshipLoaded = true
     }
 
@@ -549,7 +564,15 @@ struct UserProfileView: View {
                 friendship = FriendshipRecord(id: "", requesterID: uid, addresseeID: profile.id, status: "pending", createdAt: Date())
             }
         } catch {
-            print("[UserProfile] friend request failed: \(error.localizedDescription)")
+            // Already requested (unique requester/addressee): the row exists,
+            // so the button should say so rather than offer Add Friend again.
+            let message = error.localizedDescription
+            if (error as NSError).code == 409 || message.contains("23505") {
+                friendship = FriendshipRecord(id: "", requesterID: uid, addresseeID: profile.id, status: "pending", createdAt: Date())
+            } else {
+                CrashReporter.shared.reportEvent(kind: "friend_request_failed", reason: String(message.prefix(500)))
+            }
+            print("[UserProfile] friend request failed: \(message)")
         }
     }
 
