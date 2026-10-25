@@ -10212,19 +10212,14 @@ final class DFSViewModel {
             if !unresolvedBotIDs.isEmpty {
                 let capturedPrefix2 = sportPrefix
                 let capturedESPNSport2 = espnSport
-                let isSoccerSport2 = sportPrefix == "epl" || sportPrefix == "ucl"
                 await withTaskGroup(of: (String, String?).self) { group in
                     for pid in unresolvedBotIDs {
                         group.addTask {
                             let athleteID = pid.replacingOccurrences(of: "\(capturedPrefix2)-", with: "")
-                            // Soccer uses v3 endpoint (v2 returns 404 for soccer)
-                            let urlString: String
-                            if isSoccerSport2 {
-                                urlString = "https://site.web.api.espn.com/apis/common/v3/sports/soccer/\(capturedESPNSport2.replacingOccurrences(of: "soccer/", with: ""))/athletes/\(athleteID)"
-                            } else {
-                                urlString = "https://site.api.espn.com/apis/site/v2/sports/\(capturedESPNSport2)/athletes/\(athleteID)"
-                            }
-                            guard let url = URL(string: urlString) else {
+                            // v3 for every sport: the v2 site athlete endpoint
+                            // now 404s across the board, so saved-bot DNPs kept
+                            // raw ids as names ("cfb-5159016" in CFB standings).
+                            guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/\(capturedESPNSport2)/athletes/\(athleteID)") else {
                                 return (pid, nil)
                             }
                             guard let (data, response) = try? await URLSession.shared.data(from: url),
@@ -10232,13 +10227,8 @@ final class DFSViewModel {
                                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                                 return (pid, nil)
                             }
-                            // v3 nests under "athlete", v2 is top-level
-                            let name: String?
-                            if isSoccerSport2 {
-                                name = (json["athlete"] as? [String: Any])?["displayName"] as? String
-                            } else {
-                                name = json["displayName"] as? String
-                            }
+                            let name = (json["athlete"] as? [String: Any])?["displayName"] as? String
+                                ?? json["displayName"] as? String
                             return (pid, name)
                         }
                     }
@@ -10409,19 +10399,14 @@ final class DFSViewModel {
             if !unresolvedRealIDs.isEmpty {
                 let capturedPrefix3 = sportPrefix
                 let capturedESPNSport3 = espnSport
-                let isSoccerSport3 = sportPrefix == "epl" || sportPrefix == "ucl"
                 await withTaskGroup(of: (String, String?).self) { group in
                     for pid in unresolvedRealIDs {
                         group.addTask {
                             let athleteID = pid.replacingOccurrences(of: "\(capturedPrefix3)-", with: "")
-                            // Soccer uses v3 endpoint (v2 returns 404 for soccer)
-                            let urlString: String
-                            if isSoccerSport3 {
-                                urlString = "https://site.web.api.espn.com/apis/common/v3/sports/soccer/\(capturedESPNSport3.replacingOccurrences(of: "soccer/", with: ""))/athletes/\(athleteID)"
-                            } else {
-                                urlString = "https://site.api.espn.com/apis/site/v2/sports/\(capturedESPNSport3)/athletes/\(athleteID)"
-                            }
-                            guard let url = URL(string: urlString) else {
+                            // v3 for every sport: the v2 site athlete endpoint
+                            // now 404s across the board, so saved-bot DNPs kept
+                            // raw ids as names ("cfb-5159016" in CFB standings).
+                            guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/\(capturedESPNSport3)/athletes/\(athleteID)") else {
                                 return (pid, nil)
                             }
                             guard let (data, response) = try? await URLSession.shared.data(from: url),
@@ -10429,13 +10414,8 @@ final class DFSViewModel {
                                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                                 return (pid, nil)
                             }
-                            // v3 nests under "athlete", v2 is top-level
-                            let name: String?
-                            if isSoccerSport3 {
-                                name = (json["athlete"] as? [String: Any])?["displayName"] as? String
-                            } else {
-                                name = json["displayName"] as? String
-                            }
+                            let name = (json["athlete"] as? [String: Any])?["displayName"] as? String
+                                ?? json["displayName"] as? String
                             return (pid, name)
                         }
                     }
@@ -11236,13 +11216,14 @@ final class DFSViewModel {
                 for pid in unresolvedIDs {
                     group.addTask {
                         let athleteID = pid.replacingOccurrences(of: "pga-", with: "")
-                        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/golf/pga/athletes/\(athleteID)") else {
+                        guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/golf/pga/athletes/\(athleteID)") else {
                             return (pid, nil)
                         }
                         guard let (data, response) = try? await URLSession.shared.data(from: url),
                               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let name = json["displayName"] as? String else {
+                              let name = (json["athlete"] as? [String: Any])?["displayName"] as? String
+                                ?? json["displayName"] as? String else {
                             return (pid, nil)
                         }
                         return (pid, name)
@@ -11279,13 +11260,14 @@ final class DFSViewModel {
                 for pid in additionalUnresolved {
                     group.addTask {
                         let athleteID = pid.replacingOccurrences(of: "pga-", with: "")
-                        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/golf/pga/athletes/\(athleteID)") else {
+                        guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/golf/pga/athletes/\(athleteID)") else {
                             return (pid, nil)
                         }
                         guard let (data, response) = try? await URLSession.shared.data(from: url),
                               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let name = json["displayName"] as? String else {
+                              let name = (json["athlete"] as? [String: Any])?["displayName"] as? String
+                                ?? json["displayName"] as? String else {
                             return (pid, nil)
                         }
                         return (pid, name)

@@ -1338,16 +1338,31 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         }
         // Safety valve: if the strict rule leaves a team with fewer than 9
         // contributors (a bots' showdown pool needs ~18 across two teams),
-        // fall back to "played this season and produces" for that team.
-        // One quarterback per team: the one with the best season average.
-        // DK prices the backup like a starter (Odom $9,000 next to Angeli
-        // $10,400) and a package-role QB clears the production floor, but
-        // nobody rosters him in a real field.
+        // let that team's players miss the latest game, but not a longer
+        // absence. The valve used to drop recency entirely, so a thin team
+        // (Colorado, Oct 24: seven priced players in its latest game)
+        // brought back a QB who hadn't played since September.
+        func playedRecentWeeks(_ p: DFSPlayer) -> Bool {
+            guard (teamGames[p.team] ?? 0) >= 2, let latest = teamLatest[p.team],
+                  let mine = curByID[p.id]?.lastGame else { return true }
+            return mine >= latest.addingTimeInterval(-10 * 86400)
+        }
+        // One quarterback per team: whoever played the team's latest game,
+        // then the best season average. DK prices the backup like a starter
+        // (Odom $9,000 next to Angeli $10,400) and a package-role QB clears
+        // the production floor, but nobody rosters him in a real field.
+        // Average alone kept a September starter who's been out since
+        // (Julian Lewis, 8% of the Oct 24 Night field, DNP) over the QB
+        // who replaced him (Isaac Wilson, 0%).
         var topQBByTeam: [String: String] = [:]
+        var topQBRank: [String: (latest: Bool, avg: Double)] = [:]
         for p in players where p.position == "QB" {
             guard let cur = curByID[p.id], cur.games > 0 else { continue }
-            if let existing = topQBByTeam[p.team], let e = curByID[existing], e.avgFPTS >= cur.avgFPTS { continue }
+            let mine = (latest: playedLatest(p), avg: cur.avgFPTS)
+            if let e = topQBRank[p.team],
+               (e.latest && !mine.latest) || (e.latest == mine.latest && e.avg >= mine.avg) { continue }
             topQBByTeam[p.team] = p.id
+            topQBRank[p.team] = mine
         }
         var strictCountByTeam: [String: Int] = [:]
         for p in players where playedLatest(p) && producesThisSeason(p) { strictCountByTeam[p.team, default: 0] += 1 }
@@ -1355,7 +1370,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             guard producesThisSeason(p) else { return false }
             if p.position == "QB", let top = topQBByTeam[p.team], top != p.id { return false }
             if (strictCountByTeam[p.team] ?? 0) >= 9 { return playedLatest(p) }
-            return true
+            return playedRecentWeeks(p)
         }
 
         // Phase 2: last season for EVERY priced player. Projection rule 3

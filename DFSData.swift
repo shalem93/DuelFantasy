@@ -154,6 +154,10 @@ struct DFSFieldEntry: Identifiable, Hashable {
 /// collapsing distinct players like "Si Woo Kim" / "S.H. Kim".
 func dfsOwnershipNameKey(_ name: String) -> String {
     let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+    // A raw player id standing in for an unresolved name ("cfb-5159016")
+    // keys as itself. Stripping its digits left "cfb" for every unnamed
+    // player, so they shared one count: 47% "owned" each, Oct 24 CFB Night.
+    if folded.contains(where: \.isNumber) { return folded }
     let cleaned = String(folded.map { $0.isLetter || $0.isWhitespace ? $0 : " " })
     var tokens = cleaned.split(separator: " ").map(String.init)
     let suffixes: Set<String> = ["jr", "sr", "ii", "iii", "iv", "v"]
