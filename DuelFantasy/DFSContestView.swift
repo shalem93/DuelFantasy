@@ -2345,7 +2345,7 @@ struct DFSContestView: View {
                         Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you")
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        Text("\(vm.sport) · \(vm.inviteTitle(for: invite))")
+                        Text(vm.inviteTitle(for: invite))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -2398,7 +2398,7 @@ struct DFSContestView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(vm.remoteProfileNames[invite.inviterID] ?? "Friend")
                             .font(.subheadline.weight(.medium))
-                        Text("\(vm.sport) · \(vm.inviteTitle(for: invite))")
+                        Text(vm.inviteTitle(for: invite))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()

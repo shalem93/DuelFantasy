@@ -7562,15 +7562,27 @@ final class DFSViewModel {
         guard let token = accessToken else { return }
         await loadAcceptedFriendIDsIfNeeded()
         let prefix = sport.lowercased() + "-"
+        let mine = invites.filter { $0.tournamentID.hasPrefix(prefix) }
+        // Invites usually arrive before this sport's slate is loaded: read
+        // the contest's server row for its matchup title and lock time.
+        let unknownTids = Set(mine.map(\.tournamentID)).filter { tid in
+            inviteTournamentRecords[tid] == nil && !tournaments.contains { $0.id == tid }
+        }
+        if !unknownTids.isEmpty,
+           let records = try? await SupabaseService.shared.fetchTournaments(ids: Array(unknownTids), accessToken: token) {
+            for r in records { inviteTournamentRecords[r.id] = r }
+        }
         do {
             // Filter out invites for tournaments that have already locked
             let now = Date()
-            pendingInvites = invites.filter { invite in
-                guard invite.tournamentID.hasPrefix(prefix) else { return false }
+            pendingInvites = mine.filter { invite in
                 if let t = tournaments.first(where: { $0.id == invite.tournamentID }) {
                     return now < lockTimeForTournament(t)
                 }
-                // If we don't have the tournament locally, keep the invite (they may need to load that sport's slate)
+                if let r = inviteTournamentRecords[invite.tournamentID] {
+                    return now < r.lockTime
+                }
+                // Unknown contest: keep the invite (they may need to load that sport's slate)
                 return true
             }
             // Cache inviter display names
@@ -7587,20 +7599,34 @@ final class DFSViewModel {
         }
     }
 
-    /// "LAL @ WAS · 2K" for an invite card; falls back to the sport when
-    /// this slate isn't loaded.
+    /// Server rows for invited contests this VM hasn't loaded.
+    private(set) var inviteTournamentRecords: [String: DFSTournamentRecord] = [:]
+
+    /// The contest an invite is for, naming the sport once: "NFL PIT @ NO · 2K",
+    /// "NFL Main Slate · 2K", "CFB Night Only · H2H", "PGA Baycurrent Classic · 2K".
+    /// (It used to read "NFL NFL single game" before the slate loaded.)
     func inviteTitle(for invite: DFSTournamentInviteRecord) -> String {
-        guard let t = tournaments.first(where: { $0.id == invite.tournamentID }) else {
-            return invite.tournamentID.contains("-sg-") ? "\(sport) single game" : "\(sport) contest"
-        }
-        let size: String = {
-            switch t.entryCount {
+        let tid = invite.tournamentID
+        let loaded = tournaments.first(where: { $0.id == tid })
+        let serverTitle = loaded?.title ?? inviteTournamentRecords[tid]?.title
+        let entryCount = loaded?.entryCount ?? tid.split(separator: "-").last.flatMap { Int($0) }
+        let size: String? = entryCount.map {
+            switch $0 {
             case 2: return "H2H"
             case 2000: return "2K"
-            default: return "\(t.entryCount)-Man"
+            default: return "\($0)-Man"
             }
-        }()
-        return t.isSingleGame ? "\(t.title) · \(size)" : t.title
+        }
+        let name: String
+        if tid.contains("-sg-") {
+            name = "\(sport) \(serverTitle ?? "Single Game")"
+        } else if sport == "PGA" || sport == "NASCAR", let event = serverTitle, event != "Heads Up" {
+            // Event-named slates ("NASCAR Cup Series at Talladega").
+            name = event.hasPrefix(sport) ? event : "\(sport) \(event)"
+        } else {
+            name = "\(sport) \(DFSTournamentType.windowLabel(for: tid) ?? "Main Slate")"
+        }
+        return [name, size].compactMap { $0 }.joined(separator: " · ")
     }
 
     func sendInvites(tournamentID: String, friendIDs: [String]) async {

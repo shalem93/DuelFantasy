@@ -171,15 +171,31 @@ serve(async (req: Request) => {
   // "2000" → "2K", "10" → "10-Man"… from the id suffix, like the app's lobby.
   const sizeRaw = tournamentID.split("-").pop() ?? "";
   const sizeLabel = sizeRaw === "2000" ? "2K" : sizeRaw === "2" ? "H2H" : /^\d+$/.test(sizeRaw) ? `${sizeRaw}-Man` : "";
-  const league = tournament?.league ? ` ${tournament.league}` : "";
-  const title = tournament?.title ?? "a DFS contest";
+  // Name the game or slate, with the sport once ("NFL PIT @ NO · 2K",
+  // "NFL Main Slate · 2K") — same as the app's invite card. Main-slate
+  // titles ("NFL Grand Tournament") repeated the sport after the league.
+  const sport = tournament?.league ?? "";
+  const windowLabel = tournamentID.includes("-aft-") ? "Afternoon Only"
+    : tournamentID.includes("-night-") ? "Night Only"
+    : tournamentID.includes("-early-") ? "Early Only"
+    : tournamentID.includes("-late-") ? "Late Night"
+    : tournamentID.includes("-eve") ? "Evening" : null;
+  let name: string;
+  if (tournamentID.includes("-sg-")) {
+    name = `${sport} ${tournament?.title ?? "Single Game"}`;
+  } else if ((sport === "PGA" || sport === "NASCAR") && tournament?.title && tournament.title !== "Heads Up") {
+    name = tournament.title.startsWith(sport) ? tournament.title : `${sport} ${tournament.title}`;
+  } else {
+    name = `${sport} ${windowLabel ?? "Main Slate"}`;
+  }
+  const title = tournament ? name.trim() : "a DFS contest";
   const who = inviter?.username ?? "A friend";
 
   const payload = {
     aps: {
       alert: {
         title: `${who} invited you to compete`,
-        body: `${title}${sizeLabel ? ` · ${sizeLabel}` : ""}${league} — build your lineup before lock.`,
+        body: `${title}${sizeLabel ? ` · ${sizeLabel}` : ""} — build your lineup before lock.`,
       },
       sound: "default",
       badge: 1,
