@@ -863,18 +863,14 @@ struct ContentView: View {
             case .friend(let request):
                 Button("Accept") {
                     Haptics.medium()
-                    Task {
-                        guard let token = auth.accessToken else { return }
-                        try? await SupabaseService.shared.acceptFriendRequest(friendshipID: request.id, accessToken: token)
-                        await refreshInbox()
-                    }
+                    respondToFriendRequest(request, accept: true)
                 }
                 Button("Later", role: .cancel) {}
             }
         } message: { prompt in
             switch prompt {
             case .invite(let vm, let invite):
-                Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you to \(vm.sport) \(vm.inviteTitle(for: invite)). Build your lineup now?")
+                Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you to \(vm.inviteTitle(for: invite)). Build your lineup now?")
             case .friend(let request):
                 Text("\(requesterName(request)) wants to be friends.")
             }
@@ -2148,11 +2144,7 @@ struct ContentView: View {
                                         Spacer()
                                         Button("Accept") {
                                             Haptics.medium()
-                                            Task {
-                                                guard let token = auth.accessToken else { return }
-                                                try? await SupabaseService.shared.acceptFriendRequest(friendshipID: request.id, accessToken: token)
-                                                await loadLeaderboardAndFriends()
-                                            }
+                                            respondToFriendRequest(request, accept: true)
                                         }
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 10)
@@ -2163,11 +2155,7 @@ struct ContentView: View {
 
                                         Button("Decline") {
                                             Haptics.light()
-                                            Task {
-                                                guard let token = auth.accessToken else { return }
-                                                try? await SupabaseService.shared.removeFriend(friendshipID: request.id, accessToken: token)
-                                                await loadLeaderboardAndFriends()
-                                            }
+                                            respondToFriendRequest(request, accept: false)
                                         }
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 10)
@@ -5278,6 +5266,45 @@ struct ContentView: View {
     private var pendingRequests: [FriendshipRecord] {
         guard let userID = auth.userID else { return [] }
         return friendships.filter { $0.status == "pending" && $0.addresseeID == userID }
+    }
+
+    /// Accept/Decline land on screen the instant they're tapped; the write
+    /// runs behind them. Waiting on loadLeaderboardAndFriends (settled picks,
+    /// top 100, every friend profile) first held the request row ~12s.
+    private func respondToFriendRequest(_ request: FriendshipRecord, accept: Bool) {
+        guard let userID = auth.userID, let token = auth.accessToken else { return }
+        if accept {
+            friendships = friendships.map {
+                $0.id == request.id
+                    ? FriendshipRecord(id: $0.id, requesterID: $0.requesterID, addresseeID: $0.addresseeID,
+                                       status: "accepted", createdAt: $0.createdAt)
+                    : $0
+            }
+        } else {
+            friendships.removeAll { $0.id == request.id }
+        }
+        Task {
+            do {
+                if accept {
+                    try await SupabaseService.shared.acceptFriendRequest(friendshipID: request.id, accessToken: token)
+                    // The friend row needs their RR / W-L, which the inbox
+                    // refresh doesn't load (it only keeps requester names).
+                    if friendProfiles[request.requesterID] == nil,
+                       let p = try? await SupabaseService.shared.fetchProfiles(userIDs: [request.requesterID], accessToken: token).first,
+                       let rr = p.rrScore, let w = p.wins, let l = p.losses {
+                        friendProfiles[p.id] = LeaderboardProfile(id: p.id, username: p.username, rrScore: rr, wins: w, losses: l, avatarUrl: p.avatarUrl)
+                    }
+                } else {
+                    try await SupabaseService.shared.removeFriend(friendshipID: request.id, accessToken: token)
+                }
+            } catch {
+                // Write failed: put the server's truth back on screen.
+                print("[Social] friend request \(accept ? "accept" : "decline") failed: \(error.localizedDescription)")
+                if let ships = try? await SupabaseService.shared.fetchFriendships(userID: userID, accessToken: token) {
+                    friendships = ships
+                }
+            }
+        }
     }
 
     private func friendshipID(with otherUserID: String) -> String? {
