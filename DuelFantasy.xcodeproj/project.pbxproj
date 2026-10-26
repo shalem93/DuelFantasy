@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		042F016A2F69DCC30087BDC2 /* GolfPlayerDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042F01692F69DCC30087BDC2 /* GolfPlayerDetailView.swift */; };
 		042F016C2F6C99910087BDC2 /* FullHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042F016B2F6C99910087BDC2 /* FullHistoryView.swift */; };
+		0452C219308F50E5002E9274 /* Mixpanel in Frameworks */ = {isa = PBXBuildFile; productRef = 0452C218308F50E5002E9274 /* Mixpanel */; };
 		0469ADCE2F7E61E60035C895 /* AnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0469ADCD2F7E61E60035C895 /* AnalyticsView.swift */; };
 		0469AF212F8CC1E00035C895 /* PlayoffTiersData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0469AF202F8CC1E00035C895 /* PlayoffTiersData.swift */; };
 		04747F312FA5CAB9009F757D /* TennisBracketData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04747F302FA5CAB9009F757D /* TennisBracketData.swift */; };
@@ -126,6 +127,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0452C219308F50E5002E9274 /* Mixpanel in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -215,6 +217,7 @@
 			);
 			name = DuelFantasy;
 			packageProductDependencies = (
+				0452C218308F50E5002E9274 /* Mixpanel */,
 			);
 			productName = GameOn;
 			productReference = 04E02CDF2F578B80009A4D3A /* DuelFantasy.app */;
@@ -298,6 +301,9 @@
 			);
 			mainGroup = 04E02CD62F578B80009A4D3A;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0452C217308F50E5002E9274 /* XCRemoteSwiftPackageReference "mixpanel-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 04E02CE02F578B80009A4D3A /* Products */;
 			projectDirPath = "";
@@ -522,9 +528,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 42;
 				CODE_SIGN_ENTITLEMENTS = DuelFantasy/DuelFantasy.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = D9WFQ2TQD9;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -549,7 +555,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.4.1;
+				MARKETING_VERSION = 1.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = GameOn.GameOn7;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -571,9 +577,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 42;
 				CODE_SIGN_ENTITLEMENTS = DuelFantasy/DuelFantasy.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = D9WFQ2TQD9;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -598,7 +604,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.4.1;
+				MARKETING_VERSION = 1.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = GameOn.GameOn7;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -757,6 +763,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		0452C217308F50E5002E9274 /* XCRemoteSwiftPackageReference "mixpanel-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mixpanel/mixpanel-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0452C218308F50E5002E9274 /* Mixpanel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0452C217308F50E5002E9274 /* XCRemoteSwiftPackageReference "mixpanel-swift" */;
+			productName = Mixpanel;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 04E02CD72F578B80009A4D3A /* Project object */;
 }
