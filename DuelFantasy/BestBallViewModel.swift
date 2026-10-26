@@ -136,7 +136,18 @@ final class BestBallViewModel {
     var dailyScores: [BestBallDailyScore] = []
 
     // Date navigation for Team view
-    var selectedDate: Date = Date()
+    var selectedDate: Date = BestBallSeasonHelper.fantasyDay()
+
+    /// Today (by the 4 AM rollover) when it falls in the selected week,
+    /// otherwise the week's first day. Comparing the raw clock against the
+    /// week's end put Sunday evening, and 12:30 AM Monday, past week 1, so
+    /// the team view opened on Tuesday.
+    func resetSelectedDate() {
+        guard let league = currentLeague else { return }
+        let (weekStart, weekEnd) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: selectedWeek)
+        let today = BestBallSeasonHelper.fantasyDay()
+        selectedDate = today >= weekStart && today <= weekEnd ? today : weekStart
+    }
 
     /// All dates in the current selected week (Mon-Sun or Thu-Mon)
     var weekDates: [Date] {
@@ -1324,14 +1335,7 @@ final class BestBallViewModel {
                     // Also load daily scores for the current week
                     await loadDailyScores(leagueID: leagueID, week: selectedWeek)
 
-                    // Set selected date to today if within this week, otherwise week start
-                    let today = Date()
-                    let (weekStart, weekEnd) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: selectedWeek)
-                    if today >= weekStart && today <= weekEnd {
-                        selectedDate = today
-                    } else {
-                        selectedDate = weekStart
-                    }
+                    resetSelectedDate()
                 }
             }
         } catch is CancellationError {

@@ -4556,6 +4556,14 @@ enum BestBallSeasonHelper {
     /// walk `start...end` see the same calendar days as before.
     static let dayRolloverHours: Double = 4
 
+    /// Midnight of the fantasy day `now` belongs to (12:30 AM Monday is
+    /// still Sunday). Compare this, not the raw clock, against a week's
+    /// `end`: that is the last day's 4 AM, so any later time on the last
+    /// day already reads as past the week.
+    static func fantasyDay(for now: Date = Date()) -> Date {
+        Calendar(identifier: .gregorian).startOfDay(for: now.addingTimeInterval(-dayRolloverHours * 3600))
+    }
+
     static func weekDateRange(sport: String, week: Int) -> (start: Date, end: Date) {
         let raw = weekDateRangeRaw(sport: sport, week: week)
         if sport == "EPL" { return raw }   // already padded to whole days

@@ -275,9 +275,8 @@ struct BestBallRosterView: View {
     private func onWeekChanged() {
         guard let league = viewModel.currentLeague else { return }
         viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
-        // Set date to start of new week
-        let (weekStart, _) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: viewModel.selectedWeek)
-        viewModel.selectedDate = weekStart
+        // Today if this is the current week, otherwise its first day
+        viewModel.resetSelectedDate()
         Task {
             await viewModel.loadDailyScores(leagueID: league.id, week: viewModel.selectedWeek)
             await viewModel.loadDayFixtures()
@@ -288,13 +287,15 @@ struct BestBallRosterView: View {
 
     private var dateSelector: some View {
         let dates = viewModel.weekDates
+        // Until 4 AM, "today" is still yesterday's slate.
+        let fantasyToday = BestBallSeasonHelper.fantasyDay()
 
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(dates, id: \.timeIntervalSince1970) { date in
                         let isSelected = Calendar.current.isDate(date, inSameDayAs: viewModel.selectedDate)
-                        let isToday = Calendar.current.isDateInToday(date)
+                        let isToday = Calendar.current.isDate(date, inSameDayAs: fantasyToday)
                         let hasData = hasDailyData(for: date)
 
                         Button {
@@ -336,7 +337,12 @@ struct BestBallRosterView: View {
             }
             .background(.white)
             .onAppear {
-                if let today = dates.first(where: { Calendar.current.isDateInToday($0) }) {
+                // The week was changed elsewhere (the Matchup week picker)
+                // and the selected day is outside this strip.
+                if !dates.contains(where: { Calendar.current.isDate($0, inSameDayAs: viewModel.selectedDate) }) {
+                    viewModel.resetSelectedDate()
+                }
+                if let today = dates.first(where: { Calendar.current.isDate($0, inSameDayAs: fantasyToday) }) {
                     proxy.scrollTo(today.timeIntervalSince1970, anchor: .center)
                 }
                 Task { await viewModel.loadDayFixtures() }
