@@ -45,7 +45,7 @@ struct DFSLineupBuilderView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
             }
 
             Divider()
@@ -516,7 +516,7 @@ struct DFSLineupBuilderView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(isActive ? brandPurple.opacity(0.15) : Color(.systemGray6))
+                .background(isActive ? brandPurple.opacity(0.15) : Color.chip)
                 .foregroundStyle(isActive ? brandPurple : .secondary)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(

@@ -323,7 +323,7 @@ struct GolfTiersLobbyView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 48)
-        .background(isFilled ? darkGreen : Color(.systemGray6))
+        .background(isFilled ? darkGreen : Color.chip)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture {
             selectedTier = tier
@@ -352,7 +352,7 @@ struct GolfTiersLobbyView: View {
                         .foregroundStyle(isSelected ? .white : .primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(isSelected ? darkGreen : Color(.systemGray6))
+                        .background(isSelected ? darkGreen : Color.chip)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -654,7 +654,7 @@ struct GolfTiersLobbyView: View {
                         Spacer()
                     }
                     .padding(14)
-                    .background(Color(.systemGray6))
+                    .background(Color.chip)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
@@ -843,7 +843,7 @@ struct GolfTiersLobbyView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(Color(.systemGray6))
+        .background(Color.chip)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -890,7 +890,7 @@ struct GolfTiersLobbyView: View {
                     Spacer()
                 }
                 .padding(14)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 VStack(spacing: 0) {

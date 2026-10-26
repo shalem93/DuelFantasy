@@ -465,7 +465,7 @@ struct SurvivorPoolView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .background(isPicked ? brandPurple : (isUsed ? Color(.systemGray5) : Color(.systemGray6)))
+            .background(isPicked ? brandPurple : (isUsed ? Color(.systemGray5) : Color.chip))
             .foregroundStyle(isPicked ? .white : (isUsed ? .secondary : .primary))
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }

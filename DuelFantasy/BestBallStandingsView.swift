@@ -456,7 +456,7 @@ struct BestBallStandingsView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(12)
-        .background(isMyMatchup ? brandPurple.opacity(0.06) : Color(.systemGray6).opacity(0.5))
+        .background(isMyMatchup ? brandPurple.opacity(0.06) : Color.chip.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)

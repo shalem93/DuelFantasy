@@ -1728,7 +1728,7 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
-                        .background(Color(.systemGray6))
+                        .background(Color.chip)
                         .clipShape(Capsule())
                     }
                     .frame(maxWidth: .infinity)
@@ -2358,7 +2358,7 @@ struct ContentView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(Color(.systemGray6))
+                            .background(Color.chip)
                             .foregroundStyle(.red)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
@@ -3295,7 +3295,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(isSelected ? brandPurple : Color(.systemGray6))
+            .background(isSelected ? brandPurple : Color.chip)
             .foregroundStyle(isSelected ? .white : .primary)
             .clipShape(Capsule())
         }
@@ -3368,7 +3368,7 @@ struct ContentView: View {
             .frame(width: width)
             .padding(.vertical, 6)
             .padding(.horizontal, 6)
-            .background(isSelected ? brandPurple : Color(.systemGray6))
+            .background(isSelected ? brandPurple : Color.chip)
             .foregroundStyle(isSelected ? .white : .primary)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -3606,7 +3606,7 @@ struct ContentView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                        .background(isSelected ? brandPurple : Color.chip)
                         .foregroundStyle(isSelected ? .white : .primary)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }

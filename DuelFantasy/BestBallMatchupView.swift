@@ -173,7 +173,7 @@ private struct BestBallMatchupContent: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color(.systemGray6))
+        .background(Color.chip)
     }
 
     // MARK: - Starter Comparison

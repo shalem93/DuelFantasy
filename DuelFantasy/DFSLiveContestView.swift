@@ -1065,7 +1065,7 @@ struct DFSLiveContestView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(.systemGray6))
+            .background(Color.chip)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if !playerSearchText.isEmpty {
@@ -1158,7 +1158,7 @@ struct DFSLiveContestView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color(.systemGray6).opacity(0.5))
+        .background(Color.chip.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
@@ -1656,7 +1656,7 @@ struct DFSLiveContestView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(Color(.systemGray6).opacity(0.5))
+        .background(Color.chip.opacity(0.5))
     }
 
     // MARK: - Games Status

@@ -282,7 +282,7 @@ struct DFSContestView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(Color(.systemGray6))
+                                        .background(Color.chip)
                                         .foregroundStyle(.secondary)
                                         .clipShape(Capsule())
                                 }
@@ -2900,7 +2900,7 @@ struct DFSContestView: View {
                                                 .font(.subheadline.weight(.semibold))
                                                 .padding(.horizontal, 14)
                                                 .padding(.vertical, 7)
-                                                .background(statsSportFilter == sport ? brandPurple : Color(.systemGray6))
+                                                .background(statsSportFilter == sport ? brandPurple : Color.chip)
                                                 .foregroundStyle(statsSportFilter == sport ? .white : .primary)
                                                 .clipShape(Capsule())
                                         }

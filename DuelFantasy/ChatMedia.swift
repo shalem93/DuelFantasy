@@ -258,7 +258,7 @@ struct GIFPickerSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Color(.systemGray6))
+            .background(Color.chip)
             .clipShape(Capsule())
             .padding(.horizontal, 16)
             .padding(.top, 16)
@@ -336,7 +336,7 @@ struct GIFPickerSheet: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(selected ? Color(red: 0.48, green: 0.23, blue: 0.93) : Color(.systemGray6))
+            .background(selected ? Color(red: 0.48, green: 0.23, blue: 0.93) : Color.chip)
             .foregroundStyle(selected ? .white : .primary)
             .clipShape(Capsule())
         }

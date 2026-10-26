@@ -81,7 +81,7 @@ struct UserProfileView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
+                    .background(Color.chip)
                     .clipShape(Capsule())
 
                     if let rrBreakdown {

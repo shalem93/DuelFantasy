@@ -1033,7 +1033,7 @@ struct ChatRoomView: View {
         // Always-left-aligned layout, so every bubble uses the "incoming"
         // corner shape regardless of sender.
         let shape = bubbleShape(for: position, isMe: false)
-        let bg: Color = isMe ? brandPurple.opacity(0.12) : Color(.systemGray6)
+        let bg: Color = isMe ? brandPurple.opacity(0.12) : Color.chip
         let media = ChatMedia(body: message.body)
         return VStack(alignment: .leading, spacing: 0) {
             Group {
@@ -1362,7 +1362,7 @@ struct ChatRoomView: View {
                 .lineLimit(1...4)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
 
             Button {

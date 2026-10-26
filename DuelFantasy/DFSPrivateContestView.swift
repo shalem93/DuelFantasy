@@ -60,7 +60,7 @@ struct DFSPrivateContestsSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 VStack(spacing: 0) {

@@ -1107,7 +1107,7 @@ private struct CommishSettingsSheet: View {
                                         .font(.subheadline.weight(.bold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
-                                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                                        .background(isSelected ? brandPurple : Color.chip)
                                         .foregroundStyle(isSelected ? .white : .primary)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                 }
@@ -1138,7 +1138,7 @@ private struct CommishSettingsSheet: View {
                                         .font(.subheadline.weight(.bold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
-                                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                                        .background(isSelected ? brandPurple : Color.chip)
                                         .foregroundStyle(isSelected ? .white : .primary)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                 }
@@ -1250,7 +1250,7 @@ private struct CommishSettingsSheet: View {
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color(.systemGray6))
+                                .background(Color.chip)
                                 .foregroundStyle(.primary)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
@@ -1475,7 +1475,7 @@ private struct BestBallRankingsSheet: View {
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(positionFilter == pos ? brandPurple : Color(.systemGray6))
+                                    .background(positionFilter == pos ? brandPurple : Color.chip)
                                     .foregroundStyle(positionFilter == pos ? .white : .primary)
                                     .clipShape(Capsule())
                             }

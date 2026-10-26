@@ -157,7 +157,7 @@ struct BestBallBrowseView: View {
             if isSelected {
                 return AnyShapeStyle(LinearGradient(colors: option.gradient, startPoint: .topLeading, endPoint: .bottomTrailing))
             }
-            return AnyShapeStyle(Color(.systemGray6))
+            return AnyShapeStyle(Color.chip)
         }
 
         private var iconCircleColor: Color {
@@ -623,7 +623,7 @@ struct BestBallBrowseView: View {
                                     .font(.subheadline.weight(.bold).monospacedDigit())
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
-                                    .background(isSelected ? brandPurple : Color(.systemGray6))
+                                    .background(isSelected ? brandPurple : Color.chip)
                                     .foregroundStyle(isSelected ? .white : .primary)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }

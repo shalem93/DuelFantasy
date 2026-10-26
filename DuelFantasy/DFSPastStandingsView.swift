@@ -515,7 +515,7 @@ struct DFSPastStandingsView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(.systemGray6))
+            .background(Color.chip)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if !standingsSearchText.isEmpty {
@@ -550,7 +550,7 @@ struct DFSPastStandingsView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(Color(.systemGray6).opacity(0.5))
+                        .background(Color.chip.opacity(0.5))
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
@@ -581,7 +581,7 @@ struct DFSPastStandingsView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(Color(.systemGray6).opacity(0.5))
+                        .background(Color.chip.opacity(0.5))
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
@@ -807,7 +807,7 @@ struct DFSPastStandingsView: View {
                         basketballExpandedLineup(record: record)
                     }
                 }
-                .background(Color(.systemGray6).opacity(0.5))
+                .background(Color.chip.opacity(0.5))
             }
         }
         .background(entry.isCurrentUser ? brandPurple.opacity(0.08) : Color.clear)

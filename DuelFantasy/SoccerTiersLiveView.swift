@@ -421,7 +421,7 @@ struct SoccerTiersLiveView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(Color(.systemGray6))
+        .background(Color.chip)
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 

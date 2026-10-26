@@ -14,6 +14,13 @@ extension Color {
     /// Card and row surface: white in light mode, the grouped-card gray in dark.
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
 
+    /// Unselected buttons, chips and pills on a card. Light: systemGray6, as
+    /// before. Dark: systemGray4, because dark systemGray6 is the card's own
+    /// color and the Pick'em buttons vanished into it.
+    static let chip = Color(uiColor: UIColor { traits in
+        (traits.userInterfaceStyle == .dark ? UIColor.systemGray4 : UIColor.systemGray6).resolvedColor(with: traits)
+    })
+
     /// A pale page tint in light mode; in dark mode the same hue just above
     /// black, so the page gradients stay gradients behind light text.
     static func wash(red: Double, green: Double, blue: Double) -> Color {

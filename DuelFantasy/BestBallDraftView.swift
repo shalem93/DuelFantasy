@@ -207,7 +207,7 @@ struct BestBallDraftView: View {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.title3)
                         .padding(8)
-                        .background(Color(.systemGray6))
+                        .background(Color.chip)
                         .clipShape(Circle())
                 }
             }
@@ -272,7 +272,7 @@ struct BestBallDraftView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(Color(.systemGray6))
+                        .background(Color.chip)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
@@ -297,7 +297,7 @@ struct BestBallDraftView: View {
                         .focused($searchFocused)
                 }
                 .padding(8)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 Menu {
@@ -314,7 +314,7 @@ struct BestBallDraftView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
+                    .background(Color.chip)
                     .clipShape(Capsule())
                 }
 
@@ -334,7 +334,7 @@ struct BestBallDraftView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
+                    .background(Color.chip)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)

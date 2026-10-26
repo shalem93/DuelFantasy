@@ -400,7 +400,7 @@ struct AnalyticsView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(selected.wrappedValue == sport ? brandPurple : Color(.systemGray6))
+                            .background(selected.wrappedValue == sport ? brandPurple : Color.chip)
                             .foregroundStyle(selected.wrappedValue == sport ? .white : .primary)
                             .clipShape(Capsule())
                     }

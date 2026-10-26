@@ -1757,7 +1757,7 @@ struct FantasyHubView: View {
                 HStack(spacing: 12) {
                     ProgressView()
                         .frame(width: 44, height: 44)
-                        .background(Color(.systemGray6))
+                        .background(Color.chip)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Loading past results…")
@@ -1778,7 +1778,7 @@ struct FantasyHubView: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
-                        .background(Color(.systemGray6))
+                        .background(Color.chip)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("No past Fantasy results yet")
@@ -2018,7 +2018,7 @@ struct FantasyHubView: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 44, height: 44)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 2) {

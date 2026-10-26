@@ -526,7 +526,7 @@ struct BBTBuilderView: View {
                         }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(Color(.systemGray6))
+                    .background(Color.chip)
                     .clipShape(Capsule())
                 }
                 if picks.isEmpty {
@@ -554,7 +554,7 @@ struct BBTBuilderView: View {
                         }
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(positionFilter == pos ? brandPurple : Color(.systemGray6))
+                        .background(positionFilter == pos ? brandPurple : Color.chip)
                         .foregroundStyle(positionFilter == pos ? .white : .primary)
                         .clipShape(Capsule())
                     }
@@ -585,7 +585,7 @@ struct BBTBuilderView: View {
                 }
             }
             .padding(8)
-            .background(Color(.systemGray6))
+            .background(Color.chip)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal, 16)
             .padding(.vertical, 6)

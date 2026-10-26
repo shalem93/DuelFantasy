@@ -300,7 +300,7 @@ struct PlayoffTiersLobbyView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 48)
-        .background(isFilled ? brandPurple : Color(.systemGray6))
+        .background(isFilled ? brandPurple : Color.chip)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture {
             selectedTier = tier
@@ -329,7 +329,7 @@ struct PlayoffTiersLobbyView: View {
                         .foregroundStyle(isSelected ? .white : .primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                        .background(isSelected ? brandPurple : Color.chip)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -561,7 +561,7 @@ struct PlayoffTiersLobbyView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
-                .background(Color(.systemGray6))
+                .background(Color.chip)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 VStack(spacing: 0) {

@@ -452,7 +452,7 @@ struct DFSLobbyView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                        .background(isSelected ? brandPurple : Color.chip)
                         .foregroundStyle(isSelected ? .white : .primary)
                         .clipShape(Capsule())
                         .opacity(hasTournament ? 1 : 0.4)
@@ -547,7 +547,7 @@ struct DFSLobbyView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(isSelected ? brandPurple : Color(.systemGray6))
+                        .background(isSelected ? brandPurple : Color.chip)
                         .foregroundStyle(isSelected ? .white : .primary)
                         .clipShape(Capsule())
                         .opacity(hasTournament ? 1 : 0.4)
@@ -766,7 +766,7 @@ struct DFSLobbyView: View {
                                 }
                             }
                             .frame(width: 56, height: 56)
-                            .background(isMVP ? Color.yellow.opacity(0.35) : Color(.systemGray6))
+                            .background(isMVP ? Color.yellow.opacity(0.35) : Color.chip)
                             .clipShape(Circle())
                             .overlay(
                                 Circle().strokeBorder(isMVP ? Color.yellow : Color.clear, lineWidth: 2.5)
