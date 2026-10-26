@@ -413,7 +413,7 @@ final class DFSViewModel {
     var pendingInvites: [DFSTournamentInviteRecord] {
         get {
             receivedTournamentInvites.filter {
-                $0.status == "pending" && !handledInviteIDs.contains($0.id)
+                ($0.status == "pending" || $0.status == "accepted") && !handledInviteIDs.contains($0.id)
                     && !hasSubmittedPublicLineup(in: $0.tournamentID)
             }
         }
@@ -437,7 +437,7 @@ final class DFSViewModel {
         }.sorted()
     }
 
-    func recordInviteResponse(_ invite: DFSTournamentInviteRecord, status: String) {
+    private func recordInviteResponse(_ invite: DFSTournamentInviteRecord, status: String) {
         handledInviteIDs.insert(invite.id)
         queuedInviteResponses[invite.id] = status
         receivedTournamentInvites.removeAll { $0.id == invite.id }
@@ -445,7 +445,7 @@ final class DFSViewModel {
 
     private func reconcileEnteredInvites() {
         let completed = receivedTournamentInvites.filter {
-            $0.status == "pending" && hasSubmittedPublicLineup(in: $0.tournamentID)
+            ($0.status == "pending" || $0.status == "accepted") && hasSubmittedPublicLineup(in: $0.tournamentID)
         }
         guard !completed.isEmpty else { return }
         for invite in completed { recordInviteResponse(invite, status: "accepted") }
@@ -7759,11 +7759,6 @@ final class DFSViewModel {
             }
         }
         return sent
-    }
-
-    func acceptInvite(_ invite: DFSTournamentInviteRecord) async {
-        recordInviteResponse(invite, status: "accepted")
-        await syncInviteResponses()
     }
 
     func declineInvite(_ invite: DFSTournamentInviteRecord) async {

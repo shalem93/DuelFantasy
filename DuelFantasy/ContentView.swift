@@ -4428,7 +4428,7 @@ struct ContentView: View {
     }
 
     /// Invite push / contest link (duelfantasy://contest?id=<tid>): switch
-    /// to the sport's pill, accept the pending invite if there is one, and
+    /// to the sport's pill, keep the invite pending until submission, and
     /// open that exact tournament's lineup builder — salaries, cap and
     /// field size for the contest the inviter picked.
     private func openInvitedTournament(tournamentID tid: String) async {
@@ -4443,9 +4443,6 @@ struct ContentView: View {
         DeepLinkRouter.shared.requestedSport = owner.sport
         await owner.loadSlateIfNeeded()
         await owner.loadPendingInvites()
-        if let invite = owner.pendingInvites.first(where: { $0.tournamentID == tid }) {
-            await owner.acceptInvite(invite)
-        }
         guard let t = owner.tournaments.first(where: { $0.id == tid }) else {
             print("[DeepLink] contest \(tid) isn't on the loaded \(owner.sport) slate")
             return

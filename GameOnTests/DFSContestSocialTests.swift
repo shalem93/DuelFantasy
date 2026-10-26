@@ -51,15 +51,64 @@ struct DFSContestSocialTests {
         #expect(vm.pendingInvites.count == 1)
     }
 
-    @Test func acceptanceSurvivesAStaleRefreshWithoutAServerAcknowledgement() async {
+    @Test func openingCancellingAndInvalidSubmissionKeepTheInvite() {
+        let vm = model()
+        vm.slateGames = [.init(id: "match", awayTeam: "WSH", homeTeam: "CHA", startTime: Date().addingTimeInterval(86400))]
+        vm.tournaments = [.init(id: tournamentID, title: "Main Slate", league: "NBA", entryCount: 2000,
+                                lineupSize: 8, salaryCap: 50000)]
+        vm.pendingInvites = [invite()]
+        vm.selectTournament(tournamentID)
+        vm.editingLineupNumber = nil
+        vm.showLineupBuilder = true
+        #expect(vm.pendingInvites.count == 1)
+        vm.selectedPlayerIDs = ["draft-player"]
+        #expect(vm.submitLineup() == nil) // An incomplete/failed submission isn't entry.
+        #expect(vm.pendingInvites.count == 1)
+        vm.showLineupBuilder = false
+        vm.pendingInvites = [invite()] // Refresh after backing out of the builder.
+        #expect(vm.pendingInvites.count == 1)
+    }
+
+    @Test func explicitDismissalSurvivesAStaleRefreshWithoutAServerAcknowledgement() async {
         let vm = model() // No token: response cannot be sent, so it stays queued.
         vm.pendingInvites = [invite()]
-        await vm.acceptInvite(invite())
+        await vm.declineInvite(invite())
         vm.pendingInvites = [invite()]
         #expect(vm.pendingInvites.isEmpty)
         vm.userID = "new-account"
-        vm.pendingInvites = [invite()]
+        vm.pendingInvites = [.init(id: "invite", tournamentID: tournamentID, inviterID: "friend",
+                                   inviteeID: "new-account", status: "pending", createdAt: Date())]
         #expect(vm.pendingInvites.count == 1) // Local response state was reset.
+    }
+
+    @Test func legacyAcceptanceWithoutAnEntryIsRestoredAndCanBeDismissed() async {
+        let legacy = invite(status: "accepted")
+        let vm = model()
+        vm.pendingInvites = SupabaseService.inboxInvites([legacy], submittedTournamentIDs: [])
+        #expect(vm.pendingInvites.count == 1)
+        await vm.declineInvite(legacy)
+        vm.pendingInvites = [legacy]
+        #expect(vm.pendingInvites.isEmpty)
+    }
+
+    @Test func legacyAcceptanceClearsOnlyAfterASavedLineup() {
+        let vm = model()
+        vm.pendingInvites = [invite(status: "accepted")]
+        #expect(vm.pendingInvites.count == 1)
+        vm.userEntryRecords[tournamentID] = [entry()]
+        #expect(vm.pendingInvites.isEmpty)
+        vm.pendingInvites = [invite(status: "accepted")]
+        #expect(vm.pendingInvites.isEmpty)
+    }
+
+    @Test func recoveryDoesNotRestoreDeclinedOrCompletedInvites() {
+        let other = tournamentID + "-i2"
+        let candidates = [invite("completed", status: "accepted"),
+                          invite("dismissed", status: "declined"),
+                          invite("opened", tournament: other, status: "accepted"),
+                          invite("untouched", tournament: other)]
+        let restored = SupabaseService.inboxInvites(candidates, submittedTournamentIDs: [tournamentID])
+        #expect(restored.map(\.id) == ["opened", "untouched"])
     }
 
     @Test func oneSmallContestDoesNotClearAnotherInstance() {

@@ -1759,6 +1759,7 @@ nonisolated final class SupabaseService {
                 components?.queryItems = [
                     URLQueryItem(name: "tournament_id", value: "in.(\(tournamentIDs.joined(separator: ",")))"),
                     URLQueryItem(name: "user_id", value: "in.(\(ids.joined(separator: ",")))"),
+                    URLQueryItem(name: "lineup_player_ids", value: "not.eq.{}"),
                     URLQueryItem(name: "select", value: "tournament_id,user_id,lineup_number"),
                     URLQueryItem(name: "order", value: "id.asc"),
                     URLQueryItem(name: "limit", value: "1000"),
@@ -2246,17 +2247,42 @@ nonisolated final class SupabaseService {
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(status: status), bearerToken: accessToken)
     }
 
+    /// Older builds marked an invite accepted as soon as its builder opened.
+    /// Recover those invites only when no saved entry exists, including before
+    /// that sport's slate/entry cache has loaded. Explicit declines stay hidden.
     func fetchPendingInvites(userID: String, accessToken: String) async throws -> [DFSTournamentInviteRecord] {
-        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_invites"), resolvingAgainstBaseURL: false)
-        components?.queryItems = [
-            URLQueryItem(name: "invitee_id", value: "eq.\(userID)"),
-            URLQueryItem(name: "status", value: "eq.pending"),
-            URLQueryItem(name: "select", value: "id,tournament_id,inviter_id,invitee_id,status,created_at"),
-            URLQueryItem(name: "order", value: "created_at.desc"),
-            URLQueryItem(name: "limit", value: "50")
-        ]
-        guard let url = components?.url else { throw URLError(.badURL) }
-        return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        var invites: [DFSTournamentInviteRecord] = []
+        var offset = 0
+        while true {
+            var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_invites"), resolvingAgainstBaseURL: false)
+            components?.queryItems = [
+                URLQueryItem(name: "invitee_id", value: "eq.\(userID)"),
+                URLQueryItem(name: "status", value: "in.(pending,accepted)"),
+                URLQueryItem(name: "select", value: "id,tournament_id,inviter_id,invitee_id,status,created_at"),
+                URLQueryItem(name: "order", value: "created_at.desc,id.asc"),
+                URLQueryItem(name: "limit", value: "1000"),
+                URLQueryItem(name: "offset", value: "\(offset)")
+            ]
+            guard let url = components?.url else { throw URLError(.badURL) }
+            let page: [DFSTournamentInviteRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+            invites += page
+            guard page.count == 1000 else { break }
+            offset += page.count
+        }
+        let acceptedIDs = Array(Set(invites.filter { $0.status == "accepted" }.map(\.tournamentID))).sorted()
+        var enteredIDs: Set<String> = []
+        for start in stride(from: 0, to: acceptedIDs.count, by: 40) {
+            let ids = Array(acceptedIDs[start..<min(start + 40, acceptedIDs.count)])
+            let entries = try await fetchContestParticipants(tournamentIDs: ids, userIDs: [userID], accessToken: accessToken)
+            enteredIDs.formUnion(entries.map(\.tournamentID))
+        }
+        return Self.inboxInvites(invites, submittedTournamentIDs: enteredIDs)
+    }
+
+    static func inboxInvites(_ invites: [DFSTournamentInviteRecord], submittedTournamentIDs: Set<String>) -> [DFSTournamentInviteRecord] {
+        invites.filter {
+            $0.status == "pending" || ($0.status == "accepted" && !submittedTournamentIDs.contains($0.tournamentID))
+        }
     }
 
     func fetchSentInvites(tournamentID: String, inviterID: String, accessToken: String) async throws -> [DFSTournamentInviteRecord] {
