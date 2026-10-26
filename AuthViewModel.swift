@@ -36,6 +36,9 @@ final class AuthViewModel: ObservableObject {
 
     init() {
         loadPersistedSession()
+        if let session {
+            AppAnalytics.identify(userID: session.user.id, email: session.user.email)
+        }
         installTokenRefreshProvider()
         Task { await refreshSessionIfNeeded() }
     }
@@ -87,6 +90,7 @@ final class AuthViewModel: ObservableObject {
                     || message.contains("unauthorized")
                 if isAuthRejection {
                     print("[Auth] Token refresh rejected — signing out: \(error.localizedDescription)")
+                    AppAnalytics.reset()
                     session = nil
                     UserDefaults.standard.removeObject(forKey: sessionKey)
                 } else {
@@ -108,6 +112,8 @@ final class AuthViewModel: ObservableObject {
             let authSession = try await SupabaseService.shared.signUp(email: email, password: password)
             session = authSession
             persistSession(authSession)
+            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
+            AppAnalytics.track(.signUpCompleted, ["sign_up_method": "email"])
             try await ensureProfile(username: username)
         } catch let error as SupabaseServiceError {
             switch error {
@@ -138,6 +144,9 @@ final class AuthViewModel: ObservableObject {
             let authSession = try await SupabaseService.shared.verifyOTP(email: pendingEmail, token: code)
             session = authSession
             persistSession(authSession)
+            // Sign-up that needed the emailed code finishes here.
+            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
+            AppAnalytics.track(.signUpCompleted, ["sign_up_method": "email"])
             try await ensureProfile(username: pendingUsername)
             awaitingEmailConfirmation = false
         } catch {
@@ -188,6 +197,8 @@ final class AuthViewModel: ObservableObject {
             }
             session = authSession
             persistSession(authSession)
+            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
+            AppAnalytics.track(.loginCompleted, ["login_method": identifier.contains("@") ? "email" : "username"])
             try await ensureProfile(username: usernameFallback)
         } catch {
             errorMessage = userFriendlyAuthMessage(for: error, isSignUp: false)
@@ -239,6 +250,8 @@ final class AuthViewModel: ObservableObject {
             await PushRegistrar.shared.forget(accessToken: token)
             await SupabaseService.shared.signOut(accessToken: token)
         }
+        AppAnalytics.track(.logoutCompleted)
+        AppAnalytics.reset()
         session = nil
         UserDefaults.standard.removeObject(forKey: sessionKey)
         LocalUserData.wipe(keepingKey: sessionKey)
@@ -255,6 +268,8 @@ final class AuthViewModel: ObservableObject {
         }
         do {
             try await SupabaseService.shared.deleteCurrentUser(accessToken: token)
+            AppAnalytics.track(.accountDeleted)
+            AppAnalytics.reset()
             session = nil
             UserDefaults.standard.removeObject(forKey: sessionKey)
             LocalUserData.wipe(keepingKey: sessionKey)

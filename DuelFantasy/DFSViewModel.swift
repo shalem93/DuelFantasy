@@ -7198,6 +7198,12 @@ final class DFSViewModel {
             _ = userID; _ = token  // silence warnings
             return Task {
                 if await submitActivePrivateContestLineup() {
+                    AppAnalytics.track(.dfsLineupSubmitted, [
+                        "sport": sport.lowercased(),
+                        "contest_type": tournament.isSingleGame ? "single_game" : "classic",
+                        "is_private_contest": true,
+                        "is_edit": false
+                    ])
                     await MainActor.run {
                         self.showLineupBuilder = false
                         self.activePrivateContest = nil
@@ -7488,6 +7494,12 @@ final class DFSViewModel {
                     fieldEntries = []
                 }
                 editingLineupNumber = nil
+                AppAnalytics.track(.dfsLineupSubmitted, [
+                    "sport": sport.lowercased(),
+                    "contest_type": tournament.isSingleGame ? "single_game" : "classic",
+                    "is_private_contest": false,
+                    "is_edit": isEditing
+                ])
                 // The entry is saved — let the builder close now; standings
                 // and the field refresh in the background.
                 Task { [weak self] in

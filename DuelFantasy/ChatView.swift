@@ -61,6 +61,14 @@ final class ChatViewModel {
         isLoading = false
     }
 
+    /// Analytics label for this room: the main chat, a DM, a group chat or a league's chat.
+    private var chatType: String {
+        guard let leagueId else { return "global" }
+        if leagueId.hasPrefix("dm-") { return "direct" }
+        if leagueId.hasPrefix("group-") { return "group" }
+        return "league"
+    }
+
     func send(userId: String, username: String, accessToken: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -80,6 +88,7 @@ final class ChatViewModel {
                 leagueId: leagueId,
                 accessToken: accessToken
             )
+            AppAnalytics.track(.chatMessageSent, ["chat_type": chatType, "message_type": "text"])
             // Reload to pick up our message + any new ones
             messages = try await SupabaseService.shared.fetchRecentMessages(leagueId: leagueId, accessToken: accessToken)
             await refreshAvatars(accessToken: accessToken)
@@ -102,6 +111,7 @@ final class ChatViewModel {
                 leagueId: leagueId,
                 accessToken: accessToken
             )
+            AppAnalytics.track(.chatMessageSent, ["chat_type": chatType, "message_type": "media"])
             messages = try await SupabaseService.shared.fetchRecentMessages(leagueId: leagueId, accessToken: accessToken)
             await refreshAvatars(accessToken: accessToken)
         } catch {

@@ -6,6 +6,8 @@ struct BestBallLeagueDetailView: View {
     @EnvironmentObject private var auth: AuthViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: LeagueTab = .standings
+    /// One best_ball_league_viewed per visit, not one per return from a pushed screen.
+    @State private var trackedView = false
     @State private var selectedMatchupMemberID: String?
     @State private var showAllMatchups = false
     @State private var settingsLeague: BestBallLeague? = nil  // non-nil triggers sheet
@@ -123,6 +125,10 @@ struct BestBallLeagueDetailView: View {
         }
         .task {
             await viewModel.loadLeagueDetail(leagueID: leagueID)
+            if !trackedView, let league = viewModel.currentLeague, league.id == leagueID {
+                trackedView = true
+                AppAnalytics.track(.bestBallLeagueViewed, ["sport": league.sport.lowercased(), "status": league.status])
+            }
             // Auto-catch-up on initial load for ANY member opening the
             // league. `catchUpScoring` already skips weeks that are
             // fully scored, and `batchUpsertWeeklyScores` is idempotent

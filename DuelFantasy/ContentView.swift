@@ -1059,6 +1059,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: selectedTab) { _, newTab in
+            let tabNames = ["pickem", "dfs", "fantasy", "chat", "profile"]
+            if tabNames.indices.contains(newTab) {
+                AppAnalytics.track(.tabViewed, ["tab": tabNames[newTab]])
+            }
             // When returning to Pick'em tab, settle any completed picks so
             // the RR display stays current. Don't re-fetch from server here
             // (that causes RR to jump from competing recalculation paths).
@@ -1229,6 +1233,8 @@ struct ContentView: View {
                 }
             }
         }
+        // The username on this user's Mixpanel profile: at launch and on rename.
+        .task(id: profileName) { AppAnalytics.setUsername(profileName) }
         .onChange(of: profileName) { _, newValue in
             dfsViewModel.profileName = newValue
             nhlDFSViewModel.profileName = newValue
@@ -3310,6 +3316,17 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
+    /// Analytics label for a pick's market, from its derived-match id
+    /// (`<game>|sprd|…`, `|tot|`, `|prop|`, `|h1…`, `|f5…`).
+    private func pickemMarketType(_ matchID: String) -> String {
+        if matchID.contains("|prop|") { return "prop" }
+        if matchID.contains("|h1") { return "first_half" }
+        if matchID.contains("|f5") { return "first_five" }
+        if matchID.contains("|sprd|") { return "spread" }
+        if matchID.contains("|tot|") { return "total" }
+        return "moneyline"
+    }
+
     /// Shared pick tap handler (main card buttons + derived-market rows).
     private func togglePick(match: Match, option: PickOption) {
         Haptics.medium()
@@ -3343,6 +3360,12 @@ struct ContentView: View {
                                 gainRR: option.gainRR, lossRR: option.lossRR,
                                 accessToken: token
                             )
+                            AppAnalytics.track(.pickemPickMade, [
+                                "league": match.league.lowercased(),
+                                "market_type": pickemMarketType(match.id),
+                                "gain_rr": option.gainRR,
+                                "loss_rr": option.lossRR
+                            ])
                         }
                         break // success
                     } catch {

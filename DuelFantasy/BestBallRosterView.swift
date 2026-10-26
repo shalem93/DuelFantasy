@@ -4,6 +4,8 @@ struct BestBallRosterView: View {
     @Bindable var viewModel: BestBallViewModel
     let memberID: String
     @State private var detailPlayer: BBPlayerRef? = nil
+    /// One best_ball_team_viewed per visit.
+    @State private var trackedView = false
 
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
@@ -216,6 +218,13 @@ struct BestBallRosterView: View {
             BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
         }
         .task {
+            if !trackedView, let league = viewModel.currentLeague {
+                trackedView = true
+                AppAnalytics.track(.bestBallTeamViewed, [
+                    "sport": league.sport.lowercased(),
+                    "is_own_team": memberID == viewModel.myMemberID
+                ])
+            }
             if let league = viewModel.currentLeague {
                 if league.isDingersOnly {
                     // Fetch today's live HR data directly from ESPN

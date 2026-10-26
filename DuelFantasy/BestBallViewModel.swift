@@ -814,6 +814,12 @@ final class BestBallViewModel {
                 myLeagues.insert(league, at: 0)
             }
 
+            AppAnalytics.track(.bestBallLeagueCreated, [
+                "sport": league.sport.lowercased(),
+                "entry_fee": league.entryFee,
+                "max_members": league.maxMembers,
+                "is_private": league.isPrivate
+            ])
             await loadOpenLeagues()
             await loadMyLeagues()
             return league
@@ -1088,6 +1094,12 @@ final class BestBallViewModel {
                 displayName: profileName.isEmpty ? "Player" : profileName,
                 slotIndex: nextSlot, accessToken: token
             )
+            AppAnalytics.track(.bestBallLeagueJoined, [
+                "sport": league.sport.lowercased(),
+                "entry_fee": league.entryFee,
+                "max_members": league.maxMembers,
+                "is_private": league.isPrivate
+            ])
             await loadOpenLeagues()
             await loadMyLeagues()
             // Refresh the detail view if it's currently showing this league —

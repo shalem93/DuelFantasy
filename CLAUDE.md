@@ -56,6 +56,10 @@ There is no server-side scoring job: clients fetch live stats from external APIs
 - **Pinnacle guest API** — tennis moneylines, via the `refresh-tennis-odds` edge function only.
 - **RotoGrinders** — DFS salary canonicalization (`RotoGrindersSalaryProvider` in `DFSData.swift`).
 
+### Analytics (Mixpanel)
+
+`DuelFantasy/AppAnalytics.swift` wraps the Mixpanel SDK (mixpanel-swift 7, SPM). Release builds only: DEBUG never initializes Mixpanel and `NSLog`s `[Analytics] <event> <props>` instead, so simulator runs can be checked without sending data. Users are identified by Supabase user id (never email) in `AuthViewModel` (launch with a saved session, sign-in, sign-up, OTP verify) and `reset()` on sign-out/delete; `$name` comes from `profile_name` in ContentView. New events go in `AppAnalytics.Event` (snake_case `object_verb`, past tense, never built at runtime), with lowercase string values and absent properties omitted. Current events: `app_opened`, `sign_up_completed`, `login_completed`, `logout_completed`, `account_deleted`, `tab_viewed`, `dfs_lineup_submitted` (the key action), `pickem_pick_made`, `best_ball_league_created`/`_joined`/`_viewed`, `best_ball_team_viewed`, `chat_message_sent`. No consent prompt (US users; disclosed in the App Store privacy label).
+
 ### Local persistence
 
 App data lives in Supabase; device-local state (RR score, DFS history blob, past-results caches) lives in `@AppStorage`/UserDefaults. CoreData (`Persistence.swift`, `GameOn.xcdatamodeld`) is untouched Xcode template code — don't build on it.

@@ -27,6 +27,8 @@ struct GameOnApp: App {
         // diagnostics at launch and uploads them to the `crash_reports` table.
         CrashReporter.shared.start()
         HangWatchdog.shared.start()
+        // Mixpanel: logins, app opens and key actions (release builds only).
+        AppAnalytics.start()
         // Retry ESPN requests on site.web.api when site.api refuses them.
         URLProtocol.registerClass(ESPNFallbackURLProtocol.self)
         // Tab badges (Chat unread, DFS invites) in brand purple, not red.
@@ -51,6 +53,7 @@ struct GameOnApp: App {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     Task { await auth.refreshSessionIfNeeded() }
+                    AppAnalytics.track(.appOpened, ["is_signed_in": auth.isAuthenticated])
                 }
             }
         }
