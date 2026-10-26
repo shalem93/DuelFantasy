@@ -6,9 +6,10 @@ struct BestBallRosterView: View {
     @State private var detailPlayer: BBPlayerRef? = nil
     /// One best_ball_team_viewed per visit.
     @State private var trackedView = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     private var memberName: String {
@@ -132,14 +133,20 @@ struct BestBallRosterView: View {
             }
 
             ScrollView {
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12, pinnedViews: [.sectionHeaders]) {
                     // H2H result banner (hidden for dingers-only)
                     if let ws = weekScore, viewModel.currentLeague?.scoringMode == .normal {
                         matchupResultBanner(ws)
                     }
 
                     // Week total header
-                    weekTotalHeader
+                    if isDingersOnly || hasDailyDataForSelectedDate || weekScore == nil || viewModel.currentLeague?.scoringMode != .normal {
+                        weekTotalHeader
+                    } else {
+                        Text(formattedWeekRange)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
                     if sport == "MLB" {
                         let isDingersOnly = viewModel.currentLeague?.isDingersOnly == true
@@ -160,47 +167,49 @@ struct BestBallRosterView: View {
                             isPitcher: false
                         )
                     } else {
-                        // Non-MLB: single section with all players
-                        statColumnHeader(isPitcher: false)
+                        // Keep stat navigation reachable while browsing the roster.
+                        Section {
+                            VStack(spacing: 0) {
+                                // Slot-aware starter ordering for NFL: assign each
+                                // scoring player to QB/RB/WR/TE/FLEX in the league's
+                                // lineup config and render in that order. The slot
+                                // label shows what role they're filling — so a top
+                                // RB scoring into the FLEX spot reads "FLEX" rather
+                                // than "RB" again. Other sports keep the existing
+                                // position-rank sort.
+                                let starterEntries = sportSpecificStarterEntries()
+                                // Bench = whatever isn't shown in the starter
+                                // slots above (scoringPlayerIDs is empty before
+                                // the week scores, which used to bench everyone).
+                                let starterIDs = Set(starterEntries.map { $0.pick.playerID })
+                                let bench = sortedRoster.filter { !starterIDs.contains($0.playerID) }
 
-                        VStack(spacing: 0) {
-                            // Slot-aware starter ordering for NFL: assign each
-                            // scoring player to QB/RB/WR/TE/FLEX in the league's
-                            // lineup config and render in that order. The slot
-                            // label shows what role they're filling — so a top
-                            // RB scoring into the FLEX spot reads "FLEX" rather
-                            // than "RB" again. Other sports keep the existing
-                            // position-rank sort.
-                            let starterEntries = sportSpecificStarterEntries()
-                            // Bench = whatever isn't shown in the starter
-                            // slots above (scoringPlayerIDs is empty before
-                            // the week scores, which used to bench everyone).
-                            let starterIDs = Set(starterEntries.map { $0.pick.playerID })
-                            let bench = sortedRoster.filter { !starterIDs.contains($0.playerID) }
-
-                            ForEach(starterEntries, id: \.pick.id) { entry in
-                                // Slot fillers (roster players holding an
-                                // empty lineup slot mid-week) don't get the
-                                // scoring star until they actually score.
-                                let scoring = scoringPlayerIDs.isEmpty || scoringPlayerIDs.contains(entry.pick.playerID)
-                                playerRow(pick: entry.pick, isScoring: scoring, isPitcher: false, slotLabel: entry.slotLabel)
-                                Divider().padding(.leading, 44)
-                            }
-
-                            if !bench.isEmpty && !starterEntries.isEmpty {
-                                benchDivider
-                            }
-
-                            ForEach(bench) { pick in
-                                playerRow(pick: pick, isScoring: false, isPitcher: false, slotLabel: nil)
-                                if pick.id != bench.last?.id {
+                                ForEach(starterEntries, id: \.pick.id) { entry in
+                                    // Slot fillers (roster players holding an
+                                    // empty lineup slot mid-week) don't get the
+                                    // scoring star until they actually score.
+                                    let scoring = scoringPlayerIDs.isEmpty || scoringPlayerIDs.contains(entry.pick.playerID)
+                                    playerRow(pick: entry.pick, isScoring: scoring, isPitcher: false, slotLabel: entry.slotLabel)
                                     Divider().padding(.leading, 44)
                                 }
+
+                                if !bench.isEmpty && !starterEntries.isEmpty {
+                                    benchDivider
+                                }
+
+                                ForEach(bench) { pick in
+                                    playerRow(pick: pick, isScoring: false, isPitcher: false, slotLabel: nil)
+                                    if pick.id != bench.last?.id {
+                                        Divider().padding(.leading, 44)
+                                    }
+                                }
                             }
+                            .background(Color.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DuelStyle.border, lineWidth: 1))
+                        } header: {
+                            statColumnHeader(isPitcher: false).background(DuelStyle.page)
                         }
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                     }
                 }
                 .padding(16)
@@ -213,7 +222,7 @@ struct BestBallRosterView: View {
         }
         .navigationTitle(memberName)
         .navigationBarTitleDisplayMode(.inline)
-        .background(Color(.systemGroupedBackground))
+        .background(DuelStyle.page)
         .sheet(item: $detailPlayer) { ref in
             BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
         }
@@ -254,6 +263,7 @@ struct BestBallRosterView: View {
                 Image(systemName: "chevron.left")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(viewModel.selectedWeek > 1 ? brandPurple : Color(.systemGray4))
+                    .frame(width: 44, height: 44)
             }
             .disabled(viewModel.selectedWeek <= 1)
 
@@ -273,11 +283,12 @@ struct BestBallRosterView: View {
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(viewModel.selectedWeek < totalWeeks ? brandPurple : Color(.systemGray4))
+                    .frame(width: 44, height: 44)
             }
             .disabled(viewModel.selectedWeek >= totalWeeks)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 2)
         .background(Color.card)
     }
 
@@ -366,7 +377,10 @@ struct BestBallRosterView: View {
         // stamps in-progress weeks "pending", which used to fall into the
         // loss branch — a red X and "PENDING" over a week that was being won.
         let graded: String? = ["win", "loss", "tie"].contains(ws.matchupResult ?? "") ? ws.matchupResult : nil
-        return HStack(spacing: 10) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             if let result = graded {
                 Image(systemName: result == "win" ? "trophy.fill" : result == "tie" ? "equal.circle.fill" : "xmark.circle.fill")
                     .foregroundStyle(result == "win" ? .yellow : result == "tie" ? .orange : .red)
@@ -397,7 +411,7 @@ struct BestBallRosterView: View {
                 }
             }
 
-            Spacer()
+            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
 
             // The matchup itself — my total against the opponent's — so the
             // card says something the Week Total below doesn't.
@@ -408,15 +422,18 @@ struct BestBallRosterView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(String(format: "%.1f", ws.totalPoints))
                     .font(.title3.weight(.bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(leading ? brandPurple : .primary)
                 Text("vs")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                 Text(oppPoints.map { String(format: "%.1f", $0) } ?? "—")
                     .font(.title3.weight(.bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(leading ? .primary : brandPurple)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -553,39 +570,24 @@ struct BestBallRosterView: View {
 
     // MARK: - Stat Column Header
 
-    /// Page through stat columns 5 at a time (EPL tracks 13: shots, cards,
-    /// tackles, interceptions, crosses, passes, fouls…). All rows read the
-    /// same window so the table stays in sync.
     @State private var statPage = 0
 
-    private func visibleStatLabels(isPitcher: Bool) -> [String] {
-        let labels = BestBallLineupConfig.statLabels(for: sport, isPitcher: isPitcher)
-        guard labels.count > 5 else { return labels }
-        let start = min(statPage * 5, max(0, labels.count - 5))
-        return Array(labels.dropFirst(start).prefix(5))
-    }
-
     private func statPageCount(isPitcher: Bool) -> Int {
-        let labels = BestBallLineupConfig.statLabels(for: sport, isPitcher: isPitcher)
-        return max(1, Int(ceil(Double(labels.count) / 5.0)))
+        max(1, BestBallRosterStats.pages(sport: sport, isPitcher: isPitcher).count)
     }
 
     private func statColumnHeader(isPitcher: Bool) -> some View {
-        let pages = statPageCount(isPitcher: isPitcher)
-        return HStack {
-            Text(isDingersOnly ? "SEASON HOME RUNS" : "PLAYER / \(hasDailyDataForSelectedDate ? "TODAY" : "WEEK \(viewModel.selectedWeek)")")
-                .font(.caption2.weight(.heavy)).tracking(0.8).foregroundStyle(.secondary)
-            Spacer()
+        let pages = isDingersOnly ? 1 : statPageCount(isPitcher: isPitcher)
+        return VStack(alignment: .leading, spacing: 8) {
+            DuelEyebrow(text: isDingersOnly ? "Season home runs" : "Roster · \(hasDailyDataForSelectedDate ? formattedSelectedDate : "Week \(viewModel.selectedWeek)")")
             if pages > 1 {
-                Button { Haptics.light(); statPage = max(0, statPage - 1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 36, height: 44)
-                }.disabled(statPage == 0).accessibilityLabel("Previous stats")
-                Text("Stats \(min(statPage + 1, pages))/\(pages)").font(.caption.monospacedDigit())
-                Button { Haptics.light(); statPage = min(pages - 1, statPage + 1) } label: {
-                    Image(systemName: "chevron.right").frame(width: 36, height: 44)
-                }.disabled(statPage >= pages - 1).accessibilityLabel("Next stats")
+                DuelSegmentedControl(options: Array(0..<pages), selection: $statPage) { page in
+                    if page == 0 { return "Box score" }
+                    if bbIsBasketball(sport) { return "3PM · TO · Bonuses" }
+                    return pages == 2 ? "More stats" : "More stats \(page)"
+                }
             }
-        }.buttonStyle(.plain).foregroundStyle(DuelStyle.purple).padding(.horizontal, 12)
+        }.padding(.vertical, 6)
     }
 
     // Whether we have daily data for the selected date
@@ -737,13 +739,9 @@ struct BestBallRosterView: View {
     // MARK: - Player Row
 
     private func playerStatLabels(position: String, isPitcher: Bool) -> [String] {
-        guard sport == "NFL" || sport == "CFB", position != "QB" else {
-            return visibleStatLabels(isPitcher: isPitcher)
-        }
-        let order = position == "RB"
-            ? ["CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD", "RETTD", "PYDS", "PTD", "INT"]
-            : ["REC", "RECYDS", "RECTD", "RYDS", "RTD", "CAR", "RETTD", "PYDS", "PTD", "INT"]
-        return Array(order.dropFirst(min(statPage * 5, order.count - 5)).prefix(5))
+        let pages = BestBallRosterStats.pages(sport: sport, position: position, isPitcher: isPitcher)
+        guard !pages.isEmpty else { return [] }
+        return pages[min(statPage, pages.count - 1)]
     }
 
     private func playerRow(pick: BestBallPick, isScoring: Bool, isPitcher: Bool, slotLabel: String? = nil) -> some View {
@@ -766,12 +764,12 @@ struct BestBallRosterView: View {
             detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.playerName,
                                       team: pick.playerTeam, position: pick.playerPosition)
         } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
-                    PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 48)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(pick.playerName).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 9) {
+                    PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(pick.playerName).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            .lineLimit(2)
                         HStack(spacing: 6) {
                             Text(badgeText).font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
                                 .padding(.horizontal, 5).padding(.vertical, 3).background(badgeColor, in: RoundedRectangle(cornerRadius: 4))
@@ -781,21 +779,22 @@ struct BestBallRosterView: View {
                                     .accessibilityLabel("In scoring lineup")
                             }
                         }
-                        if let fixture = viewModel.dayFixtures[pick.playerTeam] {
-                            Text("\(fixture.home ? "vs" : "@") \(fixture.opp)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
-                            Text(status.text).font(.caption2.weight(.semibold))
-                                .foregroundStyle(status.live ? .red : .secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        HStack(spacing: 5) {
+                            if let fixture = viewModel.dayFixtures[pick.playerTeam] {
+                                Text("\(fixture.home ? "vs" : "@") \(fixture.opp)")
+                            }
+                            if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
+                                Text(status.text).foregroundStyle(status.live ? .red : .secondary)
+                            }
+                        }.font(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 4) {
                         if isDingersOnly, viewModel.isLoadingDingersHR && seasonHRTotals.isEmpty {
                             ProgressView()
                         } else {
                             Text(isDingersOnly ? "\(Int(seasonHRTotals[pick.playerID] ?? 0))" : String(format: "%.1f", pts))
-                                .font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(isScoring ? DuelStyle.purple : .primary)
+                                .font(.system(.headline, design: .rounded, weight: .bold).monospacedDigit()).foregroundStyle(isScoring ? DuelStyle.purple : .primary)
                         }
                         Text(isDingersOnly ? "HR" : "FPTS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                         if showingDaily && weekPts != pts {
@@ -807,15 +806,15 @@ struct BestBallRosterView: View {
                 if !isDingersOnly {
                     HStack(spacing: 4) {
                         ForEach(labels, id: \.self) { label in
-                            VStack(spacing: 3) {
+                            VStack(spacing: 2) {
                                 Text(stats[label].map { formatStat($0) } ?? "—")
                                     .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.primary)
                                 Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity).padding(.vertical, 7)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 4)
                         }
                     }.background(DuelStyle.purple.opacity(isScoring ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 10))
                 }
-            }.padding(14).background(Color.card)
+            }.padding(.horizontal, 12).padding(.vertical, 10).background(Color.card)
         }.buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens player details and game logs")

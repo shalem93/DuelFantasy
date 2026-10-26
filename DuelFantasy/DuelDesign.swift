@@ -197,3 +197,32 @@ struct DuelProfileHero<Avatar: View>: View {
         }.padding(22).background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 24))
     }
 }
+
+/// Compact, directly selectable navigation shared by league and stat views.
+struct DuelSegmentedControl<Selection: Hashable>: View {
+    let options: [Selection]
+    @Binding var selection: Selection
+    let title: (Selection) -> String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.self) { option in
+                Button {
+                    Haptics.light()
+                    selection = option
+                } label: {
+                    Text(title(option))
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(selection == option ? DuelStyle.lime : Color.secondary)
+                        .background(selection == option ? DuelStyle.ink : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option ? [.isSelected] : [])
+            }
+        }
+        .padding(4)
+        .background(DuelStyle.purple.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+    }
+}

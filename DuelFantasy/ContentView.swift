@@ -1592,18 +1592,17 @@ struct ContentView: View {
                 .padding(.bottom, 24)
             }
             .background(appBackground.ignoresSafeArea())
-            .navigationTitle("Pick'em")
+            .navigationTitle("DuelFantasy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Haptics.light()
-                        Task { await loadMatches(force: true) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                ToolbarItem(placement: .principal) {
+                    Text("DuelFantasy")
+                        .font(.custom("Lobster-Regular", size: 28, relativeTo: .title2))
+                        .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
+            .pullToRefresh { await loadMatches(force: true) }
         }
         .task {
             await loadMatchesIfNeeded()

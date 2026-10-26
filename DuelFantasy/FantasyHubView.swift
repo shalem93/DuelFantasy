@@ -119,7 +119,7 @@ struct FantasyHubView: View {
     @State private var excludeTick = 0
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     /// Admin accounts that may remove a corrupt fantasy result.
@@ -139,6 +139,19 @@ struct FantasyHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    HStack(alignment: .center, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            DuelEyebrow(text: "Season-long competition", color: DuelStyle.lime)
+                            Text("Build a team.\nOwn the season.")
+                                .font(.title2.weight(.black)).fontWidth(.condensed).foregroundStyle(.white)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "trophy.fill").font(.system(size: 30))
+                            .foregroundStyle(DuelStyle.lime)
+                    }
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
+
                     // Active contests section
                     activeContestsSection
 
@@ -152,18 +165,7 @@ struct FantasyHubView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(
-                LinearGradient(
-                    colors: [
-                        Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                        Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                        Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-            )
+            .background(DuelStyle.page.ignoresSafeArea())
             .navigationTitle("Fantasy")
             .navigationBarTitleDisplayMode(.inline)
             // Its own task (a re-render mid-refresh cancelled the gesture's
@@ -336,10 +338,7 @@ struct FantasyHubView: View {
 
         if hasActiveBestBall || hasActivePlayoffTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT || hasActiveNBABBT {
             VStack(alignment: .leading, spacing: 12) {
-                Text("ACTIVE CONTESTS")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
+                DuelSectionHeading(title: "In play", subtitle: "Your leagues, matchups and tournament entries")
 
                 if hasActiveNBABBT {
                     bbtActiveContestRow(nbaBBTViewModel)
@@ -524,44 +523,24 @@ struct FantasyHubView: View {
     /// active and its weekly preview has loaded.
     private func bestBallLeagueContestCard(_ league: BestBallLeague) -> some View {
         let preview = bestBallViewModel.leagueMatchupPreviews[league.id]
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: bestBallIcon(for: [league]))
-                    .font(.subheadline)
-                    .foregroundStyle(brandPurple)
-                Text(league.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer()
-                Text(league.entryFee > 0 ? "\(league.entryFee) RR" : "FREE")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.green.opacity(0.12))
-                    .foregroundStyle(Color(red: 0.1, green: 0.55, blue: 0.25))
-                    .clipShape(Capsule())
-                Text(displaySportLabel(league.sport))
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(brandPurple.opacity(0.12))
-                    .foregroundStyle(brandPurple)
-                    .clipShape(Capsule())
-                if league.status == "active" {
-                    // Calendar week (from the preview), not the stored
-                    // currentWeek — which lags until last week gets scored.
-                    Text("Wk \(preview?.week ?? league.currentWeek)/\(league.totalWeeks)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(league.status == "drafting" ? "DRAFTING" : league.status.uppercased())
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(league.status == "drafting" ? .orange : .secondary)
+                    .font(.headline).foregroundStyle(brandPurple)
+                    .frame(width: 38, height: 38)
+                    .background(brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(league.title).font(.subheadline.weight(.bold)).foregroundStyle(.primary).lineLimit(2)
+                    HStack(spacing: 6) {
+                        Text(displaySportLabel(league.sport)).fontWeight(.bold).foregroundStyle(brandPurple)
+                        Text("·")
+                        Text(league.entryFee > 0 ? "\(league.entryFee) RR" : "Free")
+                        Text("·")
+                        Text(league.status == "active" ? "Week \(preview?.week ?? league.currentWeek)" : league.status.capitalized)
+                    }.font(.caption2).foregroundStyle(.secondary)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }
 
             if let preview, league.status == "active" {
@@ -576,14 +555,14 @@ struct FantasyHubView: View {
                             .foregroundStyle(preview.myScore >= preview.opponentScore ? brandPurple : .primary)
                         if let record = preview.myRecord {
                             Text(preview.myStanding.map { "\(record) · \($0)" } ?? record)
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     Text("vs")
                         .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.quaternary)
+                        .foregroundStyle(.secondary)
                     VStack(spacing: 2) {
                         Text(preview.opponentName)
                             .font(.system(size: 11, weight: .semibold))
@@ -593,7 +572,7 @@ struct FantasyHubView: View {
                             .foregroundStyle(preview.opponentScore > preview.myScore ? brandPurple : .primary)
                         if let record = preview.opponentRecord {
                             Text(preview.opponentStanding.map { "\(record) · \($0)" } ?? record)
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -601,16 +580,15 @@ struct FantasyHubView: View {
                 }
             }
         }
-        .padding(12)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border, lineWidth: 1))
     }
 
     private func activeContestCard(title: String, subtitle: String, icon: String, isLive: Bool, detail: String?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.title2)
+                .font(.title3)
                 .foregroundStyle(brandPurple)
                 .frame(width: 44, height: 44)
                 .background(brandPurple.opacity(0.12))
@@ -618,7 +596,7 @@ struct FantasyHubView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(.primary)
                 HStack(spacing: 6) {
                     if isLive {
@@ -630,34 +608,26 @@ struct FantasyHubView: View {
                         .font(.caption)
                         .foregroundStyle(isLive ? .red : .secondary)
                 }
+                if let detail {
+                    Text(detail).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
+                }
             }
 
-            Spacer()
-
-            if let detail {
-                Text(detail)
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-            }
-
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
-        .padding(12)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border, lineWidth: 1))
     }
 
     // MARK: - Game Type Cards
 
     private var gameTypeCardsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("GAME TYPES")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
+            DuelSectionHeading(title: "Find your next competition", subtitle: "Draft a team or take on a tournament")
 
             // NBA Playoff Tiers — only offered while it's still joinable.
             // Once the postseason locks/finishes (e.g. the season's over after

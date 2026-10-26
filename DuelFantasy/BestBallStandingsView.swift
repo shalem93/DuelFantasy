@@ -13,7 +13,7 @@ struct BestBallStandingsView: View {
     @EnvironmentObject private var auth: AuthViewModel
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     private func refreshScores(_ league: BestBallLeague, weeksBehind: Int) async {
@@ -87,6 +87,7 @@ struct BestBallStandingsView: View {
             }
             .padding(16)
         }
+        .background(DuelStyle.page)
         // Pull to refresh does what the Refresh Scores button does.
         .pullToRefresh {
             guard let league = viewModel.currentLeague, league.status == "active" else { return }
@@ -114,6 +115,7 @@ struct BestBallStandingsView: View {
                 Image(systemName: "chevron.left")
                     .font(.headline)
                     .foregroundStyle(viewModel.selectedWeek > 1 ? brandPurple : .secondary)
+                    .frame(width: 44, height: 44)
             }
             .disabled(viewModel.selectedWeek <= 1)
 
@@ -144,13 +146,13 @@ struct BestBallStandingsView: View {
                 Image(systemName: "chevron.right")
                     .font(.headline)
                     .foregroundStyle(viewModel.selectedWeek < maxWeek ? brandPurple : .secondary)
+                    .frame(width: 44, height: 44)
             }
             .disabled(viewModel.selectedWeek >= min(max(league.currentWeek, BestBallSeasonHelper.currentWeekNumber(for: league.sport)) + 1, league.totalWeeks))
         }
-        .padding(14)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DuelStyle.border, lineWidth: 1))
     }
 
     // MARK: - Standings Table
@@ -169,13 +171,12 @@ struct BestBallStandingsView: View {
             if let medal {
                 Text("\(rank)")
                     .font(.system(size: 12, weight: .heavy).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(DuelStyle.ink)
                     .frame(width: 24, height: 24)
                     .background(
                         LinearGradient(colors: medal, startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
-                    .clipShape(Circle())
-                    .shadow(color: medal[1].opacity(0.5), radius: 3, y: 1)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
             } else {
                 Text("\(rank)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
@@ -210,8 +211,11 @@ struct BestBallStandingsView: View {
 
     private var standingsTable: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(viewModel.standings.isEmpty ? "Teams" : "Standings")
-                .font(.headline)
+            HStack {
+                Text(viewModel.standings.isEmpty ? "Teams" : "Standings").font(.title3.weight(.heavy))
+                Spacer()
+                Text("\(viewModel.currentMembers.count) teams").font(.caption).foregroundStyle(.secondary)
+            }.padding(.bottom, 4)
 
             if viewModel.currentLeague?.isDingersOnly == true && !viewModel.liveHRByMember.isEmpty {
                 // Dingers-only: always prefer live HR counts when available
@@ -251,7 +255,7 @@ struct BestBallStandingsView: View {
                                 .foregroundStyle(isMe ? brandPurple : .primary)
                                 .frame(width: 56, alignment: .trailing)
                         }
-                        .padding(.vertical, 3)
+                        .frame(minHeight: 44)
                         .padding(.horizontal, 6)
                         .background(isMe ? brandPurple.opacity(0.08) : .clear)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -272,9 +276,9 @@ struct BestBallStandingsView: View {
                     Text("TEAM")
                     Spacer()
                     Text("W-L")
-                        .frame(width: 50, alignment: .trailing)
+                        .frame(width: 42, alignment: .trailing)
                     Text("PTS")
-                        .frame(width: 66, alignment: .trailing)
+                        .frame(width: 60, alignment: .trailing)
                 }
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.secondary)
@@ -298,15 +302,15 @@ struct BestBallStandingsView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 50, alignment: .trailing)
+                                .frame(width: 42, alignment: .trailing)
                             Text(String(format: "%.1f", standing.totalPoints))
                                 .font(.subheadline.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(isMe ? brandPurple : .primary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 66, alignment: .trailing)
+                                .frame(width: 60, alignment: .trailing)
                         }
-                        .padding(.vertical, 3)
+                        .frame(minHeight: 44)
                         .padding(.horizontal, 6)
                         .background(isMe ? brandPurple.opacity(0.08) : .clear)
                         .clipShape(RoundedRectangle(cornerRadius: 8))

@@ -61,6 +61,7 @@ struct BestBallLeagueDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .background(DuelStyle.page)
         .navigationTitle(league?.title ?? "League")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -173,12 +174,7 @@ struct BestBallLeagueDetailView: View {
             // shows inline progress for user-triggered scoring.
 
             // Segmented control
-            Picker("Tab", selection: $selectedTab) {
-                ForEach(LeagueTab.tabs(for: viewModel.currentLeague), id: \.self) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
+            DuelSegmentedControl(options: LeagueTab.tabs(for: viewModel.currentLeague), selection: $selectedTab) { $0.rawValue }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .onChange(of: selectedTab) { _, newTab in

@@ -282,6 +282,7 @@ struct ChatListView: View {
     var soccerTiersViewModel: SoccerTiersViewModel
     var tennisBracketViewModel: TennisBracketViewModel
     @EnvironmentObject private var auth: AuthViewModel
+    @State private var searchText = ""
     @State private var dmConversations: [ChatMessageRecord] = []
     @State private var dmDisplayNames: [String: String] = [:]  // leagueId → other user's display name
     @State private var latestMessageDates: [String?: Date] = [:]  // leagueId → latest message date
@@ -289,7 +290,7 @@ struct ChatListView: View {
     @State private var groupChatInfos: [GroupChatInfo] = []
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     static func lastRead(leagueId: String?) -> Date {
@@ -312,22 +313,25 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack {
             List {
-                // All Chat — always at the top
-                NavigationLink(value: ChatRoom(id: "all", title: "All Chat", leagueId: nil, sport: nil)) {
-                    chatRow(
-                        icon: "bubble.left.and.bubble.right.fill",
-                        iconColor: brandPurple,
-                        title: "All Chat",
-                        subtitle: "Everyone in DuelFantasy",
-                        showUnreadDot: hasUnread(leagueId: nil),
-                        leagueId: nil
-                    )
+                if matchesSearch("All Chat", "Everyone in DuelFantasy") {
+                    // All Chat — always at the top
+                    NavigationLink(value: ChatRoom(id: "all", title: "All Chat", leagueId: nil, sport: nil)) {
+                        chatRow(
+                            icon: "bubble.left.and.bubble.right.fill",
+                            iconColor: brandPurple,
+                            title: "All Chat",
+                            subtitle: "Everyone in DuelFantasy",
+                            showUnreadDot: hasUnread(leagueId: nil),
+                            leagueId: nil
+                        )
+                    }
+                    .listRowBackground(DuelStyle.purple.opacity(0.08))
                 }
 
                 // Direct Messages
-                if !dmConversations.isEmpty {
+                if !visibleDMs.isEmpty {
                     Section {
-                        ForEach(dmConversations) { convo in
+                        ForEach(visibleDMs) { convo in
                             let displayName = dmDisplayNames[convo.leagueId ?? ""] ?? (convo.userId == auth.userID ? "Direct Message" : convo.username)
                             NavigationLink(value: ChatRoom(
                                 id: convo.leagueId ?? "",
@@ -350,16 +354,16 @@ struct ChatListView: View {
                         }
                     } header: {
                         Text("Direct Messages")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
                 }
 
                 // League chats
-                if !bestBallViewModel.myLeagues.isEmpty {
+                if !visibleLeagues.isEmpty {
                     Section {
-                        ForEach(byRecency(bestBallViewModel.myLeagues, id: \.id)) { league in
+                        ForEach(visibleLeagues) { league in
                             NavigationLink(value: ChatRoom(id: league.id, title: league.title, leagueId: league.id, sport: league.sport)) {
                                 chatRow(
                                     icon: sportIcon(league.sport),
@@ -373,16 +377,16 @@ struct ChatListView: View {
                         }
                     } header: {
                         Text("League Chats")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
                 }
 
                 // Group Chats (from Tiers / Bracket games)
-                if !groupChatInfos.isEmpty {
+                if !visibleGroups.isEmpty {
                     Section {
-                        ForEach(byRecency(groupChatInfos, id: \.leagueId)) { info in
+                        ForEach(visibleGroups) { info in
                             NavigationLink(value: ChatRoom(
                                 id: info.leagueId,
                                 title: info.name,
@@ -401,15 +405,24 @@ struct ChatListView: View {
                         }
                     } header: {
                         Text("Group Chats")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .listSectionSpacing(18)
+            .scrollContentBackground(.hidden)
+            .background(DuelStyle.page)
             .navigationTitle("Messages")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Find a friend or league")
+            .overlay {
+                if !searchText.isEmpty && !hasSearchResults {
+                    ContentUnavailableView.search(text: searchText)
+                }
+            }
             .navigationDestination(for: ChatRoom.self) { room in
                 ChatRoomView(leagueId: room.leagueId, title: room.title)
             }
@@ -427,10 +440,34 @@ struct ChatListView: View {
                 Task { await loadUnreadIndicators() }
             }
             .refreshable {
+                await bestBallViewModel.loadMyLeagues()
                 await loadDMConversations()
+                await loadGroupChats()
                 await loadUnreadIndicators()
             }
         }
+    }
+
+    private var visibleDMs: [ChatMessageRecord] {
+        dmConversations.filter { matchesSearch(dmDisplayNames[$0.leagueId ?? ""] ?? $0.username, ChatMedia.previewText($0.body)) }
+    }
+
+    private var visibleLeagues: [BestBallLeague] {
+        byRecency(bestBallViewModel.myLeagues, id: \.id).filter { matchesSearch($0.title, $0.sport) }
+    }
+
+    private var visibleGroups: [GroupChatInfo] {
+        byRecency(groupChatInfos, id: \.leagueId).filter { matchesSearch($0.name, $0.tournamentName) }
+    }
+
+    private func matchesSearch(_ title: String, _ subtitle: String) -> Bool {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || title.localizedCaseInsensitiveContains(query) || subtitle.localizedCaseInsensitiveContains(query)
+    }
+
+    private var hasSearchResults: Bool {
+        matchesSearch("All Chat", "Everyone in DuelFantasy")
+        || !visibleDMs.isEmpty || !visibleLeagues.isEmpty || !visibleGroups.isEmpty
     }
 
     private func loadDMConversations() async {
@@ -639,21 +676,21 @@ struct ChatListView: View {
         }()
         return HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.title2)
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(iconColor)
                 .frame(width: 44, height: 44)
                 .background(iconColor.opacity(0.15))
-                .clipShape(Circle())
+                .clipShape(RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
-                        .font(.body.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if let latest {
                         Text(previewTime(latest.createdAt))
-                            .font(.subheadline)
+                            .font(.caption2)
                             .foregroundStyle(showUnreadDot ? brandPurple : .secondary)
                     }
                 }
@@ -661,7 +698,7 @@ struct ChatListView: View {
                     Text(preview)
                         .font(.subheadline)
                         .foregroundStyle(showUnreadDot ? .primary : .secondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let count = unreadCount, count > 0 {
                         Text(count > 99 ? "99+" : "\(count)")
@@ -681,7 +718,7 @@ struct ChatListView: View {
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 
     private func sportIcon(_ sport: String) -> String {
@@ -781,7 +818,7 @@ struct ChatRoomView: View {
     @State private var viewingMedia: ChatMedia?
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     var body: some View {
@@ -817,15 +854,13 @@ struct ChatRoomView: View {
             } else if viewModel.messages.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                    Text("No messages yet")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text("Be the first to say something!")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.largeTitle).foregroundStyle(DuelStyle.purple)
+                        .frame(width: 72, height: 72)
+                        .background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 24))
+                    Text("The conversation starts here").font(.headline)
+                    Text("Talk matchups. Share a highlight. Say hello.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 Spacer()
             } else {
@@ -846,8 +881,10 @@ struct ChatRoomView: View {
         .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+        .background(DuelStyle.page)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .task {
             viewModel.leagueId = leagueId
             ChatListView.markAsRead(leagueId: leagueId)
@@ -924,6 +961,7 @@ struct ChatRoomView: View {
             // Bunch into the previous group if same sender AND within 2 min.
             if let last = groups.last,
                last.userId == message.userId,
+               Calendar.current.isDate(last.endTime, inSameDayAs: message.createdAt),
                message.createdAt.timeIntervalSince(last.endTime) < 120 {
                 let combined = last.messages + [message]
                 groups[groups.count - 1] = MessageGroup(
@@ -944,7 +982,13 @@ struct ChatRoomView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(messageGroups) { group in
+                    ForEach(Array(messageGroups.enumerated()), id: \.element.id) { index, group in
+                        if index == 0 || !Calendar.current.isDate(messageGroups[index - 1].endTime, inSameDayAs: group.endTime) {
+                            Text(group.endTime.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Color.card, in: Capsule()).padding(.vertical, 8)
+                        }
                         messageGroupView(group)
                             .id(group.messages.last?.id ?? group.id)
                     }
@@ -956,6 +1000,7 @@ struct ChatRoomView: View {
             // messages to fill the view) the messages sit just above the
             // input bar instead of leaving a chunk of whitespace below.
             .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: viewModel.messages.count) {
                 if let last = viewModel.messages.last {
                     withAnimation(.easeOut(duration: 0.2)) {
@@ -984,7 +1029,7 @@ struct ChatRoomView: View {
                 HStack(spacing: 6) {
                     Text(group.isMe ? (group.username.isEmpty ? "You" : group.username) : group.username)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(group.isMe ? brandPurple : usernameColor(for: group.userId))
+                        .foregroundStyle(DuelStyle.purple)
                         // Tap another user's name to open a profile preview
                         // (RR / W-L / Add Friend). Disabled for the current
                         // user's own name.
@@ -994,11 +1039,11 @@ struct ChatRoomView: View {
                             Haptics.light()
                             previewedUser = (group.userId, group.username)
                         }
-                    Text(timeString(group.messages.first?.createdAt ?? Date()))
+                    Text((group.messages.first?.createdAt ?? Date()).formatted(date: .omitted, time: .shortened))
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.leading, 12)
+                .padding(.leading, 4).padding(.bottom, 4)
                 ForEach(Array(group.messages.enumerated()), id: \.element.id) { idx, message in
                     bubbleContent(message: message, isMe: group.isMe, position: bubblePosition(idx, count: group.messages.count))
                 }
@@ -1006,28 +1051,6 @@ struct ChatRoomView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
-    }
-
-    /// Deterministic per-user color so each sender's display name stays the
-    /// same color across renders without needing a server-side mapping.
-    /// GroupMe does the same trick on usernames.
-    private func usernameColor(for userID: String) -> Color {
-        let palette: [Color] = [
-            Color(red: 0.32, green: 0.43, blue: 0.95),  // blue
-            Color(red: 0.04, green: 0.55, blue: 0.35),  // green
-            Color(red: 0.85, green: 0.40, blue: 0.05),  // orange
-            Color(red: 0.65, green: 0.20, blue: 0.65),  // magenta
-            Color(red: 0.10, green: 0.45, blue: 0.65),  // teal
-            Color(red: 0.70, green: 0.10, blue: 0.25),  // crimson
-            Color(red: 0.40, green: 0.30, blue: 0.05),  // brown
-            Color(red: 0.20, green: 0.30, blue: 0.55)   // navy
-        ]
-        // Stable hash from the userID's UTF-8 bytes.
-        var hash: UInt64 = 5381
-        for byte in userID.utf8 {
-            hash = ((hash << 5) &+ hash) &+ UInt64(byte)
-        }
-        return palette[Int(hash % UInt64(palette.count))]
     }
 
     private enum BubblePosition { case single, top, middle, bottom }
@@ -1043,7 +1066,7 @@ struct ChatRoomView: View {
         // Always-left-aligned layout, so every bubble uses the "incoming"
         // corner shape regardless of sender.
         let shape = bubbleShape(for: position, isMe: false)
-        let bg: Color = isMe ? brandPurple.opacity(0.12) : Color.chip
+        let bg: Color = isMe ? DuelStyle.purple.opacity(0.15) : Color.card
         let media = ChatMedia(body: message.body)
         return VStack(alignment: .leading, spacing: 0) {
             Group {
@@ -1327,10 +1350,10 @@ struct ChatRoomView: View {
     }
 
     private var inputBar: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .bottom, spacing: 6) {
             PhotosPicker(selection: $photoItem, matching: .images) {
                 ZStack {
-                    Circle().fill(Color(.systemGray5)).frame(width: 32, height: 32)
+                    RoundedRectangle(cornerRadius: 13).fill(DuelStyle.purple.opacity(0.10)).frame(width: 40, height: 40)
                     if viewModel.isUploadingMedia {
                         ProgressView().controlSize(.small)
                     } else {
@@ -1340,6 +1363,8 @@ struct ChatRoomView: View {
                     }
                 }
             }
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("Add photo")
             .disabled(viewModel.isUploadingMedia)
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
@@ -1355,9 +1380,9 @@ struct ChatRoomView: View {
                 Text("GIF")
                     .font(.system(size: 12, weight: .heavy))
                     .foregroundStyle(brandPurple)
-                    .frame(width: 32, height: 32)
-                    .background(Color(.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .frame(width: 44, height: 44)
+                    .background(DuelStyle.purple.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
             }
             .sheet(isPresented: $showGIFPicker) {
                 GIFPickerSheet { media in
@@ -1367,12 +1392,13 @@ struct ChatRoomView: View {
                 .presentationDragIndicator(.visible)
             }
 
-            TextField("Message...", text: $viewModel.draft, axis: .vertical)
+            TextField("Message", text: $viewModel.draft, axis: .vertical)
                 .textFieldStyle(.plain)
+                .font(.subheadline)
                 .lineLimit(1...4)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.chip)
+                .padding(.vertical, 12)
+                .background(DuelStyle.page)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
 
             Button {
@@ -1385,28 +1411,19 @@ struct ChatRoomView: View {
                 }
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
+                    .font(.system(size: 32, weight: .semibold))
+                    .frame(width: 44, height: 44)
                     .foregroundStyle(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color(.systemGray3) : brandPurple)
             }
+            .accessibilityLabel("Send message")
             .disabled(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(.systemBackground))
+        .background(Color.card)
     }
 
-    // MARK: - Helpers
 
-    private func timeString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            formatter.dateFormat = "h:mm a"
-        } else {
-            formatter.dateFormat = "MMM d, h:mm a"
-        }
-        return formatter.string(from: date)
-    }
 }
 
 // MARK: - Chat Profile Preview Sheet
@@ -1440,7 +1457,7 @@ struct ChatProfilePreviewSheet: View {
     }
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
     private var greenGain: Color {
         Color(red: 0.04, green: 0.55, blue: 0.35)

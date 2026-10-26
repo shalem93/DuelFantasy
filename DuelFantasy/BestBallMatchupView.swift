@@ -6,7 +6,7 @@ struct BestBallMatchupView: View {
     let onShowAllMatchups: () -> Void
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     private var weekSelection: Binding<Int> {
@@ -49,7 +49,7 @@ struct BestBallMatchupView: View {
         }
         .navigationTitle("Week \(viewModel.selectedWeek) Matchup")
         .navigationBarTitleDisplayMode(.inline)
-        .background(Color(.systemGroupedBackground))
+        .background(DuelStyle.page)
     }
 }
 
@@ -59,7 +59,7 @@ private struct BestBallMatchupContent: View {
     @State private var detailPlayer: BBPlayerRef?
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     private var roster1: [BestBallPick] {
@@ -101,7 +101,12 @@ private struct BestBallMatchupContent: View {
     // MARK: - Score Banner
 
     private var scoreBanner: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
+            HStack {
+                DuelEyebrow(text: "Head to head", color: DuelStyle.lime)
+                Spacer()
+                Text("Week \(matchup.week)").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+            }
             HStack(alignment: .center) {
                 teamColumn(memberID: matchup.member1ID, score: matchup.member1Score, weekScore: weekScore1)
 
@@ -110,22 +115,25 @@ private struct BestBallMatchupContent: View {
                     if matchup.winnerID == matchup.member1ID {
                         Image(systemName: "arrowtriangle.left.fill")
                             .font(.caption2)
-                            .foregroundStyle(brandPurple)
+                            .foregroundStyle(DuelStyle.lime)
                     } else if matchup.winnerID == matchup.member2ID {
                         Image(systemName: "arrowtriangle.right.fill")
                             .font(.caption2)
-                            .foregroundStyle(brandPurple)
+                            .foregroundStyle(DuelStyle.lime)
                     }
                     Text("VS")
                         .font(.caption2.weight(.heavy))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
 
                 teamColumn(memberID: matchup.member2ID, score: matchup.member2Score, weekScore: weekScore2)
             }
         }
         .padding(20)
-        .background(Color.card)
+        .foregroundStyle(.white)
+        .background(DuelHeroBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 16)
     }
 
     /// One side of the banner; tapping it opens that team's roster, the same
@@ -141,16 +149,17 @@ private struct BestBallMatchupContent: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
                 Text(String(format: "%.1f", score))
-                    .font(.system(size: 32, weight: .bold).monospacedDigit())
-                    .foregroundStyle(matchup.winnerID == memberID ? brandPurple : .primary)
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .foregroundStyle(matchup.winnerID == memberID ? DuelStyle.lime : .white)
                 if let ws = weekScore {
-                    let gamesPlayed = ws.playerPoints.count
-                    Text("\(gamesPlayed) games")
+                    let playersScored = ws.playerPoints.count
+                    Text("\(playersScored) players scored")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -173,7 +182,7 @@ private struct BestBallMatchupContent: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color.chip)
+        .foregroundStyle(.secondary)
     }
 
     // MARK: - Starter Comparison
@@ -514,7 +523,7 @@ private struct BestBallMatchupContent: View {
                         .lineLimit(1)
                     Text("\(p1.pick.playerPosition) · \(p1.pick.playerTeam)")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -530,7 +539,7 @@ private struct BestBallMatchupContent: View {
                 Spacer()
                 Text("-")
                     .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.quaternary)
+                    .foregroundStyle(.secondary)
                     .frame(width: 48, alignment: .trailing)
                     .padding(.trailing, 4)
             }
@@ -557,7 +566,7 @@ private struct BestBallMatchupContent: View {
                         .lineLimit(1)
                     Text("\(p2.pick.playerPosition) · \(p2.pick.playerTeam)")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .contentShape(Rectangle())
@@ -565,7 +574,7 @@ private struct BestBallMatchupContent: View {
             } else {
                 Text("-")
                     .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.quaternary)
+                    .foregroundStyle(.secondary)
                     .frame(width: 48, alignment: .leading)
                     .padding(.leading, 4)
                 Spacer()
@@ -591,7 +600,7 @@ private struct BestBallMatchupContent: View {
                         .lineLimit(1)
                     Text("\(p1.playerPosition) · \(p1.playerTeam)")
                         .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -626,7 +635,7 @@ private struct BestBallMatchupContent: View {
                         .lineLimit(1)
                     Text("\(p2.playerPosition) · \(p2.playerTeam)")
                         .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .contentShape(Rectangle())
