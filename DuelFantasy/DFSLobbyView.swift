@@ -24,8 +24,6 @@ struct DFSLobbyView: View {
     /// mid-publish (see singleGameSection).
     @State private var sgKnownStartTimes: [String: Date] = [:]
 
-    private let fieldSizes = [2, 3, 5, 10, 2000]
-
     private var brandPurple: Color {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
@@ -54,10 +52,7 @@ struct DFSLobbyView: View {
                 betweenEventsEmptyState
             } else {
                 ScrollView {
-                    VStack(spacing: 20) {
-                        // Lineup counter
-                        lineupCounterBanner
-
+                    VStack(spacing: 16) {
                         // Cross-sport invites are shown once by DFSContestView.
                         // Only introduce classic slates when one is still enterable.
                         if !classicSlateGroups.isEmpty {
@@ -150,28 +145,6 @@ struct DFSLobbyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Lineup Counter
-
-    private var lineupCounterBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "ticket.fill")
-                .font(.subheadline)
-                .foregroundStyle(DuelStyle.purple)
-            Text("Lineups today")
-                .font(.subheadline.weight(.semibold))
-            Spacer(minLength: 4)
-            Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay)")
-                .font(.subheadline.weight(.heavy).monospacedDigit())
-                .foregroundStyle(DuelStyle.purple)
-            Text("· 10 RR each")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
-    }
 
     // MARK: - Classic Slate Sections (Main + window slates, chronological)
 
@@ -211,7 +184,7 @@ struct DFSLobbyView: View {
         var byKey: [String: [DFSTournament]] = [:]
         var order: [String] = []
         for t in classic {
-            let key = t.id.split(separator: "-").dropLast().joined(separator: "-")
+            let key = viewModel.baseTournamentID(t.id).split(separator: "-").dropLast().joined(separator: "-")
             if byKey[key] == nil { order.append(key) }
             byKey[key, default: []].append(t)
         }
@@ -242,7 +215,6 @@ struct DFSLobbyView: View {
                         title: "Main Slate",
                         subtitle: subtitle,
                         icon: "sportscourt.fill",
-                        iconColor: brandPurple,
                         tournaments: group.tournaments,
                         selectedSize: $selectedMainSize
                     )
@@ -255,7 +227,6 @@ struct DFSLobbyView: View {
                             ? "Locks at first game"
                             : "\(startVerb) \(startTimeLabel(group.lock))",
                         icon: night ? "moon.stars.fill" : (label == "Early Only" ? "sunrise.fill" : "sun.max.fill"),
-                        iconColor: night ? .indigo : .orange,
                         tournaments: group.tournaments,
                         selectedSize: $selectedEveningSize
                     )
@@ -305,195 +276,33 @@ struct DFSLobbyView: View {
         }
     }
 
-    // MARK: - Slate Card (Main/Evening with Size Picker)
+    // MARK: - Contest Cards
 
     private func slateCard(
         title: String,
         subtitle: String? = nil,
         icon: String,
-        iconColor: Color,
         tournaments: [DFSTournament],
         selectedSize: Binding<Int>
     ) -> some View {
-        let selectedTournament = tournaments.first(where: { $0.entryCount == selectedSize.wrappedValue }) ?? tournaments.first
-        let lineupsInSelected = selectedTournament.map { viewModel.lineupsInTournament($0.id) } ?? 0
-        let canAddMore = lineupsInSelected < viewModel.maxLineupsPerTournament && viewModel.canSubmitMoreLineups
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon).font(.title3).foregroundStyle(iconColor)
-                    .frame(width: 42, height: 42).background(iconColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(.title3.weight(.heavy))
-                    if let subtitle { Label(subtitle, systemImage: "clock").font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer(minLength: 0)
-            }
-            if let t = selectedTournament {
-                HStack(spacing: 8) {
-                    Text("$\(viewModel.formatSalary(t.salaryCap)) salary cap")
-                    Text("·")
-                    Text("\(t.lineupSize) players")
-                }.font(.caption).foregroundStyle(.secondary)
-            }
-
-            // Size pills
-            HStack(spacing: 8) {
-                ForEach(fieldSizes, id: \.self) { size in
-                    let isSelected = selectedSize.wrappedValue == size
-                    let hasTournament = tournaments.contains(where: { $0.entryCount == size })
-                    let tournamentForSize = tournaments.first(where: { $0.entryCount == size })
-                    let enteredCount = tournamentForSize.map { viewModel.lineupsInTournament($0.id) } ?? 0
-                    Button {
-                        selectedSize.wrappedValue = size
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(sizeLabel(size))
-                                .font(.caption.weight(isSelected ? .bold : .medium))
-                            if enteredCount > 0 {
-                                Text("\(enteredCount)/5")
-                                    .font(.system(size: 9).monospacedDigit())
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(isSelected ? DuelStyle.violet : Color.chip)
-                        .foregroundStyle(isSelected ? .white : .primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 11))
-                        .opacity(hasTournament ? 1 : 0.4)
-                    }
-                    .disabled(!hasTournament)
-                }
-            }
-
-            // Enter button
-            if let t = selectedTournament {
-                Button {
-                    Haptics.medium()
-                    viewModel.selectTournament(t.id)
-                    viewModel.editingLineupNumber = nil
-                    // Clear lineup for a fresh start (selectTournament skips clear if same ID)
-                    viewModel.clearLineupForNewEntry()
-                    viewModel.showLineupBuilder = true
-                } label: {
-                    HStack {
-                        Text(lineupsInSelected > 0
-                            ? "Add Lineup #\(lineupsInSelected + 1)"
-                            : "Enter \(sizeLabel(t.entryCount))")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text("10 RR")
-                            .font(.caption.weight(.medium).monospacedDigit())
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(canAddMore ? brandPurple : Color.gray)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .disabled(!canAddMore)
-
-                DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
-            }
-        }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.border))
+        DFSTournamentCard(
+            viewModel: viewModel, title: title, startLabel: subtitle,
+            icon: icon, tournaments: tournaments, selectedSize: selectedSize
+        )
     }
 
-    // MARK: - Single Game Card (with Size Picker)
-
     private func singleGameCard(gameID: String, matchupTitle: String, tournaments: [DFSTournament]) -> some View {
-        let currentSize = selectedSingleGameSizes[gameID] ?? 2000
-        let selectedTournament = tournaments.first(where: { $0.entryCount == currentSize }) ?? tournaments.first
-        let gameLockTime = selectedTournament.map { viewModel.lockTimeForTournament($0) } ?? .distantFuture
-        let lineupsInSelected = selectedTournament.map { viewModel.lineupsInTournament($0.id) } ?? 0
-        let canAddMore = lineupsInSelected < viewModel.maxLineupsPerTournament && viewModel.canSubmitMoreLineups
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(matchupTitle)
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                DFSCountdownLabel(lockTime: gameLockTime)
-            }
-
-            HStack(spacing: 8) {
-                Text("MVP + 5 FLEX")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("$\(viewModel.formatSalary(selectedTournament?.salaryCap ?? 50000))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if let game = viewModel.slateGames.first(where: { $0.id == gameID }) {
-                    Text(startTimeLabel(game.startTime))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            // Size pills
-            HStack(spacing: 6) {
-                ForEach(fieldSizes, id: \.self) { size in
-                    let isSelected = currentSize == size
-                    let hasTournament = tournaments.contains(where: { $0.entryCount == size })
-                    let tournamentForSize = tournaments.first(where: { $0.entryCount == size })
-                    let enteredCount = tournamentForSize.map { viewModel.lineupsInTournament($0.id) } ?? 0
-                    Button {
-                        selectedSingleGameSizes[gameID] = size
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(sizeLabel(size))
-                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
-                            if enteredCount > 0 {
-                                Text("\(enteredCount)/5")
-                                    .font(.system(size: 8).monospacedDigit())
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(isSelected ? DuelStyle.violet : Color.chip)
-                        .foregroundStyle(isSelected ? .white : .primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 11))
-                        .opacity(hasTournament ? 1 : 0.4)
-                    }
-                    .disabled(!hasTournament)
-                }
-            }
-
-            if let t = selectedTournament {
-                Button {
-                    Haptics.medium()
-                    viewModel.selectTournament(t.id)
-                    viewModel.editingLineupNumber = nil
-                    // Clear lineup for a fresh start (selectTournament skips clear if same ID)
-                    viewModel.clearLineupForNewEntry()
-                    viewModel.showLineupBuilder = true
-                } label: {
-                    HStack {
-                        Text(lineupsInSelected > 0
-                            ? "Add Lineup #\(lineupsInSelected + 1)"
-                            : "Enter \(sizeLabel(t.entryCount))")
-                            .font(.caption.weight(.semibold))
-                        Spacer()
-                        Text("10 RR")
-                            .font(.caption.weight(.medium).monospacedDigit())
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(canAddMore ? brandPurple : Color.gray)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-                .disabled(!canAddMore)
-
-                DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
-            }
-        }
-        .padding(14)
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.border))
+        DFSTournamentCard(
+            viewModel: viewModel,
+            title: matchupTitle,
+            startLabel: viewModel.slateGames.first(where: { $0.id == gameID }).map { startTimeLabel($0.startTime) },
+            icon: "bolt.fill",
+            tournaments: tournaments,
+            selectedSize: Binding(
+                get: { selectedSingleGameSizes[gameID] ?? 2000 },
+                set: { selectedSingleGameSizes[gameID] = $0 }
+            )
+        )
     }
 
     /// Short label for field size

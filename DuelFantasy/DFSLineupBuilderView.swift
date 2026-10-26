@@ -742,9 +742,11 @@ struct DFSLineupBuilderView: View {
                     }
                 }
                 Spacer()
-                Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay) lineups today")
-                    .font(.caption)
-                    .foregroundStyle(viewModel.canSubmitMoreLineups ? Color.secondary : Color.red)
+                if viewModel.activePrivateContest == nil, let tournament = viewModel.tournament {
+                    Text("\(viewModel.lineupsInTournament(tournament.id))/\(viewModel.maxLineupsPerTournament) entries in this format")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Button {

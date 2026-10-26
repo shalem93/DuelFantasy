@@ -162,6 +162,8 @@ struct DFSContestView: View {
 
     /// View model for the currently selected sport pill.
     private var selectedSportViewModel: DFSViewModel { viewModel(for: selectedSport) }
+    @State private var showInviteInbox = false
+    @State private var inboxInviteToJoin: DFSTournamentInviteRecord?
 
     private var soccerCompetitions: [DFSSport] {
         let now = Date()
@@ -295,10 +297,9 @@ struct DFSContestView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 4)
 
-                    // Invites from every sport, whatever pill is selected —
-                    // an NBA invite was invisible on the NFL pill (only the
-                    // tab badge hinted at it).
-                    if !pendingInvitesAll.isEmpty {
+                    // Keep the inline invitation relevant to this sport.
+                    // The toolbar inbox always includes every sport.
+                    if !selectedSportViewModel.pendingInvites.isEmpty {
                         invitesBanner
                     }
                 }
@@ -342,6 +343,26 @@ struct DFSContestView: View {
                 DFSPastStandingsView(viewModel: viewModelForResult(result), result: result)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.light()
+                        showInviteInbox = true
+                    } label: {
+                        Image(systemName: pendingInvitesAll.isEmpty ? "tray" : "tray.full.fill")
+                            .overlay(alignment: .topTrailing) {
+                                if !pendingInvitesAll.isEmpty {
+                                    Text(pendingInvitesAll.count > 99 ? "99+" : "\(pendingInvitesAll.count)")
+                                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(DuelStyle.ink)
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: 16, minHeight: 16)
+                                        .background(DuelStyle.lime, in: Capsule())
+                                        .offset(x: 8, y: -7)
+                                }
+                            }
+                    }
+                    .accessibilityLabel("Invitations, \(pendingInvitesAll.count) pending")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Haptics.light()
@@ -405,6 +426,38 @@ struct DFSContestView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showInviteInbox, onDismiss: {
+            if let invite = inboxInviteToJoin {
+                inboxInviteToJoin = nil
+                joinInvite(invite)
+            }
+        }) {
+            NavigationStack {
+                Group {
+                    if pendingInvitesAll.isEmpty {
+                        ContentUnavailableView("You're all caught up", systemImage: "tray",
+                            description: Text("Invitations from friends across every sport will appear here."))
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(pendingInvitesAll, id: \.1.id) { vm, invite in
+                                    inviteCard(invite, viewModel: vm)
+                                }
+                            }
+                            .padding(16)
+                        }
+                    }
+                }
+                .background(DuelStyle.page)
+                .navigationTitle("Invitations")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showInviteInbox = false }
                     }
                 }
             }
@@ -2326,25 +2379,9 @@ struct DFSContestView: View {
     }
 
     private var invitesBanner: some View {
-        let invites = pendingInvitesAll
-        return VStack(alignment: .leading, spacing: 8) {
-            ForEach(invites.prefix(1), id: \.1.id) { vm, invite in
-                inviteCard(invite, viewModel: vm)
-            }
-            if invites.count > 1 {
-                Button {
-                    selectedTab = .myContests
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("View all \(invites.count) invites")
-                        Image(systemName: "arrow.right")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(DuelStyle.purple)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        VStack(spacing: 0) {
+            ForEach(selectedSportViewModel.pendingInvites.prefix(1), id: \.id) { invite in
+                inviteCard(invite, viewModel: selectedSportViewModel)
             }
         }
         .padding(.horizontal, 16)
@@ -2357,7 +2394,13 @@ struct DFSContestView: View {
             contestTitle: vm.inviteTitle(for: invite),
             onJoin: {
                 selectedTab = .today
-                joinInvite(invite)
+                if showInviteInbox {
+                    // Finish dismissing this sheet before presenting the builder.
+                    inboxInviteToJoin = invite
+                    showInviteInbox = false
+                } else {
+                    joinInvite(invite)
+                }
             },
             onDecline: { Task { await vm.declineInvite(invite) } }
         )

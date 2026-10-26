@@ -172,24 +172,8 @@ final class DFSViewModel {
     /// Memoized `filteredPlayers` — also keeps the ARRAY IDENTITY stable
     /// across body evaluations so List diffing is a no-op while scrolling.
     @ObservationIgnored private var filteredPlayersCache: (key: String, value: [DFSPlayer])?
-    /// Maximum number of lineups per tournament
+    /// Five entries per slate and field size, including all small-field instances.
     let maxLineupsPerTournament: Int = 5
-    /// Maximum number of lineups per sport per day
-    let maxLineupsPerDay: Int = 20
-    /// Total lineups submitted today across all tournaments. Settled
-    /// tournaments (and PGA-sibling-settled variants) are excluded so the
-    /// "Lineups Today 2/20" badge doesn't keep flashing old Memorial
-    /// entries the morning after the tournament finished.
-    var totalLineupsToday: Int {
-        userEntryRecords.reduce(0) { running, kv in
-            let tid = kv.key
-            guard !isTournamentSettledOrSibling(tid) else { return running }
-            // Skip past-event PGA lineups (see isStalePGAEntryEvent) so the count
-            // sits at 0 for a fresh week and doesn't jump as old events cycle.
-            guard !isStalePGAEntryEvent(tid) else { return running }
-            return running + kv.value.count
-        }
-    }
     /// Number of lineups the user has across all instances of a tournament type.
     /// For instanced tournaments (H2H, 3-man, etc.), each lineup goes to a separate
     /// instance (base, base-i2, base-i3, ...). This counts them all.
@@ -281,9 +265,8 @@ final class DFSViewModel {
         // Last resort: first entry
         return entries.first
     }
-    /// Whether the user can submit more lineups today
-    var canSubmitMoreLineups: Bool {
-        totalLineupsToday < maxLineupsPerDay
+    func canAddLineup(to tournamentID: String) -> Bool {
+        lineupsInTournament(tournamentID) < maxLineupsPerTournament
     }
     var slateGames: [DFSSlateGame] = [] { didSet { poolRevision &+= 1 } }
     var players: [DFSPlayer] = [] { didSet { poolRevision &+= 1 } }
@@ -7240,13 +7223,8 @@ final class DFSViewModel {
         } else {
             let currentLineups = lineupsInTournament(tournament.id)
             // Check per-tournament type limit (across all instances)
-            if currentLineups >= maxLineupsPerTournament {
-                error = "Maximum \(maxLineupsPerTournament) lineups per game type reached."
-                return nil
-            }
-            // Check daily limit
-            if !canSubmitMoreLineups {
-                error = "Maximum \(maxLineupsPerDay) lineups per day reached."
+            if !canAddLineup(to: tournament.id) {
+                error = "You've entered all \(maxLineupsPerTournament) lineups for this slate and contest size."
                 return nil
             }
             lineupNumber = currentLineups + 1

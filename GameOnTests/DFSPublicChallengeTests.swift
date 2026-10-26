@@ -32,13 +32,37 @@ struct DFSPublicChallengeTests {
         vm.tournaments = [single, main]
         enter(single, in: vm, count: 5)
         enter(main, in: vm, count: 5)
-        // Additional submitted entries can exhaust the daily allowance.
-        enter(tournament("nba-other-main-2000"), in: vm, count: 10)
-        #expect(!vm.canSubmitMoreLineups)
+        #expect(!vm.canAddLineup(to: single.id))
+        #expect(!vm.canAddLineup(to: main.id))
         #expect(vm.challengeablePublicTournaments(matching: single.id).map(\.id) == [single.id])
         #expect(vm.challengeablePublicTournaments(matching: main.id).map(\.id) == [main.id])
         #expect(vm.inviteTitle(forTournamentID: single.id) == "NBA WSH @ CHA · 2K")
         #expect(vm.inviteTitle(forTournamentID: main.id) == "NBA Main Slate · 2K")
+    }
+
+    @Test func fiveEntryLimitIsIndependentForEachSlateAndFieldSize() {
+        let vm = slate()
+        let fullIDs = ["nba-future-main-2000", "nba-future-main-3", "nba-future-sg-match-2000",
+                       "nba-future-evening-2000", "nba-future-sg-other-2000"]
+        for id in fullIDs { enter(tournament(id), in: vm, count: 5) }
+        // Even with 25 entries, another size, game, window or day is enterable.
+        for id in ["nba-future-main-5", "nba-future-sg-match-3", "nba-future-sg-third-2000",
+                   "nba-future-night-2000", "nba-next-main-2000"] {
+            #expect(vm.canAddLineup(to: id))
+        }
+        for id in fullIDs { #expect(!vm.canAddLineup(to: id)) }
+    }
+
+    @Test func smallFieldInstancesShareFiveEntryLimitAndWithdrawalFreesSlot() {
+        let vm = slate()
+        let base = "nba-future-sg-match-h2h"
+        let ids = [base, base + "-i2", base + "-i3", base + "-i10", base + "-i12"]
+        for id in ids { enter(tournament(id, size: 2), in: vm) }
+        #expect(vm.lineupsInTournament(base) == 5)
+        #expect(!vm.canAddLineup(to: base + "-i15"))
+        vm.userEntryRecords[base + "-i3"] = []
+        #expect(vm.lineupsInTournament(base) == 4)
+        #expect(vm.canAddLineup(to: base + "-i15"))
     }
 
     @Test func targetsTheEnteredInstanceAndFieldSizeWithoutDuplicates() {
