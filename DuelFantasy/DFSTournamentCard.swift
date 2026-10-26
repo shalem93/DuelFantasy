@@ -78,7 +78,11 @@ struct DFSTournamentCard: View {
 
                 if let t = selectedTournament {
                     entryButton(t)
-                    DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
+                    HStack(spacing: 8) {
+                        DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
+                        DFSContestFriendsButton(viewModel: viewModel,
+                            tournamentIDs: viewModel.enteredPublicTournamentIDs(matching: t.id))
+                    }
                 }
             }
             .padding(12)

@@ -113,6 +113,19 @@ struct DFSProfileRecord: Codable, Identifiable {
     }
 }
 
+/// Public contest participation only; the friends badge never needs lineups.
+struct DFSContestParticipant: Codable {
+    let tournamentID: String
+    let userID: String
+    let lineupNumber: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case tournamentID = "tournament_id"
+        case userID = "user_id"
+        case lineupNumber = "lineup_number"
+    }
+}
+
 struct FriendshipRecord: Codable, Identifiable {
     let id: String
     let requesterID: String
@@ -1731,6 +1744,34 @@ nonisolated final class SupabaseService {
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    func fetchContestParticipants(tournamentIDs: [String], userIDs: [String], accessToken: String) async throws -> [DFSContestParticipant] {
+        guard !tournamentIDs.isEmpty, !userIDs.isEmpty else { return [] }
+        var participants: [DFSContestParticipant] = []
+        // Bound URL length for accounts with many friends, and paginate so a
+        // large tournament never silently truncates its participant counts.
+        for start in stride(from: 0, to: userIDs.count, by: 40) {
+            let ids = userIDs[start..<min(start + 40, userIDs.count)]
+            var offset = 0
+            while true {
+                var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_entries"), resolvingAgainstBaseURL: false)
+                components?.queryItems = [
+                    URLQueryItem(name: "tournament_id", value: "in.(\(tournamentIDs.joined(separator: ",")))"),
+                    URLQueryItem(name: "user_id", value: "in.(\(ids.joined(separator: ",")))"),
+                    URLQueryItem(name: "select", value: "tournament_id,user_id,lineup_number"),
+                    URLQueryItem(name: "order", value: "id.asc"),
+                    URLQueryItem(name: "limit", value: "1000"),
+                    URLQueryItem(name: "offset", value: "\(offset)")
+                ]
+                guard let url = components?.url else { throw URLError(.badURL) }
+                let page: [DFSContestParticipant] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+                participants += page
+                guard page.count == 1000 else { break }
+                offset += page.count
+            }
+        }
+        return participants
     }
 
     func updateEntryScore(entryID: String, totalPoints: Double, displayName: String, accessToken: String) async throws {

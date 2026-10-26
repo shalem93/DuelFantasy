@@ -149,7 +149,12 @@ final class DFSViewModel {
     var enteredTournamentIDs: Set<String> = [] { didSet { poolRevision &+= 1 } }
     /// Cached entry records for all of the user's entries today (keyed by tournament ID).
     /// Each tournament can have multiple lineups, stored as an array.
-    var userEntryRecords: [String: [DFSEntryRecord]] = [:] { didSet { poolRevision &+= 1 } }
+    var userEntryRecords: [String: [DFSEntryRecord]] = [:] {
+        didSet {
+            poolRevision &+= 1
+            reconcileEnteredInvites()
+        }
+    }
     /// Canonical slate-wide player salaries captured at contest creation time, keyed by
     /// tournament ID. Used to render every lineup (yours + every bot's) with the exact
     /// prices that were offered during lineup building, regardless of later slate refreshes.
@@ -396,7 +401,82 @@ final class DFSViewModel {
     }
 
     // MARK: - Tournament Invites
-    var pendingInvites: [DFSTournamentInviteRecord] = []
+    private var receivedTournamentInvites: [DFSTournamentInviteRecord] = []
+    private var handledInviteIDs: Set<String> = []
+    private var queuedInviteResponses: [String: String] = [:]
+    private var inviteResponseSyncTask: Task<Void, Never>?
+    private var inviteResponseSyncID = UUID()
+    let contestFriends = DFSContestFriendsStore()
+
+    /// Entry records, rather than parent-contest markers, prove that a public
+    /// lineup was saved. Filtering here also updates every inbox badge at once.
+    var pendingInvites: [DFSTournamentInviteRecord] {
+        get {
+            receivedTournamentInvites.filter {
+                $0.status == "pending" && !handledInviteIDs.contains($0.id)
+                    && !hasSubmittedPublicLineup(in: $0.tournamentID)
+            }
+        }
+        set {
+            receivedTournamentInvites = newValue
+            reconcileEnteredInvites()
+        }
+    }
+
+    func hasSubmittedPublicLineup(in tournamentID: String) -> Bool {
+        guard let userID else { return false }
+        return (userEntryRecords[tournamentID] ?? []).contains {
+            $0.userID.lowercased() == userID.lowercased() && !$0.lineupPlayerIDs.isEmpty
+        }
+    }
+
+    func enteredPublicTournamentIDs(matching tournamentID: String) -> [String] {
+        let baseID = baseTournamentID(tournamentID)
+        return userEntryRecords.keys.filter {
+            baseTournamentID($0) == baseID && hasSubmittedPublicLineup(in: $0)
+        }.sorted()
+    }
+
+    func recordInviteResponse(_ invite: DFSTournamentInviteRecord, status: String) {
+        handledInviteIDs.insert(invite.id)
+        queuedInviteResponses[invite.id] = status
+        receivedTournamentInvites.removeAll { $0.id == invite.id }
+    }
+
+    private func reconcileEnteredInvites() {
+        let completed = receivedTournamentInvites.filter {
+            $0.status == "pending" && hasSubmittedPublicLineup(in: $0.tournamentID)
+        }
+        guard !completed.isEmpty else { return }
+        for invite in completed { recordInviteResponse(invite, status: "accepted") }
+        Task { [weak self] in await self?.syncInviteResponses() }
+    }
+
+    /// Keep failed acknowledgements queued, and don't let an older inbox fetch
+    /// resurrect an invitation while its response is being saved.
+    private func syncInviteResponses() async {
+        if let task = inviteResponseSyncTask { await task.value; return }
+        guard let token = accessToken, let userID, !queuedInviteResponses.isEmpty else { return }
+        let syncID = UUID()
+        inviteResponseSyncID = syncID
+        let task = Task { [weak self] in
+            guard let self else { return }
+            for (id, status) in queuedInviteResponses {
+                guard self.userID == userID, !Task.isCancelled else { return }
+                do {
+                    try await SupabaseService.shared.respondToTournamentInvite(inviteID: id, status: status, accessToken: token)
+                    if self.userID == userID, queuedInviteResponses[id] == status {
+                        queuedInviteResponses.removeValue(forKey: id)
+                    }
+                } catch {
+                    print("[DFS] Invite response will retry: \(error.localizedDescription)")
+                }
+            }
+        }
+        inviteResponseSyncTask = task
+        await task.value
+        if inviteResponseSyncID == syncID { inviteResponseSyncTask = nil }
+    }
     /// Accepted friends' user ids (lowercased). Powers the standings
     /// "Friends" filter. Loaded once per session; static so all 13 sport
     /// view models share it without 13 fetches.
@@ -600,7 +680,18 @@ final class DFSViewModel {
     var settledTournamentData: Data = Data()  // persisted Set<String> of settled tournament IDs
 
     // MARK: - Auth (synced from ContentView)
-    var userID: String?
+    var userID: String? {
+        didSet {
+            guard oldValue?.lowercased() != userID?.lowercased() else { return }
+            inviteResponseSyncTask?.cancel()
+            inviteResponseSyncID = UUID()
+            inviteResponseSyncTask = nil
+            receivedTournamentInvites = []
+            handledInviteIDs = []
+            queuedInviteResponses = [:]
+            contestFriends.reset()
+        }
+    }
     var accessToken: String?
     var userEmail: String = ""
     var profileName: String = ""
@@ -7565,7 +7656,7 @@ final class DFSViewModel {
     /// showed an NBA invite under NFL). ContentView fetches once and hands
     /// the same list to every sport.
     func applyPendingInvites(_ invites: [DFSTournamentInviteRecord]) async {
-        guard let token = accessToken else { return }
+        guard let token = accessToken, let startingUserID = userID else { return }
         await loadAcceptedFriendIDsIfNeeded()
         let prefix = sport.lowercased() + "-"
         let mine = invites.filter { $0.tournamentID.hasPrefix(prefix) }
@@ -7579,6 +7670,7 @@ final class DFSViewModel {
             for r in records { inviteTournamentRecords[r.id] = r }
         }
         do {
+            guard userID == startingUserID else { return }
             // Filter out invites for tournaments that have already locked
             let now = Date()
             pendingInvites = mine.filter { invite in
@@ -7591,6 +7683,7 @@ final class DFSViewModel {
                 // Unknown contest: keep the invite (they may need to load that sport's slate)
                 return true
             }
+            await syncInviteResponses()
             // Cache inviter display names
             let inviterIDs = Set(pendingInvites.map(\.inviterID))
             let unknownIDs = inviterIDs.filter { remoteProfileNames[$0] == nil }
@@ -7669,23 +7762,13 @@ final class DFSViewModel {
     }
 
     func acceptInvite(_ invite: DFSTournamentInviteRecord) async {
-        guard let token = accessToken else { return }
-        do {
-            try await SupabaseService.shared.respondToTournamentInvite(inviteID: invite.id, status: "accepted", accessToken: token)
-            pendingInvites.removeAll { $0.id == invite.id }
-        } catch {
-            print("[DFS] Failed to accept invite: \(error.localizedDescription)")
-        }
+        recordInviteResponse(invite, status: "accepted")
+        await syncInviteResponses()
     }
 
     func declineInvite(_ invite: DFSTournamentInviteRecord) async {
-        guard let token = accessToken else { return }
-        do {
-            try await SupabaseService.shared.respondToTournamentInvite(inviteID: invite.id, status: "declined", accessToken: token)
-            pendingInvites.removeAll { $0.id == invite.id }
-        } catch {
-            print("[DFS] Failed to decline invite: \(error.localizedDescription)")
-        }
+        recordInviteResponse(invite, status: "declined")
+        await syncInviteResponses()
     }
 
     func dismissError() {

@@ -448,6 +448,7 @@ struct DFSLobbyView: View {
                         .foregroundStyle(.red)
                 }
             }
+            DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournament.id])
             if !playerNames.isEmpty {
                 let salaries = entry.lineupPlayerSalaries ?? [:]
                 let playerIDs = entry.lineupPlayerIDs
