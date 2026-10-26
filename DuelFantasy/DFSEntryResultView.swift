@@ -185,6 +185,20 @@ struct DFSEntryResultView: View {
                     Divider().padding(.leading, 44)
                 }
             }
+            let salaries = record.lineupPlayerIDs.compactMap { salary($0, in: record) }
+            if !salaries.isEmpty {
+                Divider()
+                HStack {
+                    Text("Total salary")
+                    Spacer()
+                    Text("$\(salaries.reduce(0, +).formatted())")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+                .font(compact ? .caption : .subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.top, compact ? 4 : 8)
+            }
         }
     }
 
