@@ -471,6 +471,8 @@ struct DFSLobbyView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .disabled(!canAddMore)
+
+                DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
             }
         }
         .padding(16)
@@ -564,6 +566,8 @@ struct DFSLobbyView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .disabled(!canAddMore)
+
+                DFSChallengeFriendsButton(viewModel: viewModel, tournamentID: t.id)
             }
         }
         .padding(14)

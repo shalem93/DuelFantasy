@@ -39,7 +39,7 @@ struct InviteFriendsSheet: View {
     @State private var sendError: String?
 
     private var tournamentTitle: String {
-        viewModel.tournaments.first { $0.id == tournamentID }?.title ?? "DFS contest"
+        viewModel.inviteTitle(forTournamentID: tournamentID)
     }
 
     var body: some View {

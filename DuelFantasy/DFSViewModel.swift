@@ -204,6 +204,22 @@ final class DFSViewModel {
         return count
     }
 
+    /// Public entries only: a private contest can mark its parent as entered
+    /// without a public lineup. Keep the actual instance ID so friends join
+    /// the user's field, rather than another H2H/3-Man instance of the slate.
+    func challengeablePublicTournaments(matching tournamentID: String, includeInstances: Bool = true) -> [DFSTournament] {
+        let baseID = baseTournamentID(tournamentID)
+        var seen = Set<String>()
+        return availableTournaments.filter { tournament in
+            let matches = includeInstances
+                ? baseTournamentID(tournament.id) == baseID
+                : tournament.id == tournamentID
+            return matches && !(userEntryRecords[tournament.id] ?? []).isEmpty
+                && !isTournamentFinished(tournament.id)
+                && seen.insert(tournament.id).inserted
+        }.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+    }
+
     /// Clear the current lineup selection for starting a fresh new entry.
     func clearLineupForNewEntry() {
         selectedPlayerIDs = []
@@ -7618,10 +7634,13 @@ final class DFSViewModel {
     /// "NFL Main Slate · 2K", "CFB Night Only · H2H", "PGA Baycurrent Classic · 2K".
     /// (It used to read "NFL NFL single game" before the slate loaded.)
     func inviteTitle(for invite: DFSTournamentInviteRecord) -> String {
-        let tid = invite.tournamentID
+        inviteTitle(forTournamentID: invite.tournamentID)
+    }
+
+    func inviteTitle(forTournamentID tid: String) -> String {
         let loaded = tournaments.first(where: { $0.id == tid })
         let serverTitle = loaded?.title ?? inviteTournamentRecords[tid]?.title
-        let entryCount = loaded?.entryCount ?? tid.split(separator: "-").last.flatMap { Int($0) }
+        let entryCount = loaded?.entryCount ?? baseTournamentID(tid).split(separator: "-").last.flatMap { Int($0) }
         let size: String? = entryCount.map {
             switch $0 {
             case 2: return "H2H"

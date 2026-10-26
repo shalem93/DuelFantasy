@@ -4090,6 +4090,10 @@ struct DFSContestView: View {
                 }
             }
 
+            if upcoming {
+                DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
+                                          includeInstances: false, onDark: true)
+            }
         }
         .padding(20)
         .background(gradientForTournament(entry.tournamentID))
