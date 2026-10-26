@@ -7641,8 +7641,10 @@ final class DFSViewModel {
         return [name, size].compactMap { $0 }.joined(separator: " · ")
     }
 
-    func sendInvites(tournamentID: String, friendIDs: [String]) async {
-        guard let userID, let token = accessToken else { return }
+    @discardableResult
+    func sendInvites(tournamentID: String, friendIDs: [String]) async -> Set<String> {
+        guard let userID, let token = accessToken else { return [] }
+        var sent = Set<String>()
         for friendID in friendIDs {
             do {
                 try await SupabaseService.shared.sendTournamentInvite(
@@ -7651,6 +7653,7 @@ final class DFSViewModel {
                     inviteeID: friendID,
                     accessToken: token
                 )
+                sent.insert(friendID)
                 // Best-effort push to the invitee (deep-links into this
                 // tournament's lineup builder). The row is the record; a
                 // push failure must never undo the invite.
@@ -7665,6 +7668,7 @@ final class DFSViewModel {
                 print("[DFS] Failed to invite \(friendID): \(error.localizedDescription)")
             }
         }
+        return sent
     }
 
     func acceptInvite(_ invite: DFSTournamentInviteRecord) async {

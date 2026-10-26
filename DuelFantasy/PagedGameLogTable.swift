@@ -52,45 +52,68 @@ struct PagedGameLogTable: View {
     var pageSize = 5
 
     @State private var page = 0
+    @State private var availableWidth: CGFloat = 340
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var scaledColumn: CGFloat = 1
+    private var columnScale: CGFloat { min(availableWidth < 280 ? 1.35 : 1.5, scaledColumn) }
+
+    private var opponentWidth: CGFloat { 48 * columnScale }
+    private var pointsWidth: CGFloat { 44 * columnScale }
+
+    private var capacity: Int {
+        let columnWidth = (columns.map(\.width).max() ?? 34) * columnScale
+        let usable = availableWidth - dateWidth - opponentWidth - pointsWidth - 8
+        let maxColumns = dynamicTypeSize.isAccessibilitySize ? min(pageSize, 2) : pageSize
+        return max(1, min(maxColumns, Int(usable / columnWidth)))
+    }
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     /// A live row's clock ("Q3 4:12") needs more room than "10/14".
     private var dateWidth: CGFloat {
-        logs.contains { ($0.extraStats?["_LIVE"] ?? 0) == 1 } ? 46 : 36
+        (logs.contains { ($0.extraStats?["_LIVE"] ?? 0) == 1 } ? 48 : 42) * columnScale
     }
 
     private var pageCount: Int {
-        columns.count > pageSize ? Int(ceil(Double(columns.count) / Double(pageSize))) : 1
+        max(1, Int(ceil(Double(columns.count) / Double(capacity))))
     }
 
     /// The last page shows the final `pageSize` columns (overlapping the
     /// previous page) so the table keeps a constant width.
     private var visible: [GameLogColumn] {
         guard pageCount > 1 else { return columns }
-        let start = min(page * pageSize, columns.count - pageSize)
-        return Array(columns[start..<(start + pageSize)])
+        let start = min(page * capacity, columns.count - capacity)
+        return Array(columns[start..<(start + capacity)])
     }
 
     var body: some View {
         let cols = visible
         VStack(spacing: 0) {
+            if pageCount > 1 {
+                HStack {
+                    Text("GAME LOG").font(.caption2.weight(.heavy)).tracking(1)
+                    Spacer()
+                    chevron(left: true)
+                    Text("\(page + 1)/\(pageCount)").font(.caption2.monospacedDigit())
+                        .accessibilityLabel("Stats page \(page + 1) of \(pageCount)")
+                    chevron(left: false)
+                }.foregroundStyle(.secondary).padding(.bottom, 12)
+            }
             HStack(spacing: 0) {
                 Text("DATE").frame(width: dateWidth, alignment: .leading)
-                Text("OPP").frame(width: 48, alignment: .leading)
+                Text("OPP").frame(width: opponentWidth, alignment: .leading)
                 Spacer(minLength: 0)
-                if pageCount > 1 { chevron(left: true) }
                 ForEach(cols, id: \.label) { col in
-                    Text(col.label).frame(width: col.width, alignment: .trailing)
+                    Text(col.label).frame(width: col.width * columnScale, alignment: .trailing)
                 }
-                if pageCount > 1 { chevron(left: false) }
-                Text("FPTS").frame(width: 40, alignment: .trailing)
+                Text("FPTS").frame(width: pointsWidth, alignment: .trailing)
             }
-            .font(.system(size: 9, weight: .bold))
+            .font(.caption2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(.secondary)
-            .padding(.bottom, 6)
+            .padding(.vertical, 8)
+            .background(DuelStyle.purple.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
 
             LazyVStack(spacing: 0) {
                 ForEach(logs) { log in
@@ -101,6 +124,10 @@ struct PagedGameLogTable: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+        .onChange(of: capacity) { _, _ in page = min(page, pageCount - 1) }
+        .onChange(of: columns.count) { _, _ in page = 0 }
         .contentShape(Rectangle())
         .simultaneousGesture(
             DragGesture(minimumDistance: 25)
@@ -127,11 +154,12 @@ struct PagedGameLogTable: View {
             Image(systemName: left ? "chevron.left" : "chevron.right")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(enabled ? brandPurple : Color(.systemGray4))
-                .frame(width: 16, height: 20)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityLabel(left ? "Previous stat columns" : "Next stat columns")
     }
 
     private func row(_ log: DFSPlayerGameLog, _ cols: [GameLogColumn]) -> some View {
@@ -148,9 +176,8 @@ struct PagedGameLogTable: View {
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .frame(width: 48, alignment: .leading)
+                    .frame(width: opponentWidth, alignment: .leading)
                 Spacer(minLength: 0)
-                if pageCount > 1 { Color.clear.frame(width: 16) }
                 ForEach(cols, id: \.label) { col in
                     let tint = col.tint?(log)
                     Text(col.text(log))
@@ -158,16 +185,17 @@ struct PagedGameLogTable: View {
                         .foregroundStyle(tint ?? .primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(width: col.width, alignment: .trailing)
+                        .frame(width: col.width * columnScale, alignment: .trailing)
                 }
-                if pageCount > 1 { Color.clear.frame(width: 16) }
                 Text(String(format: "%.1f", points(log)))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 40, alignment: .trailing)
+                    .font(.caption.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(DuelStyle.purple)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: pointsWidth, alignment: .trailing)
             }
             .font(.caption.monospacedDigit())
-            .padding(.vertical, 6)
+            .padding(.vertical, 10)
+            .background((log.extraStats?["_LIVE"] ?? 0) == 1 ? Color.red.opacity(0.04) : Color.clear)
     }
 }
 

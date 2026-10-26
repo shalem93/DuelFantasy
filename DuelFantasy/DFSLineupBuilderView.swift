@@ -552,12 +552,13 @@ struct DFSLineupBuilderView: View {
                         inspectedPlayer = player
                     } label: {
                         HStack(spacing: 12) {
-                            Text(playerIsMVP ? "MVP" : player.position)
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(playerIsMVP ? .black : .white)
-                                .frame(width: 32, height: 32)
-                                .background(playerIsMVP ? Color.yellow : (isSelected ? brandPurple : Color(.systemGray3)))
-                                .clipShape(playerIsMVP ? AnyShape(Capsule()) : AnyShape(Circle()))
+                            PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 42)
+                                .overlay(alignment: .bottom) {
+                                    if playerIsMVP {
+                                        Text("MVP").font(.system(size: 8, weight: .heavy)).foregroundStyle(.black)
+                                            .padding(.horizontal, 5).padding(.vertical, 2).background(.yellow, in: Capsule()).offset(y: 5)
+                                    }
+                                }
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 4) {

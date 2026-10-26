@@ -462,18 +462,20 @@ struct BestBallRosterView: View {
                             .tint(brandPurple)
                     } else {
                         Text("\(Int(seasonTotalHR))")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .font(.largeTitle.weight(.heavy).monospacedDigit())
                             .foregroundStyle(brandPurple)
                     }
                 } else {
                     let weekTotal = weekScore?.totalPoints ?? weeklyPlayerPoints.values.reduce(0, +)
                     Text(String(format: "%.1f", weekTotal))
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .font(.largeTitle.weight(.heavy).monospacedDigit())
                         .foregroundStyle(brandPurple)
                 }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(18)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 3).fill(DuelStyle.violet).frame(width: 4).padding(.vertical, 18) }
     }
 
     // MARK: - MLB Roster Section
@@ -569,57 +571,21 @@ struct BestBallRosterView: View {
     }
 
     private func statColumnHeader(isPitcher: Bool) -> some View {
-        let labels = visibleStatLabels(isPitcher: isPitcher)
         let pages = statPageCount(isPitcher: isPitcher)
-
-        return HStack(spacing: 0) {
-            Text("PLAYER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 44)
-
-            if isDingersOnly {
-                Text("HR")
-                    .frame(width: 44, alignment: .trailing)
-            } else {
-                if pages > 1 {
-                    Button {
-                        Haptics.light()
-                        statPage = max(0, statPage - 1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(statPage > 0 ? brandPurple : Color(.systemGray4))
-                            .frame(width: 16)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(statPage == 0)
-                }
-                ForEach(labels, id: \.self) { label in
-                    Text(label)
-                        .frame(width: 30, alignment: .trailing)
-                }
-                if pages > 1 {
-                    Button {
-                        Haptics.light()
-                        statPage = min(pages - 1, statPage + 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(statPage < pages - 1 ? brandPurple : Color(.systemGray4))
-                            .frame(width: 16)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(statPage >= pages - 1)
-                }
-
-                Text("FPTS")
-                    .frame(width: 44, alignment: .trailing)
+        return HStack {
+            Text(isDingersOnly ? "SEASON HOME RUNS" : "PLAYER / \(hasDailyDataForSelectedDate ? "TODAY" : "WEEK \(viewModel.selectedWeek)")")
+                .font(.caption2.weight(.heavy)).tracking(0.8).foregroundStyle(.secondary)
+            Spacer()
+            if pages > 1 {
+                Button { Haptics.light(); statPage = max(0, statPage - 1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 36, height: 44)
+                }.disabled(statPage == 0).accessibilityLabel("Previous stats")
+                Text("Stats \(min(statPage + 1, pages))/\(pages)").font(.caption.monospacedDigit())
+                Button { Haptics.light(); statPage = min(pages - 1, statPage + 1) } label: {
+                    Image(systemName: "chevron.right").frame(width: 36, height: 44)
+                }.disabled(statPage >= pages - 1).accessibilityLabel("Next stats")
             }
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        }.buttonStyle(.plain).foregroundStyle(DuelStyle.purple).padding(.horizontal, 12)
     }
 
     // Whether we have daily data for the selected date
@@ -770,12 +736,21 @@ struct BestBallRosterView: View {
 
     // MARK: - Player Row
 
+    private func playerStatLabels(position: String, isPitcher: Bool) -> [String] {
+        guard sport == "NFL" || sport == "CFB", position != "QB" else {
+            return visibleStatLabels(isPitcher: isPitcher)
+        }
+        let order = position == "RB"
+            ? ["CAR", "RYDS", "RTD", "REC", "RECYDS", "RECTD", "RETTD", "PYDS", "PTD", "INT"]
+            : ["REC", "RECYDS", "RECTD", "RYDS", "RTD", "CAR", "RETTD", "PYDS", "PTD", "INT"]
+        return Array(order.dropFirst(min(statPage * 5, order.count - 5)).prefix(5))
+    }
+
     private func playerRow(pick: BestBallPick, isScoring: Bool, isPitcher: Bool, slotLabel: String? = nil) -> some View {
         let pts = effectivePoints(for: pick.playerID)
         let weekPts = weeklyPlayerPoints[pick.playerID] ?? 0
         let stats = effectiveStats(for: pick.playerID)
-        let labels = visibleStatLabels(isPitcher: isPitcher)
-        let statPages = statPageCount(isPitcher: isPitcher)
+        let labels = playerStatLabels(position: pick.playerPosition, isPitcher: isPitcher)
         let showingDaily = hasDailyDataForSelectedDate
         // Use the slot label as the badge when the player is filling a
         // role that differs from their actual position (the FLEX/SFLEX
@@ -786,118 +761,64 @@ struct BestBallRosterView: View {
         let isFlexSlot = slotLabel == "FLEX" || slotLabel == "SFLEX"
         let badgeColor: Color = isFlexSlot ? Color(.systemGray) : positionColor(pick.playerPosition)
 
-        return HStack(spacing: 0) {
-            // Position / slot badge
-            Text(badgeText)
-                .font(.system(size: 9, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)   // bench combos ("PG/SG")
-                .foregroundStyle(.white)
-                .frame(width: 32, height: 18)
-                .background(badgeColor)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .padding(.trailing, 6)
-
-            // Scoring indicator
-            Image(systemName: isScoring ? "star.fill" : "arrow.down.circle")
-                .font(.system(size: 10))
-                .foregroundStyle(isScoring ? .yellow : Color(.systemGray4))
-                .frame(width: 14)
-
-            // Player name and team
-            VStack(alignment: .leading, spacing: 1) {
-                Text(pick.playerName)
-                    .font(.system(size: 13, weight: isScoring ? .semibold : .regular))
-                    .foregroundStyle(isScoring ? .primary : .secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                // Team + that day's opponent as ONE string ("EVE vs CRY") so
-                // it shrinks as a unit instead of wrapping the opponent onto
-                // a second line. Its mere presence means they play that day,
-                // so no extra marker is needed.
-                // The player's OWN team reads darker/semibold so it stays the
-                // scannable part; the matchup half stays light.
-                (
-                    Text(pick.playerTeam)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    + Text(viewModel.dayFixtures[pick.playerTeam].map { " \($0.home ? "vs" : "@") \($0.opp)" } ?? "")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                )
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                // Own line, never truncated: the name column is narrow next
-                // to five stat columns, and "Live Q4 3:56" inline with the
-                // matchup clipped to "Live…".
-                if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
-                    Text(status.text)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(status.live ? .red : (status.text.hasPrefix("Final") ? .green : .secondary))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 4)
-
-            if isDingersOnly {
-                // Dingers-only: show season HR total for this player
-                let hrCount = Int(seasonHRTotals[pick.playerID] ?? 0)
-                if viewModel.isLoadingDingersHR && seasonHRTotals.isEmpty {
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .frame(width: 44, alignment: .trailing)
-                } else {
-                    Text(hrCount > 0 ? "\(hrCount)" : "-")
-                        .font(.system(size: 14, weight: .bold).monospacedDigit())
-                        .foregroundStyle(hrCount > 0 ? brandPurple : .secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-            } else {
-                // Stat columns (aligned under the pager chevrons when present)
-                if statPages > 1 {
-                    Spacer().frame(width: 16)
-                }
-                ForEach(labels, id: \.self) { label in
-                    let val = stats[label]
-                    Text(val != nil ? formatStat(val!) : "-")
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(val != nil ? (isScoring ? .primary : .secondary) : .quaternary)
-                        .frame(width: 30, alignment: .trailing)
-                }
-                if statPages > 1 {
-                    Spacer().frame(width: 16)
-                }
-
-                // FPTS box
-                VStack(spacing: 1) {
-                    Text(pts > 0 ? String(format: "%.1f", pts) : "-")
-                        .font(.system(size: 14, weight: .bold).monospacedDigit())
-                        .foregroundStyle(isScoring ? brandPurple : .secondary)
-                    // Show weekly total underneath if showing daily and they differ
-                    if showingDaily && weekPts > 0 && weekPts != pts {
-                        Text(String(format: "%.1f", weekPts))
-                            .font(.system(size: 8, weight: .medium).monospacedDigit())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .frame(width: 44, alignment: .trailing)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(isScoring ? brandPurple.opacity(0.04) : .clear)
-        .contentShape(Rectangle())
-        .onTapGesture {
+        return Button {
             Haptics.light()
-            detailPlayer = BBPlayerRef(
-                playerID: pick.playerID, name: pick.playerName,
-                team: pick.playerTeam, position: pick.playerPosition
-            )
-        }
+            detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.playerName,
+                                      team: pick.playerTeam, position: pick.playerPosition)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 48)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(pick.playerName).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Text(badgeText).font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 3).background(badgeColor, in: RoundedRectangle(cornerRadius: 4))
+                            Text(pick.playerTeam).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            if isScoring {
+                                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(DuelStyle.purple)
+                                    .accessibilityLabel("In scoring lineup")
+                            }
+                        }
+                        if let fixture = viewModel.dayFixtures[pick.playerTeam] {
+                            Text("\(fixture.home ? "vs" : "@") \(fixture.opp)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
+                            Text(status.text).font(.caption2.weight(.semibold))
+                                .foregroundStyle(status.live ? .red : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        if isDingersOnly, viewModel.isLoadingDingersHR && seasonHRTotals.isEmpty {
+                            ProgressView()
+                        } else {
+                            Text(isDingersOnly ? "\(Int(seasonHRTotals[pick.playerID] ?? 0))" : String(format: "%.1f", pts))
+                                .font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(isScoring ? DuelStyle.purple : .primary)
+                        }
+                        Text(isDingersOnly ? "HR" : "FPTS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                        if showingDaily && weekPts != pts {
+                            Text("\(String(format: "%.1f", weekPts)) WK").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                }
+                if !isDingersOnly {
+                    HStack(spacing: 4) {
+                        ForEach(labels, id: \.self) { label in
+                            VStack(spacing: 3) {
+                                Text(stats[label].map { formatStat($0) } ?? "—")
+                                    .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.primary)
+                                Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 7)
+                        }
+                    }.background(DuelStyle.purple.opacity(isScoring ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }.padding(14).background(Color.card)
+        }.buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens player details and game logs")
     }
 
     // MARK: - Bench Divider

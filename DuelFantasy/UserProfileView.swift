@@ -59,39 +59,11 @@ struct UserProfileView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 16) {
-                // Profile hero
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(brandPurple)
-                            .frame(width: 72, height: 72)
-                        Text(String(profile.username.prefix(1)).uppercased())
-                            .font(.title.weight(.bold))
-                            .foregroundStyle(.white)
-                    }
-
-                    Text(profile.username)
-                        .font(.title2.weight(.bold))
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "trophy.fill")
-                            .foregroundStyle(.yellow)
-                        Text("\(profile.rrScore) RR")
-                            .font(.headline.monospacedDigit())
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .background(Color.chip)
-                    .clipShape(Capsule())
-
-                    if let rrBreakdown {
-                        HStack(spacing: 16) {
-                            rrBreakdownPill(label: "Pick'em", delta: rrBreakdown.pickem)
-                            rrBreakdownPill(label: "DFS", delta: rrBreakdown.dfs)
-                            rrBreakdownPill(label: "Fantasy", delta: rrBreakdown.fantasy)
-                        }
-                    }
-
+                DuelProfileHero(name: profile.username, subtitle: "Player profile", rr: profile.rrScore,
+                                breakdown: rrBreakdown.map { [("Pick’em", $0.pickem), ("DFS", $0.dfs), ("Fantasy", $0.fantasy)] } ?? []) {
+                    DuelAvatar(name: profile.username, size: 72, url: profile.avatarUrl.flatMap(URL.init(string:)))
+                }
+                VStack {
                     // Message + Add Friend — only shown for other users
                     if let currentUserID = auth.userID, currentUserID != profile.id {
                         let dmID = SupabaseService.dmConversationID(userA: currentUserID, userB: profile.id)
@@ -110,12 +82,8 @@ struct UserProfileView: View {
                             friendButton(currentUserID: currentUserID)
                         }
                     }
+
                 }
-                .frame(maxWidth: .infinity)
-                .padding(24)
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
                 // Stats grid
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {

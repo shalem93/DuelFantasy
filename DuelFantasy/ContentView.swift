@@ -744,17 +744,7 @@ struct ContentView: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    private var appBackground: some View {
-        LinearGradient(
-            colors: [
-                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
+    private var appBackground: some View { DuelStyle.page }
 
     var body: some View {
         mainTabView
@@ -1603,6 +1593,7 @@ struct ContentView: View {
             }
             .background(appBackground.ignoresSafeArea())
             .navigationTitle("Pick'em")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -1658,11 +1649,9 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // Profile hero card
-                    VStack(spacing: 16) {
-                        // Avatar — tap to pick a new photo. Replaces the
-                        // letter-initial fallback whenever the user has
-                        // uploaded an avatar.
+                    DuelProfileHero(name: profileName.isEmpty ? "Player" : profileName,
+                                    subtitle: auth.userEmail, rr: shownRR,
+                                    breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)]) {
                         PhotosPicker(selection: $avatarPickerItem, matching: .images) {
                             ZStack {
                                 if !profileAvatarURL.isEmpty,
@@ -1705,6 +1694,7 @@ struct ContentView: View {
                                     .offset(x: 26, y: 26)
                             }
                         }
+                        .accessibilityLabel("Change profile photo")
                         .onChange(of: avatarPickerItem) { _, newItem in
                             guard let newItem else { return }
                             Task { await handleAvatarSelection(newItem) }
@@ -1717,39 +1707,7 @@ struct ContentView: View {
                         }, message: {
                             Text(avatarBlockedAlert ?? "")
                         })
-
-                        Text(profileName.isEmpty ? (auth.userEmail.isEmpty ? "Player" : auth.userEmail) : profileName)
-                            .font(.title2.weight(.bold))
-
-                        Text(auth.userEmail)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                        // RR badge
-                        HStack(spacing: 6) {
-                            Image(systemName: "trophy.fill")
-                                .foregroundStyle(.yellow)
-                            Text("\(shownRR) RR")
-                                .font(.headline.monospacedDigit())
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .background(Color.chip)
-                        .clipShape(Capsule())
-
-                        // Same split as the Pick'em card and other players' profiles.
-                        HStack(spacing: 16) {
-                            rrBreakdownPill(label: "Pick'em", delta: pickemRRDelta)
-                            rrBreakdownPill(label: "DFS", delta: shownDfsRR)
-                            rrBreakdownPill(label: "Fantasy", delta: fantasyRRDelta)
-                        }
-                        .fixedSize()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(24)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
                     // Stats grid
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -1763,6 +1721,15 @@ struct ContentView: View {
                             color: .yellow
                         )
                     }
+
+                    Button { Haptics.light(); showAddFriend = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.2.fill")
+                            Text("Find friends. Start a rivalry.")
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right")
+                        }.padding(.horizontal, 16)
+                    }.buttonStyle(DuelPrimaryButtonStyle())
 
                     // Analytics
                     NavigationLink {
@@ -2614,6 +2581,13 @@ struct ContentView: View {
     private var addFriendSheet: some View {
         NavigationStack {
             VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    DuelEyebrow(text: "Build your circle", color: DuelStyle.lime)
+                    Text("Every friend is a rival.").font(.title2.weight(.heavy)).foregroundStyle(.white)
+                    Text("Find your people by username, then compete together.").font(.caption).foregroundStyle(.white.opacity(0.75))
+                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 16)
+
                 HStack {
                     TextField("Search by username...", text: $friendSearchText)
                         .textFieldStyle(.roundedBorder)
@@ -2648,7 +2622,8 @@ struct ContentView: View {
                     .padding(.top, 20)
                 } else {
                     List(friendSearchResults) { profile in
-                        HStack {
+                        HStack(spacing: 12) {
+                            DuelAvatar(name: profile.username, url: profile.avatarUrl.flatMap(URL.init(string:)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(profile.username)
                                     .font(.subheadline.weight(.medium))
@@ -2681,11 +2656,13 @@ struct ContentView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
 
                 Spacer()
             }
             .padding(.top, 8)
+            .background(DuelStyle.page)
             .navigationTitle("Add Friend")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3051,57 +3028,23 @@ struct ContentView: View {
     }
 
     private func profileStatCard(title: String, value: String, icon: String, color: Color) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(color)
-            Text(value)
-                .font(.title2.weight(.bold).monospacedDigit())
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: icon).foregroundStyle(color)
+                Spacer()
+                Text(title.uppercased()).font(.system(size: 9, weight: .heavy)).tracking(0.7).foregroundStyle(.secondary)
+            }
+            Text(value).font(.title.weight(.heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border))
     }
 
     // MARK: - Pick'em Sections
 
     private var rankHeroCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(profileName.isEmpty ? "Welcome to DuelFantasy" : "Welcome, \(profileName)")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Text("Pick winners. Earn RR. No real money.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                Spacer()
-                VStack(spacing: 2) {
-                    Text("\(shownRR)")
-                        .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white)
-                    Text("Total RR")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-            }
-        }
-        .padding(20)
-        .background(
-            LinearGradient(
-                colors: [brandPurple, Color(red: 0.05, green: 0.55, blue: 0.40)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: brandPurple.opacity(0.3), radius: 12, y: 6)
+        DuelPickemHero(name: profileName, rr: shownRR)
     }
 
     private var statsCard: some View {

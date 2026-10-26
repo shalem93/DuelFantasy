@@ -63,7 +63,9 @@ struct DFSLobbyView: View {
                             pendingInvitesSection
                         }
 
-                        // Main Slate section
+                        DFSPrivateContestsSection(viewModel: viewModel)
+
+                        DuelSectionHeading(title: "Take on the field", subtitle: "Public contests with players and bots")
 
                         // Evening Slate section
                         eveningSlateSection
@@ -77,8 +79,6 @@ struct DFSLobbyView: View {
                             enteredLineupsSection
                         }
 
-                        // Private contests (invite-code only, no bots)
-                        DFSPrivateContestsSection(viewModel: viewModel)
 
                         slateGamesSection
                         scoringSection
@@ -94,18 +94,7 @@ struct DFSLobbyView: View {
                 }
             }
         }
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-        )
+        .background(DuelStyle.page.ignoresSafeArea())
         .navigationDestination(isPresented: $viewModel.showLineupBuilder) {
             DFSLineupBuilderView(viewModel: viewModel)
         }
@@ -167,23 +156,26 @@ struct DFSLobbyView: View {
     // MARK: - Lineup Counter
 
     private var lineupCounterBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "ticket.fill")
-                .foregroundStyle(brandPurple)
-            Text("Lineups Today")
-                .font(.subheadline.weight(.medium))
-            Spacer()
-            Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(viewModel.canSubmitMoreLineups ? brandPurple : .red)
-            Text("10 RR each")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(12)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
+        VStack(alignment: .leading, spacing: 14) {
+            DuelEyebrow(text: "\(displaySportLabel(viewModel.sport)) / Daily fantasy", color: DuelStyle.lime)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Make your next move.").font(.title2.weight(.heavy)).foregroundStyle(.white)
+                    Text("Build a lineup. Take on the field.").font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay)")
+                        .font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(DuelStyle.lime)
+                    Text("LINEUPS TODAY").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "ticket.fill")
+                Text("10 RR per entry").fontWeight(.semibold)
+                Text("· No real money").foregroundStyle(.white.opacity(0.65))
+            }.font(.caption).foregroundStyle(.white)
+        }.padding(20).background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
     // MARK: - Pending Invites
@@ -380,8 +372,7 @@ struct DFSLobbyView: View {
         return Group {
             if !gameIDs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Single Game")
-                        .font(.headline)
+                    DuelSectionHeading(title: "Single game", subtitle: "One matchup. One MVP. Your lineup.")
 
                     ForEach(gameIDs, id: \.self) { gameID in
                         let gameTournaments = sgTournaments.filter { $0.gameID == gameID }
@@ -408,27 +399,21 @@ struct DFSLobbyView: View {
         let lineupsInSelected = selectedTournament.map { viewModel.lineupsInTournament($0.id) } ?? 0
         let canAddMore = lineupsInSelected < viewModel.maxLineupsPerTournament && viewModel.canSubmitMoreLineups
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .foregroundStyle(iconColor)
-                    Text(title)
-                        .font(.headline)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).font(.title3).foregroundStyle(iconColor)
+                    .frame(width: 42, height: 42).background(iconColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.title3.weight(.heavy))
+                    if let subtitle { Label(subtitle, systemImage: "clock").font(.caption).foregroundStyle(.secondary) }
                 }
-                Spacer()
-                if let t = selectedTournament {
-                    Text("$\(viewModel.formatSalary(t.salaryCap))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            if let t = selectedTournament {
+                HStack(spacing: 8) {
+                    Text("$\(viewModel.formatSalary(t.salaryCap)) salary cap")
+                    Text("·")
                     Text("\(t.lineupSize) players")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                }.font(.caption).foregroundStyle(.secondary)
             }
 
             // Size pills
@@ -450,11 +435,10 @@ struct DFSLobbyView: View {
                                     .foregroundStyle(.green)
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(isSelected ? brandPurple : Color.chip)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? DuelStyle.violet : Color.chip)
                         .foregroundStyle(isSelected ? .white : .primary)
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
                         .opacity(hasTournament ? 1 : 0.4)
                     }
                     .disabled(!hasTournament)
@@ -491,8 +475,8 @@ struct DFSLobbyView: View {
         }
         .padding(16)
         .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.border))
     }
 
     // MARK: - Single Game Card (with Size Picker)
@@ -545,11 +529,10 @@ struct DFSLobbyView: View {
                                     .foregroundStyle(.green)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(isSelected ? brandPurple : Color.chip)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? DuelStyle.violet : Color.chip)
                         .foregroundStyle(isSelected ? .white : .primary)
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
                         .opacity(hasTournament ? 1 : 0.4)
                     }
                     .disabled(!hasTournament)
@@ -585,8 +568,8 @@ struct DFSLobbyView: View {
         }
         .padding(14)
         .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.border))
     }
 
     /// Short label for field size

@@ -231,19 +231,21 @@ struct DFSContestView: View {
                                 selectedTab = tab
                             }
                         } label: {
-                            VStack(spacing: 6) {
+                            HStack(spacing: 7) {
+                                Image(systemName: tab == .today ? "square.grid.2x2.fill" : "ticket.fill")
                                 Text(tab.rawValue)
-                                    .font(.subheadline.weight(selectedTab == tab ? .bold : .medium))
-                                    .foregroundStyle(selectedTab == tab ? brandPurple : .secondary)
-                                Rectangle()
-                                    .fill(selectedTab == tab ? brandPurple : .clear)
-                                    .frame(height: 2)
                             }
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(selectedTab == tab ? DuelStyle.purple : .secondary)
+                            .background(selectedTab == tab ? Color.card : .clear, in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
                     }
                 }
+                .padding(4)
+                .background(Color.chip.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
 
@@ -265,8 +267,8 @@ struct DFSContestView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 8)
-                                        .background(selectedSport == sport ? brandPurple : Color(.systemGray5))
-                                        .foregroundStyle(selectedSport == sport ? .white : .secondary)
+                                        .background(selectedSport == sport ? DuelStyle.ink : Color.card)
+                                        .foregroundStyle(selectedSport == sport ? DuelStyle.lime : .secondary)
                                         .clipShape(Capsule())
                                 }
                             }
@@ -334,7 +336,7 @@ struct DFSContestView: View {
                     }
                 }
             }
-            .navigationTitle("DFS")
+            .navigationTitle("DFS Arena")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: DFSResult.self) { result in
                 DFSPastStandingsView(viewModel: viewModelForResult(result), result: result)

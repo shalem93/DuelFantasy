@@ -22,8 +22,6 @@ struct InviteFriendsSheet: View {
     @State private var isSending = false
     @FocusState private var searchFocused: Bool
 
-    private let brandPurple = Color(red: 0.38, green: 0.15, blue: 0.80)
-
     private var trimmedQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var friendIDs: Set<String> { Set(friends.map(\.id)) }
 
@@ -38,164 +36,152 @@ struct InviteFriendsSheet: View {
         return friends.filter { $0.username.localizedCaseInsensitiveContains(trimmedQuery) }
     }
 
+    @State private var sendError: String?
+
+    private var tournamentTitle: String {
+        viewModel.tournaments.first { $0.id == tournamentID }?.title ?? "DFS contest"
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                if isLoading, friends.isEmpty {
-                    HStack {
-                        ProgressView()
-                        Text("Loading friends…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DuelEyebrow(text: "Better with rivals", color: DuelStyle.lime)
+                        Text("Bring your people.").font(.title.weight(.black)).foregroundStyle(.white)
+                        Text(tournamentTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
+                        Text("Same contest. Your own bragging rights.").font(.caption).foregroundStyle(.white.opacity(0.65))
                     }
-                } else if let loadError, friends.isEmpty {
-                    Text(loadError)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
 
-                if !filteredFriends.isEmpty {
-                    Section("Friends") {
-                        ForEach(filteredFriends) { row($0) }
-                    }
-                } else if !isLoading, friends.isEmpty, trimmedQuery.isEmpty {
-                    Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("No friends yet")
-                                .font(.subheadline.weight(.semibold))
-                            Text("Search any username above to invite them.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                if !trimmedQuery.isEmpty {
-                    Section("All players") {
-                        if isSearching, otherResults.isEmpty {
-                            HStack {
-                                ProgressView()
-                                Text("Searching…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                    searchField
+                    if !selected.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(selected.values.sorted { $0.username < $1.username }) { profile in
+                                    Button { selected[profile.id] = nil } label: {
+                                        HStack(spacing: 6) {
+                                            Text(profile.username).lineLimit(1)
+                                            Image(systemName: "xmark.circle.fill")
+                                        }
+                                        .font(.caption.weight(.semibold)).padding(10)
+                                        .foregroundStyle(DuelStyle.purple)
+                                        .background(DuelStyle.purple.opacity(0.10), in: Capsule())
+                                    }
+                                    .disabled(isSending)
+                                    .accessibilityLabel("Remove \(profile.username) from invitations")
+                                }
                             }
-                        } else if otherResults.isEmpty {
-                            Text("No players named “\(trimmedQuery)”")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(otherResults) { row($0) }
                         }
                     }
-                }
-
-                // Picked from a search, then the query changed — keep them
-                // visible so the Send count never hides who it covers.
-                let hidden = selected.values
-                    .filter { p in !filteredFriends.contains(where: { $0.id == p.id }) && !otherResults.contains(where: { $0.id == p.id }) }
-                    .sorted { $0.username.lowercased() < $1.username.lowercased() }
-                if !hidden.isEmpty {
-                    Section("Selected") {
-                        ForEach(hidden) { row($0) }
+                    if isLoading, friends.isEmpty {
+                        HStack(spacing: 10) { ProgressView(); Text("Finding your friends…").font(.subheadline) }.padding(.vertical)
+                    } else if let loadError, friends.isEmpty {
+                        Text(loadError).font(.subheadline).foregroundStyle(.secondary)
                     }
-                }
+                    if !filteredFriends.isEmpty {
+                        DuelSectionHeading(title: "Your friends", subtitle: "Select the players you want to challenge")
+                        LazyVStack(spacing: 8) { ForEach(filteredFriends) { row($0) } }
+                    } else if !isLoading, friends.isEmpty, trimmedQuery.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Start your rivalry", systemImage: "person.2.fill").font(.headline)
+                            Text("Search a username to invite any player. They don't have to be on your friends list.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    if !trimmedQuery.isEmpty {
+                        DuelSectionHeading(title: "Find a rival")
+                        if trimmedQuery.count < 2 {
+                            Text("Enter at least two characters to search.").font(.subheadline).foregroundStyle(.secondary)
+                        } else if isSearching {
+                            ProgressView("Searching players…")
+                        } else if otherResults.isEmpty {
+                            Text("No other players found for “\(trimmedQuery)”.").font(.subheadline).foregroundStyle(.secondary)
+                        } else {
+                            LazyVStack(spacing: 8) { ForEach(otherResults) { row($0) } }
+                        }
+                    }
+                }.padding(20)
             }
-            .listStyle(.insetGrouped)
-            .scrollDismissesKeyboard(.interactively)
-            // Own field, not .searchable: an active system search hides the
-            // navigation bar, taking Cancel and Send with it.
-            .safeAreaInset(edge: .top, spacing: 0) { searchField }
-            .navigationTitle("Invite Players")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
+            .background(DuelStyle.page).scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    if let sendError { Text(sendError).font(.caption).foregroundStyle(.red) }
                     Button {
+                        searchFocused = false
                         isSending = true
+                        sendError = nil
+                        let ids = Array(selected.keys)
                         Task {
-                            await viewModel.sendInvites(tournamentID: tournamentID, friendIDs: Array(selected.keys))
+                            let sent = await viewModel.sendInvites(tournamentID: tournamentID, friendIDs: ids)
+                            alreadyInvitedIDs.formUnion(sent)
+                            for id in sent { selected[id] = nil }
                             isSending = false
-                            dismiss()
+                            if sent.count == ids.count { dismiss() }
+                            else { sendError = "Some invitations couldn't be sent. Try the remaining players again." }
                         }
                     } label: {
-                        if isSending {
-                            ProgressView()
-                        } else {
-                            Text("Send (\(selected.count))")
+                        HStack(spacing: 8) {
+                            if isSending { ProgressView().tint(.white) }
+                            else { Image(systemName: "paperplane.fill") }
+                            Text(isSending ? "Sending invitations…" : selected.isEmpty ? "Select players to invite" : "Send \(selected.count) \(selected.count == 1 ? "invite" : "invites")")
                         }
                     }
-                    .disabled(selected.isEmpty || isSending)
-                }
+                    .buttonStyle(DuelPrimaryButtonStyle()).disabled(selected.isEmpty || isSending)
+                }.padding(16).background(.regularMaterial)
             }
+            .navigationTitle("Invite players").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(isSending) } }
+            .interactiveDismissDisabled(isSending)
             .task { await loadData() }
             .task(id: trimmedQuery) { await runSearch(trimmedQuery) }
         }
     }
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search any username", text: $searchText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .focused($searchFocused)
-                .onSubmit { searchFocused = false }
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(DuelStyle.purple)
+            TextField("Find a player by username", text: $searchText)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search).focused($searchFocused).onSubmit { searchFocused = false }
+                .accessibilityLabel("Search players by username")
             if !searchText.isEmpty {
-                Button { searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+                Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(Capsule())
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color(.systemGroupedBackground))
+        .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(DuelStyle.border))
     }
 
-    @ViewBuilder
     private func row(_ profile: DFSProfileRecord) -> some View {
         let isSelected = selected[profile.id] != nil
-        let blocked = alreadyEnteredIDs.contains(profile.id) || alreadyInvitedIDs.contains(profile.id)
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.username)
-                    .font(.subheadline.weight(.medium))
-                Text("\(profile.rrScore ?? rrBaselineScore) RR")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if alreadyEnteredIDs.contains(profile.id) {
-                Text("Entered")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
-            } else if alreadyInvitedIDs.contains(profile.id) {
-                Text("Invited")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            } else {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isSelected ? brandPurple : .secondary)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !blocked else { return }
+        let entered = alreadyEnteredIDs.contains(profile.id)
+        let invited = alreadyInvitedIDs.contains(profile.id)
+        return Button {
             Haptics.light()
-            if isSelected {
-                selected[profile.id] = nil
-            } else {
-                selected[profile.id] = profile
-            }
+            if isSelected { selected[profile.id] = nil } else { selected[profile.id] = profile }
+        } label: {
+            HStack(spacing: 12) {
+                DuelAvatar(name: profile.username, url: profile.avatarUrl.flatMap(URL.init(string:)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(profile.username).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Text("\((profile.rrScore ?? rrBaselineScore).formatted()) RR").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if entered || invited {
+                    Text(entered ? "Entered" : "Invited").font(.caption.weight(.semibold)).foregroundStyle(DuelStyle.purple)
+                } else {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "plus.circle")
+                        .font(.title2).foregroundStyle(DuelStyle.purple)
+                }
+            }.padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(isSelected ? DuelStyle.purple : DuelStyle.border, lineWidth: isSelected ? 1.5 : 1))
         }
+        .buttonStyle(.plain).disabled(entered || invited || isSending)
+        .accessibilityLabel("\(profile.username), \(profile.rrScore ?? rrBaselineScore) RR, \(entered ? "already entered" : invited ? "already invited" : isSelected ? "selected" : "not selected")")
     }
 
     /// Runs `op` with a deadline so one stuck request can't pin the sheet.
@@ -249,6 +235,7 @@ struct InviteFriendsSheet: View {
         }()
         alreadyInvitedIDs = await invited
         alreadyEnteredIDs = await entered
+        selected = selected.filter { !alreadyInvitedIDs.contains($0.key) && !alreadyEnteredIDs.contains($0.key) }
     }
 
     private func runSearch(_ query: String) async {

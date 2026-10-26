@@ -88,6 +88,9 @@ struct DFSPlayerDetailView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     playerHeader
+                    if !isLoading {
+                        PlayerFormCard(scores: gameLogs.filter { $0.extraStats?["_LIVE"] != 1 }.map(\.fantasyPoints))
+                    }
                     if !newsItems.isEmpty {
                         PlayerNewsCard(items: newsItems)
                     }
@@ -132,18 +135,7 @@ struct DFSPlayerDetailView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(
-                LinearGradient(
-                    colors: [
-                        Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                        Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                        Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-            )
+            .background(DuelStyle.page.ignoresSafeArea())
             .navigationTitle(player.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -164,36 +156,8 @@ struct DFSPlayerDetailView: View {
 
     private var playerHeader: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 16) {
-                // Position badge
-                Text(player.position)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .background(brandPurple)
-                    .clipShape(Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(player.name)
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(.white)
-                        if let status = player.injuryStatus {
-                            Text(status)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(injuryColor(for: status))
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                        }
-                    }
-                    Text("\(player.team) • \(player.position)")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer()
-            }
+            PlayerIdentityHeading(playerID: player.id, name: player.name, team: player.team,
+                                  position: player.position, subtitle: player.injuryStatus.map { "Injury status: \($0)" })
 
             HStack(spacing: 20) {
                 VStack(spacing: 2) {
@@ -205,12 +169,12 @@ struct DFSPlayerDetailView: View {
                         .foregroundStyle(.white)
                 }
                 VStack(spacing: 2) {
-                    Text("PROJ")
+                    Text("AVG")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
-                    Text(String(format: "%.1f", player.projectedPoints))
+                    Text(isLoading ? "—" : averages.map { String(format: "%.1f", $0.fpts) } ?? "—")
                         .font(.headline.monospacedDigit())
-                        .foregroundStyle(brandPurple)
+                        .foregroundStyle(DuelStyle.lime)
                 }
                 Spacer()
 
@@ -237,16 +201,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(20)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.12, blue: 0.22),
-                    Color(red: 0.15, green: 0.20, blue: 0.35)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(DuelHeroBackground())
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
     }

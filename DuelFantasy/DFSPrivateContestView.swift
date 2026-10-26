@@ -25,43 +25,31 @@ struct DFSPrivateContestsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Private Contests")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    showJoin = true
-                } label: {
-                    Label("Join", systemImage: "person.badge.plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(brandPurple)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.2.fill").font(.title3).foregroundStyle(DuelStyle.purple)
+                        .frame(width: 42, height: 42).background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Friends. A field of your own.").font(.subheadline.weight(.heavy))
+                        Text("Private contests · Friends only · No bots").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Button {
-                    showCreate = true
-                } label: {
-                    Label("Create", systemImage: "plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(brandPurple)
-                        .clipShape(Capsule())
+                HStack(spacing: 10) {
+                    Button { showCreate = true } label: {
+                        Label("Challenge friends", systemImage: "plus")
+                    }.buttonStyle(DuelPrimaryButtonStyle())
+                    Button { showJoin = true } label: {
+                        Text("Join with code").font(.caption.weight(.bold))
+                            .frame(minHeight: 48).padding(.horizontal, 12)
+                            .foregroundStyle(DuelStyle.purple).background(DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    }.buttonStyle(.plain)
                 }
-            }
+            }.padding(16).background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.purple.opacity(0.18)))
 
             if sportFilteredContests.isEmpty {
-                HStack(spacing: 10) {
-                    Image(systemName: "lock.shield")
-                        .foregroundStyle(.secondary)
-                    Text("Create or join a private contest to play with friends — no bots.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Color.chip)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                EmptyView()
             } else {
                 VStack(spacing: 0) {
                     ForEach(sportFilteredContests) { contest in
@@ -194,56 +182,66 @@ struct DFSPrivateContestCreateSheet: View {
     }
 
     private var createForm: some View {
-        Form {
-            Section("Contest Name") {
-                TextField("e.g. Tuesday Night NBA", text: $name)
-                    .textInputAutocapitalization(.words)
-            }
-            Section("Slate") {
-                if eligibleTournaments.isEmpty {
-                    Text("No open slates available right now.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker("Parent slate", selection: $selectedTournamentID) {
-                        Text("Select a slate").tag(String?.none)
-                        ForEach(eligibleTournaments, id: \.id) { t in
-                            Text(t.title).tag(Optional(t.id))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 10) {
+                    DuelEyebrow(text: "Settle it on the scoreboard", color: DuelStyle.lime)
+                    Text("Your friends.\nYour contest.").font(.largeTitle.weight(.black)).foregroundStyle(.white)
+                    Text("Pick a slate, share the code, and see who builds the best lineup.")
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
+                VStack(alignment: .leading, spacing: 10) {
+                    DuelEyebrow(text: "01 / Name your contest")
+                    TextField("e.g. Sunday with the crew", text: $name)
+                        .textInputAutocapitalization(.words).padding(16)
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityLabel("Contest name")
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    DuelEyebrow(text: "02 / Choose a slate")
+                    if eligibleTournaments.isEmpty {
+                        Text("No open slates right now. Come back when the next slate is available.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(eligibleTournaments, id: \.id) { tournament in
+                            Button { selectedTournamentID = tournament.id; Haptics.light() } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(tournament.title).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                                        Text("Locks \(viewModel.lockTimeForTournament(tournament).formatted(date: .abbreviated, time: .shortened))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: selectedTournamentID == tournament.id ? "checkmark.circle.fill" : "circle")
+                                        .font(.title2).foregroundStyle(DuelStyle.purple)
+                                }.padding(16).background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(selectedTournamentID == tournament.id ? DuelStyle.purple : DuelStyle.border))
+                            }.buttonStyle(.plain)
+                            .accessibilityAddTraits(selectedTournamentID == tournament.id ? .isSelected : [])
                         }
                     }
-                    .pickerStyle(.navigationLink)
                 }
-            }
-            Section {
-                Text("Members will submit their normal DFS lineup to this slate. The private leaderboard shows only members — no bots.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if let err = viewModel.privateContestError {
-                Section { Text(err).font(.caption).foregroundStyle(.red) }
-            }
+                Label("A private leaderboard for your friends. Everyone builds their own lineup. No bots.", systemImage: "lock.shield")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(20)
         }
-        .navigationTitle("New Private Contest")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    Task { await create() }
-                } label: {
-                    if viewModel.isCreatingPrivateContest {
-                        ProgressView()
-                    } else {
-                        Text("Create")
+        .background(DuelStyle.page)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if let error = viewModel.privateContestError { Text(error).font(.caption).foregroundStyle(.red) }
+                Button { Task { await create() } } label: {
+                    HStack {
+                        if viewModel.isCreatingPrivateContest { ProgressView().tint(.white) }
+                        Text(viewModel.isCreatingPrivateContest ? "Creating contest…" : "Create & get invite code")
                     }
-                }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty
-                          || selectedTournamentID == nil
-                          || viewModel.isCreatingPrivateContest)
-            }
+                }.buttonStyle(DuelPrimaryButtonStyle())
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedTournamentID == nil || viewModel.isCreatingPrivateContest)
+            }.padding(16).background(.regularMaterial)
         }
+        .navigationTitle("Challenge friends").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(viewModel.isCreatingPrivateContest) } }
+        .interactiveDismissDisabled(viewModel.isCreatingPrivateContest)
     }
 
     private func create() async {
@@ -289,6 +287,10 @@ struct DFSPrivateContestCreateSheet: View {
             .buttonStyle(.bordered)
             .tint(brandPurple)
 
+            ShareLink(item: "Join my DuelFantasy contest: \(contest.name). Open DFS, tap Join with code, and enter \(contest.inviteCode).") {
+                Label("Share with friends", systemImage: "square.and.arrow.up")
+            }.buttonStyle(.borderedProminent).tint(DuelStyle.violet)
+
             Text("Share this code with friends. They can join from the DFS lobby.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -323,51 +325,44 @@ struct DFSPrivateContestJoinSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Invite Code") {
-                    TextField("e.g. K3X9PQ", text: $code)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.system(.title2, design: .monospaced))
-                        .kerning(4)
-                        .onChange(of: code) { _, newValue in
-                            // Normalize: uppercase + strip non-alphanum, cap at 6
-                            let cleaned = newValue.uppercased().filter { $0.isLetter || $0.isNumber }
-                            code = String(cleaned.prefix(6))
-                        }
-                }
-                Section {
-                    Text("Ask the contest creator for the 6-character invite code.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                if let err = viewModel.privateContestError {
-                    Section { Text(err).font(.caption).foregroundStyle(.red) }
-                }
-            }
-            .navigationTitle("Join Private Contest")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        Task {
-                            if await viewModel.joinPrivateContestByCode(code) != nil {
-                                dismiss()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DuelEyebrow(text: "You're invited", color: DuelStyle.lime)
+                        Text("Game on.").font(.largeTitle.weight(.black)).foregroundStyle(.white)
+                        Text("Enter your friend's code to join their private leaderboard.")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                    }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
+                    VStack(alignment: .leading, spacing: 12) {
+                        DuelEyebrow(text: "Contest code")
+                        TextField("K3X9PQ", text: $code)
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            .font(.system(.largeTitle, design: .monospaced, weight: .bold)).tracking(5)
+                            .multilineTextAlignment(.center).padding(20)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.purple.opacity(0.25)))
+                            .accessibilityLabel("Contest invite code")
+                            .onChange(of: code) { _, value in
+                                code = String(value.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(6))
                             }
-                        }
-                    } label: {
-                        if viewModel.isJoiningPrivateContest {
-                            ProgressView()
-                        } else {
-                            Text("Join")
-                        }
+                        Text("Ask the contest creator for their invite code.").font(.caption).foregroundStyle(.secondary)
                     }
-                    .disabled(code.count < 4 || viewModel.isJoiningPrivateContest)
-                }
+                    if let error = viewModel.privateContestError { Text(error).font(.subheadline).foregroundStyle(.red) }
+                    Button {
+                        Task { if await viewModel.joinPrivateContestByCode(code) != nil { dismiss() } }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if viewModel.isJoiningPrivateContest { ProgressView().tint(.white) }
+                            Text(viewModel.isJoiningPrivateContest ? "Joining…" : "Join the contest")
+                            Image(systemName: "arrow.right")
+                        }
+                    }.buttonStyle(DuelPrimaryButtonStyle()).disabled(code.count < 4 || viewModel.isJoiningPrivateContest)
+                }.padding(20)
             }
+            .background(DuelStyle.page).navigationTitle("Join with code").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(viewModel.isJoiningPrivateContest) } }
+            .interactiveDismissDisabled(viewModel.isJoiningPrivateContest)
         }
     }
 }

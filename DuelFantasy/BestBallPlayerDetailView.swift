@@ -67,6 +67,9 @@ struct BestBallPlayerDetailSheet: View {
             ScrollView {
                 VStack(spacing: 16) {
                     header
+                    if !isLoading {
+                        PlayerFormCard(scores: selectedLogs.filter { $0.extraStats?["_LIVE"] != 1 }.map { fantasyPoints($0) })
+                    }
                     if !newsItems.isEmpty {
                         PlayerNewsCard(items: newsItems)
                     }
@@ -79,18 +82,7 @@ struct BestBallPlayerDetailSheet: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(
-                LinearGradient(
-                    colors: [
-                        Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                        Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                        Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-            )
+            .background(DuelStyle.page.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 if let onDraft {
                     Button {
@@ -178,25 +170,8 @@ struct BestBallPlayerDetailSheet: View {
         let total = logs.reduce(0.0) { $0 + fantasyPoints($1) }
         let bye = viewModel?.byeLabel(forTeam: player.team)
         return VStack(spacing: 14) {
-            HStack(spacing: 16) {
-                Text(player.position)
-                    .font(.system(size: player.position.count > 2 ? 15 : 20, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .background(brandPurple)
-                    .clipShape(Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(player.name)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text("\(player.team) • \(player.position)\(bye.map { " • Bye \($0)" } ?? "")")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer()
-            }
+            PlayerIdentityHeading(playerID: player.playerID, name: player.name, team: player.team,
+                                  position: player.position, subtitle: bye.map { "Bye week \($0)" })
             HStack(spacing: 20) {
                 headerStat("GP", isLoading ? "–" : "\(logs.count)", highlight: false)
                 headerStat("TOTAL", isLoading ? "–" : String(format: "%.1f", total), highlight: true)
@@ -208,16 +183,7 @@ struct BestBallPlayerDetailSheet: View {
             }
         }
         .padding(20)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.12, blue: 0.22),
-                    Color(red: 0.15, green: 0.20, blue: 0.35)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(DuelHeroBackground())
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
     }
