@@ -1909,13 +1909,6 @@ struct DFSContestView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
-                        // Invites across EVERY sport, not just the selected pill:
-                        // each sport's view model keeps its own list, so an EPL
-                        // invite was invisible unless the EPL pill was selected.
-                        let invitesAll = pendingInvitesAll
-                        if !invitesAll.isEmpty {
-                            crossSportInvitesSection(invitesAll)
-                        }
                         Text("Active Contests")
                             .font(.headline)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2335,98 +2328,56 @@ struct DFSContestView: View {
     private var invitesBanner: some View {
         let invites = pendingInvitesAll
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "envelope.badge.fill")
-                    .foregroundStyle(.white, .red)
-                Text(invites.count == 1 ? "You're invited!" : "You have \(invites.count) invites")
-                    .font(.subheadline.weight(.bold))
+            ForEach(invites.prefix(1), id: \.1.id) { vm, invite in
+                inviteCard(invite, viewModel: vm)
             }
-            ForEach(invites.prefix(3), id: \.1.id) { vm, invite in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(vm.remoteProfileNames[invite.inviterID] ?? "A friend") invited you")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Text(vm.inviteTitle(for: invite))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+            if invites.count > 1 {
+                Button {
+                    selectedTab = .myContests
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("View all \(invites.count) invites")
+                        Image(systemName: "arrow.right")
                     }
-                    Spacer(minLength: 8)
-                    Button { joinInvite(invite) } label: {
-                        Text("Build Lineup")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(brandPurple).foregroundStyle(.white).clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Button { Task { await vm.declineInvite(invite) } } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(6)
-                    }
-                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DuelStyle.purple)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
                 }
-            }
-            if invites.count > 3 {
-                Text("+\(invites.count - 3) more under My Contests")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(brandPurple.opacity(0.10))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(brandPurple.opacity(0.35), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
     }
 
+    private func inviteCard(_ invite: DFSTournamentInviteRecord, viewModel vm: DFSViewModel) -> some View {
+        DFSInviteCard(
+            inviterName: vm.remoteProfileNames[invite.inviterID] ?? "A friend",
+            contestTitle: vm.inviteTitle(for: invite),
+            onJoin: {
+                selectedTab = .today
+                joinInvite(invite)
+            },
+            onDecline: { Task { await vm.declineInvite(invite) } }
+        )
+    }
+
     private func crossSportInvitesSection(_ invites: [(DFSViewModel, DFSTournamentInviteRecord)]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "envelope.fill").foregroundStyle(.red)
-                Text("Invites").font(.headline)
-                Spacer()
+                DuelSectionHeading(title: "Invites")
                 Text("\(invites.count)")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(.red).foregroundStyle(.white).clipShape(Capsule())
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(DuelStyle.purple)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(DuelStyle.purple.opacity(0.10), in: Capsule())
             }
             ForEach(invites, id: \.1.id) { vm, invite in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.remoteProfileNames[invite.inviterID] ?? "Friend")
-                            .font(.subheadline.weight(.medium))
-                        Text(vm.inviteTitle(for: invite))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    Button {
-                        selectedTab = .today
-                        joinInvite(invite)
-                    } label: {
-                        Text("Join")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(brandPurple).foregroundStyle(.white).clipShape(Capsule())
-                    }
-                    Button { Task { await vm.declineInvite(invite) } } label: {
-                        Image(systemName: "xmark").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(10)
-                .background(Color.red.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                inviteCard(invite, viewModel: vm)
             }
         }
-        .padding(12)
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
-        .padding(.horizontal, 16)
     }
 
     private func lockedContestCard(tournament: DFSTournament, lineupNumber: Int = 1, viewModel vm: DFSViewModel) -> some View {
@@ -2847,7 +2798,7 @@ struct DFSContestView: View {
         }()
         return ZStack {
             nbaGradientBackground
-            if allHistory.isEmpty && allPrivates.isEmpty && !hasAnyActiveEntry {
+            if allHistory.isEmpty && allPrivates.isEmpty && !hasAnyActiveEntry && pendingInvitesAll.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "trophy")
                         .font(.system(size: 44))
@@ -2877,6 +2828,10 @@ struct DFSContestView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 16) {
+                        if !pendingInvitesAll.isEmpty {
+                            crossSportInvitesSection(pendingInvitesAll)
+                        }
+
                         // Active contest cards for each entered tournament per sport
                         ForEach(allActiveEntries, id: \.id) { entry in
                             inProgressContestCard(entry)

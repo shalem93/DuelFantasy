@@ -58,22 +58,19 @@ struct DFSLobbyView: View {
                         // Lineup counter
                         lineupCounterBanner
 
-                        // Pending tournament invites from friends
-                        if !viewModel.pendingInvites.isEmpty {
-                            pendingInvitesSection
+                        // Cross-sport invites are shown once by DFSContestView.
+                        // Only introduce classic slates when one is still enterable.
+                        if !classicSlateGroups.isEmpty {
+                            DuelSectionHeading(title: "Take on the field", subtitle: "Public contests with players and bots")
+                            eveningSlateSection
                         }
-
-                        DFSPrivateContestsSection(viewModel: viewModel)
-
-                        DuelSectionHeading(title: "Take on the field", subtitle: "Public contests with players and bots")
-
-                        // Evening Slate section
-                        eveningSlateSection
 
                         // Single Game section
                         singleGameSection
                             .onAppear { mergeKnownStartTimes() }
                             .onChange(of: viewModel.slateGames) { mergeKnownStartTimes() }
+
+                        DFSPrivateContestsSection(viewModel: viewModel)
 
                         if !viewModel.enteredTournamentIDs.isEmpty {
                             enteredLineupsSection
@@ -156,101 +153,24 @@ struct DFSLobbyView: View {
     // MARK: - Lineup Counter
 
     private var lineupCounterBanner: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DuelEyebrow(text: "\(displaySportLabel(viewModel.sport)) / Daily fantasy", color: DuelStyle.lime)
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Make your next move.").font(.title2.weight(.heavy)).foregroundStyle(.white)
-                    Text("Build a lineup. Take on the field.").font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay)")
-                        .font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(DuelStyle.lime)
-                    Text("LINEUPS TODAY").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            HStack(spacing: 6) {
-                Image(systemName: "ticket.fill")
-                Text("10 RR per entry").fontWeight(.semibold)
-                Text("· No real money").foregroundStyle(.white.opacity(0.65))
-            }.font(.caption).foregroundStyle(.white)
-        }.padding(20).background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
-    }
-
-    // MARK: - Pending Invites
-
-    private var pendingInvitesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "envelope.fill")
-                    .foregroundStyle(.orange)
-                Text("Tournament Invites")
-                    .font(.headline)
-                Spacer()
-                Text("\(viewModel.pendingInvites.count)")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(.orange)
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-            }
-            ForEach(viewModel.pendingInvites) { invite in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.remoteProfileNames[invite.inviterID] ?? "Friend")
-                            .font(.subheadline.weight(.medium))
-                        Text(tournamentTitleForInvite(invite))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Button {
-                        Task {
-                            await viewModel.acceptInvite(invite)
-                            // Navigate to the tournament's lineup builder
-                            if let t = viewModel.tournaments.first(where: { $0.id == invite.tournamentID }) {
-                                viewModel.selectTournament(t.id)
-                                viewModel.editingLineupNumber = nil
-                                viewModel.showLineupBuilder = true
-                            }
-                        }
-                    } label: {
-                        Text("Join")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(brandPurple)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                    }
-                    Button {
-                        Task { await viewModel.declineInvite(invite) }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(10)
-                .background(Color.orange.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
+        HStack(spacing: 10) {
+            Image(systemName: "ticket.fill")
+                .font(.subheadline)
+                .foregroundStyle(DuelStyle.purple)
+            Text("Lineups today")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 4)
+            Text("\(viewModel.totalLineupsToday)/\(viewModel.maxLineupsPerDay)")
+                .font(.subheadline.weight(.heavy).monospacedDigit())
+                .foregroundStyle(DuelStyle.purple)
+            Text("· 10 RR each")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-    }
-
-    private func tournamentTitleForInvite(_ invite: DFSTournamentInviteRecord) -> String {
-        if let t = viewModel.tournaments.first(where: { $0.id == invite.tournamentID }) {
-            return t.title
-        }
-        // Extract a readable title from the tournament ID (e.g. "nba-20260507-main-2000")
-        return invite.tournamentID
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Classic Slate Sections (Main + window slates, chronological)

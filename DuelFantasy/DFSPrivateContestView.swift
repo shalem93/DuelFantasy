@@ -30,23 +30,28 @@ struct DFSPrivateContestsSection: View {
                     Image(systemName: "person.2.fill").font(.title3).foregroundStyle(DuelStyle.purple)
                         .frame(width: 42, height: 42).background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Friends. A field of your own.").font(.subheadline.weight(.heavy))
-                        Text("Private contests · Friends only · No bots").font(.caption).foregroundStyle(.secondary)
+                        Text("Private contests").font(.subheadline.weight(.bold))
+                        Text("A field of your own. Friends only.").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 10) {
                     Button { showCreate = true } label: {
-                        Label("Challenge friends", systemImage: "plus")
-                    }.buttonStyle(DuelPrimaryButtonStyle())
+                        Label("Create private", systemImage: "plus")
+                            .font(.caption.weight(.bold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(DuelStyle.purple)
+                            .background(DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    }.buttonStyle(.plain)
                     Button { showJoin = true } label: {
                         Text("Join with code").font(.caption.weight(.bold))
-                            .frame(minHeight: 48).padding(.horizontal, 12)
-                            .foregroundStyle(DuelStyle.purple).background(DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(DuelStyle.purple)
+                            .background(DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }.buttonStyle(.plain)
                 }
             }.padding(16).background(Color.card, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.purple.opacity(0.18)))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(DuelStyle.border))
 
             if sportFilteredContests.isEmpty {
                 EmptyView()
