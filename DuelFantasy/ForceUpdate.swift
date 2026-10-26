@@ -188,7 +188,7 @@ struct ForceUpdateView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
-                        .background(.white)
+                        .background(Color.card)
                         .foregroundStyle(brandPurple)
                         .clipShape(Capsule())
                 }

@@ -14,6 +14,8 @@ struct GameOnApp: App {
     let persistenceController = PersistenceController.shared
     @StateObject private var auth = AuthViewModel()
     @Environment(\.scenePhase) private var scenePhase
+    /// Profile → Preferences → Dark Mode. Off keeps the light look.
+    @AppStorage("dark_mode") private var darkMode = false
 
     init() {
         // Drop any oversized legacy blobs out of UserDefaults BEFORE anything
@@ -36,13 +38,15 @@ struct GameOnApp: App {
             Group {
                 if auth.isAuthenticated {
                     ContentView()
+                        .preferredColorScheme(darkMode ? .dark : .light)
                 } else {
+                    // Sign-in is drawn in fixed light colors.
                     AuthView()
+                        .preferredColorScheme(.light)
                 }
             }
             .environmentObject(auth)
             .environment(\.managedObjectContext, persistenceController.container.viewContext)
-            .preferredColorScheme(.light)
             .onOpenURL { url in DeepLinkRouter.shared.handle(url) }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {

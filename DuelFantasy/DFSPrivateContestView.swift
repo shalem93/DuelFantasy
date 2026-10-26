@@ -76,7 +76,7 @@ struct DFSPrivateContestsSection: View {
                         }
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
@@ -478,8 +478,8 @@ struct DFSPrivateContestDetailView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
@@ -749,7 +749,7 @@ struct DFSPrivateContestDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -799,7 +799,7 @@ struct DFSPrivateContestDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -857,7 +857,7 @@ struct DFSPrivateContestDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }

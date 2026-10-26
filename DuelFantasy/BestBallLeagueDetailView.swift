@@ -387,7 +387,7 @@ struct BestBallLeagueDetailView: View {
                     }
                 }
                 .padding(16)
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -436,7 +436,7 @@ struct BestBallLeagueDetailView: View {
                     }
                 }
                 .padding(16)
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -491,7 +491,7 @@ struct BestBallLeagueDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(14)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
                 }
@@ -1332,7 +1332,7 @@ private struct CommishSettingsSheet: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white)
+            .background(Color.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
         }
@@ -1613,7 +1613,7 @@ struct BestBallLeadersView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(Color.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     HStack(spacing: 8) {
                         ForEach(Scope.allCases, id: \.self) { s in
@@ -1680,7 +1680,7 @@ struct BestBallLeadersView: View {
                         }
                     }
                 }
-                .background(Color.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
                 .padding(.horizontal, 16)

@@ -29,8 +29,8 @@ struct TennisBracketLiveView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.97, blue: 0.94),
-                    Color(red: 0.96, green: 0.97, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.97, blue: 0.94),
+                    Color.wash(red: 0.96, green: 0.97, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -228,7 +228,7 @@ struct TennisBracketLiveView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -295,7 +295,7 @@ struct TennisBracketLiveView: View {
             }
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -401,7 +401,7 @@ struct TennisBracketLiveView: View {
             }
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
     }
@@ -459,7 +459,7 @@ struct TennisBracketLiveView: View {
             }
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 

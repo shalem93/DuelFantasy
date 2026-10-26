@@ -196,7 +196,7 @@ struct BestBallRosterView: View {
                                 }
                             }
                         }
-                        .background(.white)
+                        .background(Color.card)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                     }
@@ -269,7 +269,7 @@ struct BestBallRosterView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.white)
+        .background(Color.card)
     }
 
     private func onWeekChanged() {
@@ -335,7 +335,7 @@ struct BestBallRosterView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
-            .background(.white)
+            .background(Color.card)
             .onAppear {
                 // The week was changed elsewhere (the Matchup week picker)
                 // and the selected day is outside this strip.
@@ -409,7 +409,7 @@ struct BestBallRosterView: View {
             }
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -516,7 +516,7 @@ struct BestBallRosterView: View {
                 }
             }
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
         // Horizontal swipe pages the stat columns (chevrons in the header

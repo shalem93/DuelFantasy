@@ -43,9 +43,9 @@ struct PlayoffTiersLobbyView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -134,7 +134,7 @@ struct PlayoffTiersLobbyView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                                 .padding(12)
-                                .background(.white)
+                                .background(Color.card)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                                 .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
                             }
@@ -351,7 +351,7 @@ struct PlayoffTiersLobbyView: View {
                 playerRow(player: player, isSelected: player.id == selectedPlayerID, rank: index + 1)
             }
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -574,7 +574,7 @@ struct PlayoffTiersLobbyView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }

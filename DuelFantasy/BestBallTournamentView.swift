@@ -82,7 +82,7 @@ struct BBTLobbyView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(.white)
+                        .background(Color.card)
                         .foregroundStyle(brandPurple)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
@@ -121,7 +121,7 @@ struct BBTLobbyView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
     }
@@ -168,7 +168,7 @@ struct BBTLobbyView: View {
                     Divider().padding(.leading, 16)
                 }
             }
-            .background(.white)
+            .background(Color.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
         }
@@ -198,7 +198,7 @@ struct BBTLobbyView: View {
                 }
             }
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
     }
@@ -295,7 +295,7 @@ struct BBTEntryDetailView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity)
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -357,7 +357,7 @@ struct BBTEntryDetailView: View {
                         Divider().padding(.leading, 56)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
 
                 if !standing.weeklyPoints.isEmpty {
@@ -375,7 +375,7 @@ struct BBTEntryDetailView: View {
                             Divider().padding(.leading, 16)
                         }
                     }
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
@@ -509,7 +509,7 @@ struct BBTBuilderView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.white)
+        .background(Color.card)
     }
 
     private var rosterStrip: some View {
@@ -535,7 +535,7 @@ struct BBTBuilderView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
         }
-        .background(.white)
+        .background(Color.card)
     }
 
     private var filterChips: some View {
@@ -633,7 +633,7 @@ struct BBTBuilderView: View {
                         .buttonStyle(.plain)
                         .disabled(!selected && blocker != nil)
                     }
-                    .listRowBackground(selected ? brandPurple.opacity(0.06) : Color.white)
+                    .listRowBackground(selected ? brandPurple.opacity(0.06) : Color.card)
                 }
             }
             .listStyle(.plain)
@@ -673,6 +673,6 @@ struct BBTBuilderView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
     }
 }

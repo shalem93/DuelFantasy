@@ -1186,7 +1186,7 @@ struct ChatRoomView: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(.white)
+            .background(Color.card)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(isMine ? reactedBlue : Color(.systemGray3), lineWidth: 1.5)

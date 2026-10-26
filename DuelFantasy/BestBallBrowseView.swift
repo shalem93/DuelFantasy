@@ -308,7 +308,7 @@ struct BestBallBrowseView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(.white)
+                        .background(Color.card)
                         .foregroundStyle(brandPurple)
                         .clipShape(RoundedRectangle(cornerRadius: 13))
                         .overlay(
@@ -353,7 +353,7 @@ struct BestBallBrowseView: View {
         }
         .background(
             LinearGradient(
-                colors: [Color(red: 0.95, green: 0.94, blue: 1.00), Color(red: 0.97, green: 0.98, blue: 1.00)],
+                colors: [Color.wash(red: 0.95, green: 0.94, blue: 1.00), Color.wash(red: 0.97, green: 0.98, blue: 1.00)],
                 startPoint: .top, endPoint: .bottom
             )
             .ignoresSafeArea()
@@ -446,7 +446,7 @@ struct BestBallBrowseView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
         .padding(.horizontal, 24)
-        .background(.white.opacity(0.7))
+        .background(Color.card.opacity(0.7))
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
@@ -480,7 +480,7 @@ struct BestBallBrowseView: View {
             .background(
                 isSelected
                     ? AnyShapeStyle(LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    : AnyShapeStyle(Color.white)
+                    : AnyShapeStyle(Color.card)
             )
             .foregroundStyle(isSelected ? .white : .primary)
             .clipShape(Capsule())
@@ -591,7 +591,7 @@ struct BestBallBrowseView: View {
             }
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }

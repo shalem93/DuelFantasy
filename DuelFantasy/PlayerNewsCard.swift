@@ -61,7 +61,7 @@ struct PlayerNewsCard: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
     }

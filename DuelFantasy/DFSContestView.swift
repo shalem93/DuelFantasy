@@ -723,9 +723,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -767,9 +767,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -817,9 +817,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -861,9 +861,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -895,9 +895,9 @@ struct DFSContestView: View {
     private var mlbGradientBackground: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.93, green: 0.95, blue: 0.98),
-                Color(red: 0.95, green: 0.97, blue: 1.00),
-                Color(red: 0.98, green: 0.99, blue: 1.00)
+                Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -953,7 +953,7 @@ struct DFSContestView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.white)
+                            .background(Color.card)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                         }
@@ -1067,9 +1067,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1111,9 +1111,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1145,9 +1145,9 @@ struct DFSContestView: View {
     private var nhlGradientBackground: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.93, green: 0.95, blue: 0.98),
-                Color(red: 0.95, green: 0.96, blue: 1.00),
-                Color(red: 0.98, green: 0.99, blue: 1.00)
+                Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                Color.wash(red: 0.95, green: 0.96, blue: 1.00),
+                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -1208,7 +1208,7 @@ struct DFSContestView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.white)
+                            .background(Color.card)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                         }
@@ -1337,9 +1337,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.96, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.95, green: 0.96, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1381,9 +1381,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.96, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.95, green: 0.96, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1422,9 +1422,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.95, green: 0.93, blue: 0.93),
-                    Color(red: 0.97, green: 0.95, blue: 0.95),
-                    Color(red: 0.99, green: 0.98, blue: 0.98)
+                    Color.wash(red: 0.95, green: 0.93, blue: 0.93),
+                    Color.wash(red: 0.97, green: 0.95, blue: 0.95),
+                    Color.wash(red: 0.99, green: 0.98, blue: 0.98)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1466,9 +1466,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.95, green: 0.93, blue: 0.93),
-                    Color(red: 0.97, green: 0.95, blue: 0.95),
-                    Color(red: 0.99, green: 0.98, blue: 0.98)
+                    Color.wash(red: 0.95, green: 0.93, blue: 0.93),
+                    Color.wash(red: 0.97, green: 0.95, blue: 0.95),
+                    Color.wash(red: 0.99, green: 0.98, blue: 0.98)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1507,9 +1507,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.92, green: 0.93, blue: 0.96),
-                    Color(red: 0.94, green: 0.95, blue: 0.98),
-                    Color(red: 0.97, green: 0.98, blue: 0.99)
+                    Color.wash(red: 0.92, green: 0.93, blue: 0.96),
+                    Color.wash(red: 0.94, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.97, green: 0.98, blue: 0.99)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1551,9 +1551,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.92, green: 0.93, blue: 0.96),
-                    Color(red: 0.94, green: 0.95, blue: 0.98),
-                    Color(red: 0.97, green: 0.98, blue: 0.99)
+                    Color.wash(red: 0.92, green: 0.93, blue: 0.96),
+                    Color.wash(red: 0.94, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.97, green: 0.98, blue: 0.99)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1592,9 +1592,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.92, blue: 0.95),
-                    Color(red: 0.95, green: 0.94, blue: 0.97),
-                    Color(red: 0.98, green: 0.97, blue: 0.99)
+                    Color.wash(red: 0.93, green: 0.92, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.94, blue: 0.97),
+                    Color.wash(red: 0.98, green: 0.97, blue: 0.99)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1636,9 +1636,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.92, blue: 0.95),
-                    Color(red: 0.95, green: 0.94, blue: 0.97),
-                    Color(red: 0.98, green: 0.97, blue: 0.99)
+                    Color.wash(red: 0.93, green: 0.92, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.94, blue: 0.97),
+                    Color.wash(red: 0.98, green: 0.97, blue: 0.99)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1677,9 +1677,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1721,9 +1721,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1963,9 +1963,9 @@ struct DFSContestView: View {
                 .background(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.94, green: 0.98, blue: 0.95),
-                            Color(red: 0.95, green: 0.97, blue: 1.00),
-                            Color(red: 0.98, green: 0.99, blue: 1.00)
+                            Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                            Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                            Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -2013,9 +2013,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.96, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.95, blue: 0.98),
+                    Color.wash(red: 0.95, green: 0.96, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -2183,9 +2183,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -2215,7 +2215,7 @@ struct DFSContestView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
         .padding(.horizontal, 16)
@@ -2967,7 +2967,7 @@ struct DFSContestView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.white)
+                            .background(Color.card)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                         }
@@ -3286,9 +3286,9 @@ struct DFSContestView: View {
     private var nbaGradientBackground: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.94, green: 0.98, blue: 0.95),
-                Color(red: 0.95, green: 0.97, blue: 1.00),
-                Color(red: 0.98, green: 0.99, blue: 1.00)
+                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -3349,7 +3349,7 @@ struct DFSContestView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.white)
+                            .background(Color.card)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                         }
@@ -3505,7 +3505,7 @@ struct DFSContestView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -4138,9 +4138,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -4192,9 +4192,9 @@ struct DFSContestView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing

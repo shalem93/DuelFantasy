@@ -34,9 +34,9 @@ struct SoccerTiersGroupDetailView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.98, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.98, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -130,7 +130,7 @@ struct SoccerTiersGroupDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -186,7 +186,7 @@ struct SoccerTiersGroupDetailView: View {
                         .padding(.vertical, 10)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
@@ -292,7 +292,7 @@ struct SoccerTiersGroupDetailView: View {
                         .background(entry.isCurrentUser ? brandPurple.opacity(0.08) : .clear)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }

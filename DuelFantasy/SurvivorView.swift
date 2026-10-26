@@ -156,7 +156,7 @@ struct SurvivorLobbyView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
     }
@@ -395,7 +395,7 @@ struct SurvivorPoolView: View {
             Spacer()
         }
         .padding(10)
-        .background(.white.opacity(0.7))
+        .background(Color.card.opacity(0.7))
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
@@ -424,7 +424,7 @@ struct SurvivorPoolView: View {
             }
         }
         .padding(10)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
     }
@@ -528,7 +528,7 @@ struct SurvivorPoolView: View {
             }
         }
         .padding(12)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
     }

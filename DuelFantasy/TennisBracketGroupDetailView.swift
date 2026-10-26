@@ -32,8 +32,8 @@ struct TennisBracketGroupDetailView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.97, blue: 0.94),
-                    Color(red: 0.96, green: 0.97, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.97, blue: 0.94),
+                    Color.wash(red: 0.96, green: 0.97, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -95,7 +95,7 @@ struct TennisBracketGroupDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
@@ -126,7 +126,7 @@ struct TennisBracketGroupDetailView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
@@ -167,7 +167,7 @@ struct TennisBracketGroupDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
@@ -225,7 +225,7 @@ struct TennisBracketGroupDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 

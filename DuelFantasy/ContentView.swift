@@ -583,6 +583,7 @@ struct ContentView: View {
     /// props, 1st-half/F5 rows) — just game winners. A calmer view for
     /// users who find the full board overwhelming.
     @AppStorage("pickem_simple_mode") private var pickemSimpleMode: Bool = false
+    @AppStorage("dark_mode") private var darkMode: Bool = false
 
     private var winRate: Int {
         let total = wins + losses
@@ -746,9 +747,9 @@ struct ContentView: View {
     private var appBackground: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.94, green: 0.98, blue: 0.95),
-                Color(red: 0.95, green: 0.97, blue: 1.00),
-                Color(red: 0.98, green: 0.99, blue: 1.00)
+                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -1732,7 +1733,7 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(24)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -1765,7 +1766,7 @@ struct ContentView: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .padding(16)
-                        .background(.white)
+                        .background(Color.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                     }
@@ -1937,7 +1938,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2007,7 +2008,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2060,7 +2061,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2253,7 +2254,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2316,7 +2317,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2334,9 +2335,14 @@ struct ContentView: View {
                             }
                         }
                         .tint(brandPurple)
+                        Toggle(isOn: $darkMode) {
+                            Text("Dark Mode")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .tint(brandPurple)
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -2541,7 +2547,7 @@ struct ContentView: View {
                         detailRow(label: "Percentile", value: "\(Int((1.0 - Double(result.rank) / Double(max(1, result.totalEntries))) * 100))%")
                     }
                     .padding(16)
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
 
@@ -3043,7 +3049,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
     }
@@ -3106,7 +3112,7 @@ struct ContentView: View {
             .padding(.vertical, 10)
             .padding(.horizontal, 16)
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -3645,7 +3651,7 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -3693,7 +3699,7 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }

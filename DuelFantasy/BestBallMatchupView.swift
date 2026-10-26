@@ -125,7 +125,7 @@ private struct BestBallMatchupContent: View {
             }
         }
         .padding(20)
-        .background(.white)
+        .background(Color.card)
     }
 
     /// One side of the banner; tapping it opens that team's roster, the same
@@ -223,7 +223,7 @@ private struct BestBallMatchupContent: View {
                         if index < count - 1 { Divider() }
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
                 .padding(.horizontal, 16)
@@ -245,7 +245,7 @@ private struct BestBallMatchupContent: View {
                         }
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
                 .padding(.horizontal, 16)
@@ -387,7 +387,7 @@ private struct BestBallMatchupContent: View {
                 }
             }
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
         .padding(.horizontal, 16)
@@ -488,7 +488,7 @@ private struct BestBallMatchupContent: View {
                 }
             }
         }
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
         .padding(.horizontal, 16)

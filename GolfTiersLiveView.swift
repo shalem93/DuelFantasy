@@ -27,9 +27,9 @@ struct GolfTiersLiveView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.97, blue: 0.93),
-                    Color(red: 0.95, green: 0.98, blue: 0.95),
-                    Color(red: 0.98, green: 0.99, blue: 0.98)
+                    Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.98, green: 0.99, blue: 0.98)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -181,7 +181,7 @@ struct GolfTiersLiveView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -388,7 +388,7 @@ struct GolfTiersLiveView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             } else {
@@ -401,7 +401,7 @@ struct GolfTiersLiveView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
@@ -555,7 +555,7 @@ struct GolfTiersLiveView: View {
                             }
                         }
                     }
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
                     .padding(.horizontal, 16)
@@ -566,9 +566,9 @@ struct GolfTiersLiveView: View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.93, green: 0.97, blue: 0.93),
-                        Color(red: 0.95, green: 0.98, blue: 0.95),
-                        Color(red: 0.98, green: 0.99, blue: 0.98)
+                        Color.wash(red: 0.93, green: 0.97, blue: 0.93),
+                        Color.wash(red: 0.95, green: 0.98, blue: 0.95),
+                        Color.wash(red: 0.98, green: 0.99, blue: 0.98)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing

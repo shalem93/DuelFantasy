@@ -27,9 +27,9 @@ struct SoccerTiersLiveView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.93, green: 0.98, blue: 0.93),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.93, green: 0.98, blue: 0.93),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -184,7 +184,7 @@ struct SoccerTiersLiveView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
     }
@@ -359,7 +359,7 @@ struct SoccerTiersLiveView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             } else {
@@ -372,7 +372,7 @@ struct SoccerTiersLiveView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
-                .background(.white)
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
@@ -504,7 +504,7 @@ struct SoccerTiersLiveView: View {
                             }
                         }
                     }
-                    .background(.white)
+                    .background(Color.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
                     .padding(.horizontal, 16)
@@ -515,9 +515,9 @@ struct SoccerTiersLiveView: View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.93, green: 0.98, blue: 0.93),
-                        Color(red: 0.95, green: 0.97, blue: 1.00),
-                        Color(red: 0.98, green: 0.99, blue: 1.00)
+                        Color.wash(red: 0.93, green: 0.98, blue: 0.93),
+                        Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                        Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing

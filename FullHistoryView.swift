@@ -27,9 +27,9 @@ struct FullHistoryView: View {
     private var appBackground: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.94, green: 0.98, blue: 0.95),
-                Color(red: 0.95, green: 0.97, blue: 1.00),
-                Color(red: 0.98, green: 0.99, blue: 1.00)
+                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing

@@ -135,9 +135,9 @@ struct DFSPlayerDetailView: View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.94, green: 0.98, blue: 0.95),
-                        Color(red: 0.95, green: 0.97, blue: 1.00),
-                        Color(red: 0.98, green: 0.99, blue: 1.00)
+                        Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                        Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                        Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -269,7 +269,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -351,7 +351,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -397,7 +397,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -441,7 +441,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -483,7 +483,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -671,7 +671,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -851,7 +851,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -894,7 +894,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -918,7 +918,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -983,7 +983,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -1046,7 +1046,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -1103,7 +1103,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -1196,7 +1196,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
     }
@@ -1293,7 +1293,7 @@ struct DFSPlayerDetailView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
     }

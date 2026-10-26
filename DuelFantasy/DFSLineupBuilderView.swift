@@ -373,7 +373,7 @@ struct DFSLineupBuilderView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(.red)
-                            .background(.white)
+                            .background(Color.card)
                             .clipShape(Circle())
                             // 16pt glyph, 32pt target: a near miss landed on
                             // the badge's tap-to-MVP button underneath, which

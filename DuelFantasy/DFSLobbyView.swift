@@ -97,9 +97,9 @@ struct DFSLobbyView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.94, green: 0.98, blue: 0.95),
-                    Color(red: 0.95, green: 0.97, blue: 1.00),
-                    Color(red: 0.98, green: 0.99, blue: 1.00)
+                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
+                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
+                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -181,7 +181,7 @@ struct DFSLobbyView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
     }
@@ -248,7 +248,7 @@ struct DFSLobbyView: View {
             }
         }
         .padding(12)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -490,7 +490,7 @@ struct DFSLobbyView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
     }
@@ -753,16 +753,16 @@ struct DFSLobbyView: View {
                                 }
                                 Text(lastName)
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(isMVP ? .black : .primary)
+                                    .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 if let ds = displaySal {
                                     Text("$\(viewModel.formatSalary(ds))")
                                         .font(.system(size: 7, weight: .medium))
-                                        .foregroundStyle(isMVP ? .black.opacity(0.5) : .secondary)
+                                        .foregroundStyle(.secondary)
                                 } else if let team = player?.team {
                                     Text(team)
                                         .font(.system(size: 7, weight: .medium))
-                                        .foregroundStyle(isMVP ? .black.opacity(0.5) : .secondary)
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                             .frame(width: 56, height: 56)
@@ -798,7 +798,7 @@ struct DFSLobbyView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -822,7 +822,7 @@ struct DFSLobbyView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -883,7 +883,7 @@ struct DFSLobbyView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -1108,7 +1108,7 @@ struct DFSLobbyView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
@@ -1149,7 +1149,7 @@ struct DFSLobbyView: View {
             }
         }
         .padding(16)
-        .background(.white)
+        .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
