@@ -1730,6 +1730,14 @@ struct ContentView: View {
                         .padding(.vertical, 8)
                         .background(Color.chip)
                         .clipShape(Capsule())
+
+                        // Same split as the Pick'em card and other players' profiles.
+                        HStack(spacing: 16) {
+                            rrBreakdownPill(label: "Pick'em", delta: pickemRRDelta)
+                            rrBreakdownPill(label: "DFS", delta: shownDfsRR)
+                            rrBreakdownPill(label: "Fantasy", delta: fantasyRRDelta)
+                        }
+                        .fixedSize()
                     }
                     .frame(maxWidth: .infinity)
                     .padding(24)
