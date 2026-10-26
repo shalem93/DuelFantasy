@@ -1953,13 +1953,13 @@ nonisolated final class SupabaseService {
         return out
     }
 
-    /// One contest's metadata plus its player → position map (for slot
-    /// badges on a finished lineup), still without the bot field blob.
+    /// One contest's metadata plus its player → position and salary maps
+    /// (for a finished lineup's rows), still without the bot field blob.
     func fetchTournamentWithPositions(id: String, accessToken: String) async throws -> DFSTournamentRecord? {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournaments"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "id", value: "eq.\(id)"),
-            URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game,player_positions")
+            URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game,player_positions,player_salaries")
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
         let rows: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)

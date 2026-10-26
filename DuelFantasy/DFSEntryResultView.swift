@@ -163,9 +163,9 @@ struct DFSEntryResultView: View {
                         Text(name)
                             .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                             .lineLimit(1)
-                        if !compact, let sal = record.playerSalaries?[pid], sal > 0 {
+                        if let sal = salary(pid, in: record) {
                             Text("$\(sal.formatted())")
-                                .font(.caption2.monospacedDigit())
+                                .font(compact ? .system(size: 10).monospacedDigit() : .caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -186,6 +186,14 @@ struct DFSEntryResultView: View {
                 }
             }
         }
+    }
+
+    /// The entry's own salary, else the contest's price list (entries saved
+    /// before salaries were stored per lineup).
+    private func salary(_ pid: String, in record: DFSTournamentResultRecord) -> Int? {
+        if let sal = record.playerSalaries?[pid], sal > 0 { return sal }
+        if let sal = tournament?.playerSalaries?[pid], sal > 0 { return sal }
+        return nil
     }
 
     // MARK: - Standings
