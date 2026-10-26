@@ -115,6 +115,14 @@ struct AnalyticsView: View {
         if tournamentID.hasPrefix("wnba-") { return "WNBA" }
         if tournamentID.hasPrefix("mlb-") { return "MLB" }
         if tournamentID.hasPrefix("pga-") { return "PGA" }
+        if tournamentID.hasPrefix("nfl-") { return "NFL" }
+        if tournamentID.hasPrefix("cfb-") { return "NCAAF" }
+        if tournamentID.hasPrefix("nhl-") { return "NHL" }
+        if tournamentID.hasPrefix("ufc-") { return "UFC" }
+        if tournamentID.hasPrefix("nascar-") { return "NASCAR" }
+        if tournamentID.hasPrefix("epl-") { return "EPL" }
+        if tournamentID.hasPrefix("ucl-") { return "UCL" }
+        if tournamentID.hasPrefix("wc-") { return "WC" }
         return "Other"
     }
 
@@ -331,10 +339,14 @@ struct AnalyticsView: View {
             ForEach(filteredDFS) { result in
                 let sport = dfsResultSport(result.tournamentID)
                 let tournament = dfsTournaments[result.tournamentID]
-                let totalEntries = tournament?.totalEntries ?? 500
+                let totalEntries = tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID)
                 let title = tournament?.title
-                let date = result.createdAt ?? tournament?.lockTime
+                // Lock time is the contest's day; created_at moves on a regrade.
+                let date = tournament?.lockTime ?? result.createdAt
 
+                NavigationLink {
+                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken)
+                } label: {
                 HStack {
                     Image(systemName: dfsResultIcon(sport))
                         .font(.caption)
@@ -377,8 +389,14 @@ struct AnalyticsView: View {
                     Text("\(rr >= 0 ? "+" : "")\(rr)")
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(rr >= 0 ? brandPurple : .red)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
                 .padding(.vertical, 2)
+                .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -465,6 +483,9 @@ struct AnalyticsView: View {
         case "NBA", "NCAAM", "WNBA": return "basketball.fill"
         case "MLB": return "baseball.fill"
         case "PGA": return "figure.golf"
+        case "NFL", "NCAAF": return "football.fill"
+        case "NHL": return "hockey.puck.fill"
+        case "EPL", "UCL", "WC": return "soccerball"
         default: return "trophy.fill"
         }
     }
@@ -504,9 +525,12 @@ struct AnalyticsView: View {
             return all
         }()
 
-        async let tournamentsTask = try? SupabaseService.shared.fetchRecentTournaments(accessToken: accessToken)
-
-        let (picks, dfs, tournaments) = await (picksTask, dfsTask, tournamentsTask)
+        let (picks, dfs) = await (picksTask, dfsTask)
+        // Every contest in this history, not just the 200 most recent
+        // (older ones lost their titles and showed a 500-entry field).
+        let tournaments = try? await SupabaseService.shared.fetchTournaments(
+            ids: Array(Set(dfs.map(\.tournamentID))), accessToken: accessToken
+        )
         settledPicks = picks
         // Drop admin-deleted contests. The delete action adds the tid to
         // `DFSViewModel.excludedTournamentIDs` (which My Contests / dfsHistory
@@ -516,7 +540,7 @@ struct AnalyticsView: View {
         let excluded = DFSViewModel.excludedTournamentIDs
         dfsResults = excluded.isEmpty ? dfs : dfs.filter { !excluded.contains($0.tournamentID) }
         if let tournaments {
-            dfsTournaments = Dictionary(uniqueKeysWithValues: tournaments.map { ($0.id, $0) })
+            dfsTournaments = Dictionary(tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
 
         isLoading = false

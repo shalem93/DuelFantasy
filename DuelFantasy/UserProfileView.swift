@@ -244,10 +244,14 @@ struct UserProfileView: View {
                             ForEach(dfsTabResults.prefix(20)) { result in
                                 let sport = dfsResultSport(result.tournamentID)
                                 let tournament = dfsTournaments[result.tournamentID]
-                                let totalEntries = tournament?.totalEntries ?? 500
+                                let totalEntries = tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID)
                                 let title = tournament?.title
-                                let date = result.createdAt ?? tournament?.lockTime
+                                // Lock time is the contest's day; created_at moves on a regrade.
+                                let date = tournament?.lockTime ?? result.createdAt
 
+                                NavigationLink {
+                                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken)
+                                } label: {
                                 HStack {
                                     Image(systemName: dfsResultIcon(sport))
                                         .font(.caption)
@@ -287,8 +291,14 @@ struct UserProfileView: View {
                                     Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
                                         .font(.subheadline.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
                                 }
                                 .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
 
                             if dfsTabResults.count > 3 {
@@ -655,6 +665,11 @@ struct UserProfileView: View {
             || tournamentID.contains("tennis") { return "Tennis" }
         if tournamentID.hasPrefix("epl-") || tournamentID.hasPrefix("ucl-")
             || tournamentID.hasPrefix("wc-") || tournamentID.hasPrefix("soccer-") { return "Soccer" }
+        if tournamentID.hasPrefix("nfl-") { return "NFL" }
+        if tournamentID.hasPrefix("cfb-") { return "CFB" }
+        if tournamentID.hasPrefix("nhl-") { return "NHL" }
+        if tournamentID.hasPrefix("ufc-") { return "UFC" }
+        if tournamentID.hasPrefix("nascar-") { return "NASCAR" }
         return "DFS"
     }
 
@@ -665,6 +680,8 @@ struct UserProfileView: View {
         case "PGA", "Golf Tiers": return "figure.golf"
         case "Tennis": return "tennisball.fill"
         case "Soccer": return "soccerball"
+        case "NFL", "CFB": return "football.fill"
+        case "NHL": return "hockey.puck.fill"
         default: return "trophy.fill"
         }
     }
@@ -679,6 +696,9 @@ struct UserProfileView: View {
         case "PGA", "Golf Tiers": return .green
         case "Tennis": return .yellow
         case "Soccer": return .mint
+        case "NFL": return .brown
+        case "CFB": return .indigo
+        case "NHL": return .cyan
         default: return brandPurple
         }
     }
@@ -702,11 +722,14 @@ struct UserProfileView: View {
         async let fetchedDFS = SupabaseService.shared.fetchUserDFSHistory(
             userID: profile.id, accessToken: accessToken
         )
-        async let fetchedTournaments = SupabaseService.shared.fetchRecentTournaments(
-            accessToken: accessToken
-        )
         do {
-            let (settled, active, dfs, tournaments) = try await (fetchedSettled, fetchedActive, fetchedDFS, fetchedTournaments)
+            let (settled, active, dfs) = try await (fetchedSettled, fetchedActive, fetchedDFS)
+            // This player's own contests, not the 200 most recent: anything
+            // older lost its title and showed a made-up 500-entry field
+            // ("#1,955/500").
+            let tournaments = (try? await SupabaseService.shared.fetchTournaments(
+                ids: Array(Set(dfs.map(\.tournamentID))), accessToken: accessToken
+            )) ?? []
             settledPicks = settled
             // Filter out stale active picks older than 7 days — these are unsettleable
             // (the ESPN lookback is 7 days, so they'll never resolve).
