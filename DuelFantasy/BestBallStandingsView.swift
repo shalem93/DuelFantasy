@@ -88,11 +88,10 @@ struct BestBallStandingsView: View {
             .padding(16)
         }
         // Pull to refresh does what the Refresh Scores button does.
-        .refreshable {
+        .pullToRefresh {
             guard let league = viewModel.currentLeague, league.status == "active" else { return }
             let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
-            // Own task: a re-render mid-refresh cancels the gesture's task.
-            await Task { await refreshScores(league, weeksBehind: max(0, realWeek - league.currentWeek)) }.value
+            await refreshScores(league, weeksBehind: max(0, realWeek - league.currentWeek))
         }
         .task {
             // For dingers-only, fetch live HR data on load

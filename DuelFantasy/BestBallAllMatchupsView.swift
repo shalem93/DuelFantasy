@@ -33,7 +33,7 @@ struct BestBallAllMatchupsView: View {
                         matchupList(league)
                             .padding(16)
                     }
-                    .refreshable {
+                    .pullToRefresh {
                         do {
                             try await viewModel.refreshMatchupScores(leagueID: league.id)
                             refreshError = nil

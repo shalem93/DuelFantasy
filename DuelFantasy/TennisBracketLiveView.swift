@@ -77,7 +77,7 @@ struct TennisBracketLiveView: View {
             await viewModel.refreshLive()
             await viewModel.loadMyGroups()
         }
-        .refreshable {
+        .pullToRefresh {
             // Pull-to-refresh for explicit re-fetch.
             await viewModel.refreshLive()
             await viewModel.loadMyGroups()

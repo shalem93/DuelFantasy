@@ -15,7 +15,7 @@ struct SurvivorLobbyView: View {
         .navigationTitle("NFL Survivor")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.loadLobby() }
-        .refreshable { await viewModel.loadLobby() }
+        .pullToRefresh { await viewModel.loadLobby() }
     }
 
     private var content: some View {
@@ -182,7 +182,7 @@ struct SurvivorPoolView: View {
         .navigationTitle("\(fee) RR Survivor")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.loadPool(poolID) }
-        .refreshable { await viewModel.loadPool(poolID) }
+        .pullToRefresh { await viewModel.loadPool(poolID) }
         .alert("Join for \(fee) RR?", isPresented: $showJoinConfirm) {
             Button("Join", role: .none) {
                 Haptics.light()

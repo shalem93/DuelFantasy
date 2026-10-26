@@ -540,7 +540,7 @@ struct DFSPrivateContestDetailView: View {
             await viewModel.loadPrivateContestMembers(contestID: contest.id)
             await viewModel.loadPrivateContestLeaderboard(contest)
         }
-        .refreshable {
+        .pullToRefresh {
             if isPastContest {
                 async let box: Void = viewModel.loadPastTournamentBoxScores(tournamentId: contest.parentTournamentID)
                 async let sals: Void = viewModel.loadParentTournamentSalariesIfNeeded(parentTournamentID: contest.parentTournamentID)

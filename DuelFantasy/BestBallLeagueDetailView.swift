@@ -207,7 +207,7 @@ struct BestBallLeagueDetailView: View {
                 if let memberID = selectedMatchupMemberID ?? viewModel.myMemberID {
                     BestBallMatchupView(viewModel: viewModel, memberID: memberID,
                                         onShowAllMatchups: { showAllMatchups = true })
-                        .refreshable { await viewModel.refreshSelectedWeekScores() }
+                        .pullToRefresh { await viewModel.refreshSelectedWeekScores() }
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "sportscourt")
@@ -1694,7 +1694,7 @@ struct BestBallLeadersView: View {
         .task(id: leagueID) {
             await viewModel.loadLeagueLeaders(leagueID: leagueID)
         }
-        .refreshable {
+        .pullToRefresh {
             await viewModel.loadLeagueLeaders(leagueID: leagueID, force: true)
         }
         .onChange(of: viewModel.leagueLeaders) { _, _ in

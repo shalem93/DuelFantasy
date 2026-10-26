@@ -424,7 +424,7 @@ struct UserProfileView: View {
             await breakdown
             await survivor
         }
-        .refreshable {
+        .pullToRefresh {
             async let breakdown: () = loadRRBreakdown()
             async let survivor: () = loadSurvivorResults()
             await loadUserPicks()

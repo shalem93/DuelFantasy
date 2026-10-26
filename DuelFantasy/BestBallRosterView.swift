@@ -207,7 +207,7 @@ struct BestBallRosterView: View {
             // the whole view, the refresh action reached the horizontal
             // MON–SUN strip's ScrollView too, so the strip could be dragged
             // down out of its frame.
-            .refreshable { await viewModel.refreshSelectedWeekScores() }
+            .pullToRefresh { await viewModel.refreshSelectedWeekScores() }
         }
         .navigationTitle(memberName)
         .navigationBarTitleDisplayMode(.inline)

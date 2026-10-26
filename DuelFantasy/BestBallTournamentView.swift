@@ -35,7 +35,7 @@ struct BBTLobbyView: View {
             viewModel.startLivePolling()
         }
         .onDisappear { viewModel.stopLivePolling() }
-        .refreshable { await viewModel.loadAll(force: true) }
+        .pullToRefresh { await viewModel.loadAll(force: true) }
         .navigationDestination(isPresented: $showBuilder) {
             BBTBuilderView(viewModel: viewModel)
         }

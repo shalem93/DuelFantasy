@@ -235,7 +235,7 @@ struct DFSPastStandingsView: View {
                 }
             }
         }
-        .refreshable {
+        .pullToRefresh {
             if let tournamentId = result.tournamentId {
                 await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
             }
