@@ -174,9 +174,30 @@ struct BestBallLeagueDetailView: View {
             // shows inline progress for user-triggered scoring.
 
             // Segmented control
-            DuelSegmentedControl(options: LeagueTab.tabs(for: viewModel.currentLeague), selection: $selectedTab) { $0.rawValue }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            HStack(spacing: 0) {
+                ForEach(LeagueTab.tabs(for: viewModel.currentLeague), id: \.self) { tab in
+                    Button {
+                        Haptics.light()
+                        selectedTab = tab
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.caption.weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .foregroundStyle(selectedTab == tab ? DuelStyle.purple : .secondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if selectedTab == tab {
+                                    Capsule().fill(DuelStyle.purple).frame(height: 3).padding(.horizontal, 12)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
+                }
+            }
+            .padding(.horizontal, 8)
             .onChange(of: selectedTab) { _, newTab in
                 if newTab != .myMatchup {
                     selectedMatchupMemberID = nil
