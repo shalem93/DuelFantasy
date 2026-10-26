@@ -103,22 +103,7 @@ private struct BestBallMatchupContent: View {
     private var scoreBanner: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center) {
-                // Team 1
-                VStack(spacing: 4) {
-                    Text(viewModel.memberName(for: matchup.member1ID))
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(String(format: "%.1f", matchup.member1Score))
-                        .font(.system(size: 32, weight: .bold).monospacedDigit())
-                        .foregroundStyle(matchup.winnerID == matchup.member1ID ? brandPurple : .primary)
-                    if let ws = weekScore1 {
-                        let gamesPlayed = ws.playerPoints.count
-                        Text("\(gamesPlayed) games")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+                teamColumn(memberID: matchup.member1ID, score: matchup.member1Score, weekScore: weekScore1)
 
                 // VS divider
                 VStack(spacing: 4) {
@@ -136,26 +121,43 @@ private struct BestBallMatchupContent: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                // Team 2
-                VStack(spacing: 4) {
-                    Text(viewModel.memberName(for: matchup.member2ID))
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(String(format: "%.1f", matchup.member2Score))
-                        .font(.system(size: 32, weight: .bold).monospacedDigit())
-                        .foregroundStyle(matchup.winnerID == matchup.member2ID ? brandPurple : .primary)
-                    if let ws = weekScore2 {
-                        let gamesPlayed = ws.playerPoints.count
-                        Text("\(gamesPlayed) games")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+                teamColumn(memberID: matchup.member2ID, score: matchup.member2Score, weekScore: weekScore2)
             }
         }
         .padding(20)
         .background(.white)
+    }
+
+    /// One side of the banner; tapping it opens that team's roster, the same
+    /// screen a Standings row opens.
+    private func teamColumn(memberID: String, score: Double, weekScore: BestBallWeeklyScore?) -> some View {
+        NavigationLink {
+            BestBallRosterView(viewModel: viewModel, memberID: memberID)
+        } label: {
+            VStack(spacing: 4) {
+                HStack(spacing: 3) {
+                    Text(viewModel.memberName(for: memberID))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                Text(String(format: "%.1f", score))
+                    .font(.system(size: 32, weight: .bold).monospacedDigit())
+                    .foregroundStyle(matchup.winnerID == memberID ? brandPurple : .primary)
+                if let ws = weekScore {
+                    let gamesPlayed = ws.playerPoints.count
+                    Text("\(gamesPlayed) games")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows this team's roster")
     }
 
     // MARK: - Week Info Bar
