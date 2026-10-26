@@ -11,6 +11,8 @@ struct AnalyticsView: View {
     @State private var settledPicks: [SettledPickRecord] = []
     @State private var dfsResults: [DFSTournamentResultRecord] = []
     @State private var dfsTournaments: [String: DFSTournamentRecord] = [:]
+    @State private var bestBallRows: [BestBallProfileRow] = []
+    @State private var survivorRows: [SurvivorProfileRow] = []
     @State private var isLoading: Bool = true
 
     private var brandPurple: Color {
@@ -144,8 +146,18 @@ struct AnalyticsView: View {
 
     // MARK: - Computed DFS Data
 
+    /// Tiers, Brackets (and any Survivor row) share dfs_tournament_results
+    /// but belong to the Fantasy tab.
+    private func isFantasyResult(_ r: DFSTournamentResultRecord) -> Bool {
+        DFSViewModel.isFantasyModeTid(r.tournamentID.components(separatedBy: "#group-").first ?? r.tournamentID)
+    }
+
+    private var dfsOnlyResults: [DFSTournamentResultRecord] {
+        dfsResults.filter { !isFantasyResult($0) }
+    }
+
     private var dfsBySport: [String: [DFSTournamentResultRecord]] {
-        Dictionary(grouping: dfsResults) { dfsResultSport($0.tournamentID) }
+        Dictionary(grouping: dfsOnlyResults) { dfsResultSport($0.tournamentID) }
     }
 
     private var dfsSports: [String] {
@@ -154,8 +166,19 @@ struct AnalyticsView: View {
     }
 
     private var filteredDFS: [DFSTournamentResultRecord] {
-        if selectedDFSSport == "All" { return dfsResults }
+        if selectedDFSSport == "All" { return dfsOnlyResults }
         return dfsBySport[selectedDFSSport] ?? []
+    }
+
+    // MARK: - Computed Fantasy Data
+
+    /// Tiers / Bracket results, newest first. Survivor pools come from
+    /// their own tables (survivorRows), so a stray survivor- row is skipped.
+    private var tiersResults: [DFSTournamentResultRecord] {
+        dfsResults
+            .filter { isFantasyResult($0) && !$0.tournamentID.hasPrefix("survivor-") }
+            .sorted { (dfsTournaments[$0.tournamentID]?.lockTime ?? $0.createdAt ?? .distantPast)
+                    > (dfsTournaments[$1.tournamentID]?.lockTime ?? $1.createdAt ?? .distantPast) }
     }
 
     // MARK: - Body
@@ -165,6 +188,7 @@ struct AnalyticsView: View {
             Picker("Category", selection: $selectedTab) {
                 Text("Pick'em").tag(0)
                 Text("DFS").tag(1)
+                Text("Fantasy").tag(2)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
@@ -176,8 +200,10 @@ struct AnalyticsView: View {
                 Spacer()
             } else if selectedTab == 0 {
                 pickemContent
-            } else {
+            } else if selectedTab == 1 {
                 dfsContent
+            } else {
+                fantasyContent
             }
         }
         .background(appBackground.ignoresSafeArea())
@@ -405,6 +431,130 @@ struct AnalyticsView: View {
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
     }
 
+    // MARK: - Fantasy Content
+
+    private var fantasyContent: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if bestBallRows.isEmpty && survivorRows.isEmpty && tiersResults.isEmpty {
+                    emptyState(icon: "star.circle", message: "No fantasy data yet")
+                } else {
+                    fantasySummaryCard
+                    fantasyResultsList
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+    }
+
+    /// Settled RR only (a running league's buy-in isn't realized yet), so
+    /// it matches the Fantasy split on the profile.
+    private var fantasySummaryCard: some View {
+        let tiers = tiersResults
+        let leagues = bestBallRows.count + survivorRows.count + tiers.count
+        let wins = bestBallRows.filter { $0.isCompleted && $0.rank == 1 }.count
+            + survivorRows.filter { $0.isFinal && $0.isWinner }.count
+            + tiers.filter { $0.rank == 1 }.count
+        let rr = bestBallRows.compactMap(\.rrNet).reduce(0, +)
+            + survivorRows.compactMap(\.rrNet).reduce(0, +)
+            + tiers.reduce(0) { $0 + $1.rrDelta }
+
+        return HStack(spacing: 0) {
+            summaryStatView(title: "Leagues", value: "\(leagues)")
+            dividerLine
+            summaryStatView(title: "Wins", value: "\(wins)")
+            dividerLine
+            summaryStatView(title: "RR", value: "\(rr >= 0 ? "+" : "")\(rr)", valueColor: rr >= 0 ? .green : .red)
+        }
+        .padding(.vertical, 20)
+        .background(Color.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+    }
+
+    private var fantasyResultsList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Leagues & Contests")
+                .font(.headline)
+
+            ProfileFantasyLeagueRows(bestBall: bestBallRows, survivor: survivorRows)
+
+            ForEach(tiersResults) { result in
+                let tournament = dfsTournaments[result.tournamentID]
+                let date = tournament?.lockTime ?? result.createdAt
+                HStack {
+                    Image(systemName: fantasyModeIcon(result.tournamentID))
+                        .font(.caption)
+                        .foregroundStyle(brandPurple)
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(fantasyModeLabel(result.tournamentID))
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(brandPurple.opacity(0.15))
+                                .foregroundStyle(brandPurple)
+                                .clipShape(Capsule())
+                            if let title = tournament?.title {
+                                Text(title)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                        }
+                        HStack(spacing: 4) {
+                            if let total = tournament?.totalEntries, total > 0 {
+                                Text("#\(result.rank) of \(total)")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                            } else {
+                                Text("#\(result.rank)")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                            }
+                            if result.totalPoints > 0 {
+                                Text("\u{2022}")
+                                    .foregroundStyle(.tertiary)
+                                Text(String(format: "%.1f pts", result.totalPoints))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let date {
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer()
+                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(16)
+        .background(Color.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+    }
+
+    private func fantasyModeLabel(_ tid: String) -> String {
+        if tid.hasPrefix("nba-playoffs-") { return "NBA TIERS" }
+        if tid.hasPrefix("mlb-postseason-") { return "MLB TIERS" }
+        if tid.hasPrefix("world-cup-") { return "SOCCER TIERS" }
+        if tid.contains("-atp-") || tid.contains("-wta-") { return "TENNIS BRACKET" }
+        return "GOLF TIERS"
+    }
+
+    private func fantasyModeIcon(_ tid: String) -> String {
+        if tid.hasPrefix("nba-playoffs-") { return "basketball.fill" }
+        if tid.hasPrefix("mlb-postseason-") { return "baseball.fill" }
+        if tid.hasPrefix("world-cup-") { return "soccerball" }
+        if tid.contains("-atp-") || tid.contains("-wta-") { return "tennisball.fill" }
+        return "figure.golf"
+    }
+
     // MARK: - Shared Components
 
     private func sportPillSelector(sports: [String], selected: Binding<String>) -> some View {
@@ -525,6 +675,9 @@ struct AnalyticsView: View {
             return all
         }()
 
+        async let bestBallTask = ProfileFantasyLeagues.loadBestBall(userID: userID, accessToken: accessToken)
+        async let survivorTask = ProfileFantasyLeagues.loadSurvivor(userID: userID, accessToken: accessToken)
+
         let (picks, dfs) = await (picksTask, dfsTask)
         // Every contest in this history, not just the 200 most recent
         // (older ones lost their titles and showed a 500-entry field).
@@ -542,6 +695,10 @@ struct AnalyticsView: View {
         if let tournaments {
             dfsTournaments = Dictionary(tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
+
+        let (bestBall, survivor) = await (bestBallTask, survivorTask)
+        bestBallRows = bestBall ?? []
+        survivorRows = survivor ?? []
 
         isLoading = false
     }
