@@ -250,7 +250,7 @@ struct UserProfileView: View {
                                 let date = tournament?.lockTime ?? result.createdAt
 
                                 NavigationLink {
-                                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken)
+                                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName)
                                 } label: {
                                 HStack {
                                     Image(systemName: dfsResultIcon(sport))
@@ -739,8 +739,8 @@ struct UserProfileView: View {
                 guard let createdAt = pick.createdAt else { return false }
                 return now.timeIntervalSince(createdAt) < staleThreshold
             }
-            dfsResults = dfs
             dfsTournaments = Dictionary(tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            dfsResults = dfs.sortedByContestDate(dfsTournaments)
 
             if let rows = await ProfileFantasyLeagues.loadBestBall(userID: profile.id, accessToken: accessToken) {
                 bestBallResults = rows

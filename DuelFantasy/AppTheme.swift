@@ -23,6 +23,11 @@ extension Color {
 
     /// A pale page tint in light mode; in dark mode the same hue just above
     /// black, so the page gradients stay gradients behind light text.
+    /// Loading placeholders on a card: a shade darker than chip in light mode,
+    /// where systemGray6 on white barely shows.
+    static let skeleton = Color(uiColor: UIColor { traits in
+        (traits.userInterfaceStyle == .dark ? UIColor.systemGray4 : UIColor.systemGray5).resolvedColor(with: traits)
+    })
     static func wash(red: Double, green: Double, blue: Double) -> Color {
         func dark(_ c: Double) -> Double { 0.02 + max(0, c - 0.9) * 0.5 }
         return Color(light: Color(red: red, green: green, blue: blue),

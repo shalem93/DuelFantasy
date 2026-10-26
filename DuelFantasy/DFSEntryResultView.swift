@@ -10,6 +10,9 @@ struct DFSEntryResultView: View {
     /// dfs_tournament_results.id of the entry that was tapped.
     let entryID: String
     let accessToken: String
+    /// The tapped row's entry name, so the title doesn't read "Result" while
+    /// the contest loads.
+    var entryName: String? = nil
 
     @State private var tournament: DFSTournamentRecord?
     @State private var standings: [Standing] = []
@@ -40,8 +43,7 @@ struct DFSEntryResultView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if isLoading {
-                    ProgressView()
-                        .padding(.top, 60)
+                    loadingSkeleton
                 } else if let focused {
                     header(focused)
                     lineupCard(focused)
@@ -52,6 +54,10 @@ struct DFSEntryResultView: View {
                         .padding(.top, 40)
                 }
             }
+            // Full width in every state: a ScrollView hugs narrow content, and
+            // the lone loading spinner left the page background as a strip
+            // down the middle of the screen.
+            .frame(maxWidth: .infinity)
             .padding(16)
         }
         .background(
@@ -66,7 +72,7 @@ struct DFSEntryResultView: View {
             )
             .ignoresSafeArea()
         )
-        .navigationTitle(focused?.record.entryName ?? "Result")
+        .navigationTitle(focused?.record.entryName ?? entryName ?? "Result")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
@@ -112,15 +118,84 @@ struct DFSEntryResultView: View {
         }
         .foregroundStyle(.white)
         .padding(16)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.10, green: 0.12, blue: 0.22), Color(red: 0.15, green: 0.20, blue: 0.35)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(headerGradient)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+    }
+
+    private var headerGradient: LinearGradient {
+        LinearGradient(
+            colors: [Color(red: 0.10, green: 0.12, blue: 0.22), Color(red: 0.15, green: 0.20, blue: 0.35)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    // MARK: - Loading
+
+    /// The header and lineup cards' outline, pulsing, while the contest loads.
+    private var loadingSkeleton: some View {
+        VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    skeletonBar(width: 34, height: 14, onHeader: true)
+                    skeletonBar(width: 150, height: 14, onHeader: true)
+                    Spacer()
+                    skeletonBar(width: 72, height: 12, onHeader: true)
+                }
+                HStack(alignment: .bottom) {
+                    skeletonBar(width: 110, height: 32, onHeader: true)
+                    skeletonBar(width: 56, height: 14, onHeader: true)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 6) {
+                        skeletonBar(width: 72, height: 16, onHeader: true)
+                        skeletonBar(width: 48, height: 12, onHeader: true)
+                    }
+                }
+            }
+            .padding(16)
+            .background(headerGradient)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+
+            VStack(alignment: .leading, spacing: 0) {
+                skeletonBar(width: 64, height: 16)
+                    .padding(.bottom, 12)
+                let nameWidths: [CGFloat] = [130, 110, 150, 120, 100, 140, 125, 115]
+                ForEach(nameWidths.indices, id: \.self) { i in
+                    HStack(spacing: 10) {
+                        skeletonBar(width: 34, height: 20)
+                        VStack(alignment: .leading, spacing: 5) {
+                            skeletonBar(width: nameWidths[i], height: 12)
+                            skeletonBar(width: 46, height: 9)
+                        }
+                        Spacer()
+                        skeletonBar(width: 36, height: 12)
+                    }
+                    .padding(.vertical, 8)
+                    if i < nameWidths.count - 1 {
+                        Divider().padding(.leading, 44)
+                    }
+                }
+            }
+            .padding(16)
+            .background(Color.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        }
+        .phaseAnimator([false, true]) { content, dimmed in
+            content.opacity(dimmed ? 0.6 : 1)
+        } animation: { _ in
+            .easeInOut(duration: 0.8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading results")
+    }
+
+    private func skeletonBar(width: CGFloat, height: CGFloat, onHeader: Bool = false) -> some View {
+        RoundedRectangle(cornerRadius: min(5, height / 2))
+            .fill(onHeader ? Color.white.opacity(0.16) : Color.skeleton)
+            .frame(width: width, height: height)
     }
 
     // MARK: - Lineup

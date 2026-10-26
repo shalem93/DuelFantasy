@@ -371,7 +371,7 @@ struct AnalyticsView: View {
                 let date = tournament?.lockTime ?? result.createdAt
 
                 NavigationLink {
-                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken)
+                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName)
                 } label: {
                 HStack {
                     Image(systemName: dfsResultIcon(sport))
@@ -691,10 +691,11 @@ struct AnalyticsView: View {
         // the server, so without this filter the deleted contests — and their
         // unwanted RR — kept showing here.
         let excluded = DFSViewModel.excludedTournamentIDs
-        dfsResults = excluded.isEmpty ? dfs : dfs.filter { !excluded.contains($0.tournamentID) }
         if let tournaments {
             dfsTournaments = Dictionary(tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
+        dfsResults = (excluded.isEmpty ? dfs : dfs.filter { !excluded.contains($0.tournamentID) })
+            .sortedByContestDate(dfsTournaments)
 
         let (bestBall, survivor) = await (bestBallTask, survivorTask)
         bestBallRows = bestBall ?? []

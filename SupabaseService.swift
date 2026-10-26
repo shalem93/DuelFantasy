@@ -791,6 +791,19 @@ struct DFSTournamentResultRecord: Codable, Identifiable {
     }
 }
 
+extension Array where Element == DFSTournamentResultRecord {
+    /// Newest contest first, by the contest's lock time (the date each row
+    /// shows). The server returns save order, and a regrade re-saves an old
+    /// contest, so TK's profile ran Sep 13, Oct 25, Oct 20, Sep 13.
+    func sortedByContestDate(_ tournaments: [String: DFSTournamentRecord]) -> [DFSTournamentResultRecord] {
+        sorted {
+            let a = tournaments[$0.tournamentID]?.lockTime ?? $0.createdAt ?? .distantPast
+            let b = tournaments[$1.tournamentID]?.lockTime ?? $1.createdAt ?? .distantPast
+            return a != b ? a > b : ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
+        }
+    }
+}
+
 // MARK: - Playoff Tiers Records
 
 struct PlayoffTiersTournamentRecord: Codable {
