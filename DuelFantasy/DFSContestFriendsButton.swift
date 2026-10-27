@@ -5,36 +5,66 @@ struct DFSContestFriendsButton: View {
     let viewModel: DFSViewModel
     let tournamentIDs: [String]
     var onDark = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showFriends = false
     @State private var refreshError: String?
 
     private var friends: [DFSContestFriend] { viewModel.contestFriends.friends(in: tournamentIDs) }
-    private var loadKey: String { (viewModel.userID ?? "") + ":" + tournamentIDs.sorted().joined(separator: ",") }
+    private var loadKey: String {
+        (viewModel.userID ?? "") + ":" + String(viewModel.accessToken != nil) + ":" + tournamentIDs.sorted().joined(separator: ",")
+    }
+    private var title: String {
+        friends.count == 1 ? "\(friends[0].name) is entered" : "\(friends.count) friends entered"
+    }
+
+    private var subtitle: String {
+        tournamentIDs.count == 1 ? "In this tournament with you" : "In your entered contests"
+    }
 
     var body: some View {
-        Group {
+        // Keep a real container mounted while empty so the first load runs.
+        // A task on a Group containing no view never starts on the empty state.
+        VStack(spacing: 0) {
             if !friends.isEmpty {
                 Button {
                     Haptics.light()
                     showFriends = true
                 } label: {
-                    Label("\(friends.count)", systemImage: "person.2.fill")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(onDark ? DuelStyle.lime : DuelStyle.purple)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(onDark ? .white.opacity(0.12) : DuelStyle.purple.opacity(0.08), in: Capsule())
+                    HStack(spacing: 10) {
+                        HStack(spacing: -8) {
+                            ForEach(friends.prefix(3)) { friend in
+                                DuelAvatar(name: friend.name, size: 30, url: friend.avatarURL)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(onDark ? DuelStyle.ink : Color.card, lineWidth: 2))
+                            }
+                        }.accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.caption.weight(.bold)).lineLimit(2)
+                            Text(subtitle)
+                                .font(.caption2).foregroundStyle(onDark ? .white.opacity(0.75) : Color.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(onDark ? DuelStyle.lime : DuelStyle.purple)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .background(onDark ? .white.opacity(0.12) : DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(friends.count) \(friends.count == 1 ? "friend" : "friends") entered. View friends.")
+                .accessibilityLabel("\(title). \(subtitle). View friends.")
+                .accessibilityIdentifier("dfs-contest-friends")
             }
         }
         .task(id: loadKey) {
-            guard !tournamentIDs.isEmpty else { return }
+            guard !tournamentIDs.isEmpty, viewModel.accessToken != nil else { return }
+            await refresh(force: true)
             while !Task.isCancelled {
-                await refresh()
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                if scenePhase == .active { await refresh() }
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refresh(force: true) } }
         }
         .sheet(isPresented: $showFriends) {
             NavigationStack {

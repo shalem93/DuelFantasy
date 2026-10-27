@@ -2285,6 +2285,35 @@ nonisolated final class SupabaseService {
         }
     }
 
+    /// Both sides of a challenge remain available after it leaves the inbox.
+    /// Query only the viewer's relationships; submitted entries decide who is playing.
+    func fetchContestInvites(tournamentIDs: [String], userID: String, accessToken: String) async throws -> [DFSTournamentInviteRecord] {
+        var invites: [DFSTournamentInviteRecord] = []
+        let tournamentIDs = Array(Set(tournamentIDs)).sorted()
+        for start in stride(from: 0, to: tournamentIDs.count, by: 40) {
+            let ids = tournamentIDs[start..<min(start + 40, tournamentIDs.count)]
+            var offset = 0
+            while true {
+                var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_invites"), resolvingAgainstBaseURL: false)
+                components?.queryItems = [
+                    URLQueryItem(name: "tournament_id", value: "in.(\(ids.joined(separator: ",")))"),
+                    URLQueryItem(name: "or", value: "(inviter_id.eq.\(userID),invitee_id.eq.\(userID))"),
+                    URLQueryItem(name: "status", value: "in.(pending,accepted)"),
+                    URLQueryItem(name: "select", value: "id,tournament_id,inviter_id,invitee_id,status,created_at"),
+                    URLQueryItem(name: "order", value: "id.asc"),
+                    URLQueryItem(name: "limit", value: "1000"),
+                    URLQueryItem(name: "offset", value: "\(offset)")
+                ]
+                guard let url = components?.url else { throw URLError(.badURL) }
+                let page: [DFSTournamentInviteRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+                invites += page
+                guard page.count == 1000 else { break }
+                offset += page.count
+            }
+        }
+        return invites
+    }
+
     func fetchSentInvites(tournamentID: String, inviterID: String, accessToken: String) async throws -> [DFSTournamentInviteRecord] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_invites"), resolvingAgainstBaseURL: false)
         components?.queryItems = [

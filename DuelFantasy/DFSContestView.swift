@@ -4088,12 +4088,10 @@ struct DFSContestView: View {
                 }
             }
 
+            DFSContestFriendsButton(viewModel: vm, tournamentIDs: [entry.tournamentID], onDark: true)
             if upcoming {
-                HStack(spacing: 8) {
-                    DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
-                                              includeInstances: false, onDark: true)
-                    DFSContestFriendsButton(viewModel: vm, tournamentIDs: [entry.tournamentID], onDark: true)
-                }
+                DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
+                                          includeInstances: false, onDark: true)
             }
         }
         .padding(20)

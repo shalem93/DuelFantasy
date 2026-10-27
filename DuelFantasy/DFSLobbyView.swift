@@ -457,6 +457,7 @@ struct DFSLobbyView: View {
                     }
                 }.padding(.top, 4)
             }
+            DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournament.id])
             HStack(spacing: 8) {
                 if !isLocked {
                     Button {
@@ -467,7 +468,6 @@ struct DFSLobbyView: View {
                             .font(.caption.weight(.semibold)).frame(minHeight: 44)
                     }.foregroundStyle(brandPurple)
                 }
-                DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournament.id])
                 Spacer(minLength: 0)
                 if totalSalary > 0 {
                     VStack(alignment: .trailing, spacing: 2) {

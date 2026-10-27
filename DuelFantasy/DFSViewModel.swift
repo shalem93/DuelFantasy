@@ -406,7 +406,7 @@ final class DFSViewModel {
     private var queuedInviteResponses: [String: String] = [:]
     private var inviteResponseSyncTask: Task<Void, Never>?
     private var inviteResponseSyncID = UUID()
-    let contestFriends = DFSContestFriendsStore()
+    let contestFriends: DFSContestFriendsStore
 
     /// Entry records, rather than parent-contest markers, prove that a public
     /// lineup was saved. Filtering here also updates every inbox badge at once.
@@ -706,9 +706,11 @@ final class DFSViewModel {
     init(
         sport: String = "NBA",
         slateProvider: DFSSlateProvider? = nil,
-        scoringProvider: DFSLiveScoringProvider? = nil
+        scoringProvider: DFSLiveScoringProvider? = nil,
+        contestFriends: DFSContestFriendsStore? = nil
     ) {
         self.sport = sport
+        self.contestFriends = contestFriends ?? DFSContestFriendsStore()
         self.slateProvider = slateProvider ?? ConfiguredDFSSlateProvider()
         self.scoringProvider = scoringProvider ?? ESPNDFSLiveScoringProvider()
     }
@@ -7588,6 +7590,8 @@ final class DFSViewModel {
                 // The entry is saved — let the builder close now; standings
                 // and the field refresh in the background.
                 Task { [weak self] in
+                    try? await self?.contestFriends.load(tournamentIDs: [resolvedTournamentID],
+                        userID: userID, accessToken: token, force: true)
                     await self?.refreshRemoteEntries()
                     await self?.refreshLive()
                 }

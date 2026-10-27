@@ -11,6 +11,24 @@ struct DFSContestFriend: Identifiable {
 @MainActor
 @Observable
 final class DFSContestFriendsStore {
+    /// Injectable reads keep participation tests independent of real accounts.
+    struct Client {
+        var friendships: (String, String) async throws -> [FriendshipRecord]
+        var invites: ([String], String, String) async throws -> [DFSTournamentInviteRecord]
+        var participants: ([String], [String], String) async throws -> [DFSContestParticipant]
+        var profiles: ([String], String) async throws -> [DFSProfileRecord]
+
+        static let live = Client(
+            friendships: { try await SupabaseService.shared.fetchFriendships(userID: $0, accessToken: $1) },
+            invites: { try await SupabaseService.shared.fetchContestInvites(tournamentIDs: $0, userID: $1, accessToken: $2) },
+            participants: { try await SupabaseService.shared.fetchContestParticipants(tournamentIDs: $0, userIDs: $1, accessToken: $2) },
+            profiles: { try await SupabaseService.shared.fetchProfiles(userIDs: $0, accessToken: $1) })
+    }
+
+    private let client: Client
+    private var invites: [DFSTournamentInviteRecord] = []
+    init(client: Client? = nil) { self.client = client ?? .live }
+
     private var participants: [String: [DFSContestParticipant]] = [:]
     private var profiles: [DFSProfileRecord] = []
     private var friendIDs: Set<String> = []
@@ -27,6 +45,7 @@ final class DFSContestFriendsStore {
         friendshipsTask = nil
         friendshipsLoadedAt = .distantPast
         participants = [:]
+        invites = []
         profiles = []
         friendIDs = []
         ownerID = nil
@@ -37,18 +56,37 @@ final class DFSContestFriendsStore {
     func friends(in tournamentIDs: [String]) -> [DFSContestFriend] {
         Self.roster(participants: tournamentIDs.flatMap { participants[$0] ?? [] },
                     profiles: profiles, friendIDs: friendIDs, currentUserID: ownerID ?? "",
-                    tournamentIDs: Set(tournamentIDs))
+                    tournamentIDs: Set(tournamentIDs), invites: invites)
+    }
+
+    /// Challenge relationships are scoped to their exact contest and work in
+    /// both directions, including people invited through username search.
+    /// Invite status alone never proves that a lineup was submitted.
+    static func challengeContacts(_ invites: [DFSTournamentInviteRecord], currentUserID: String,
+                                  tournamentIDs: Set<String>) -> [String: Set<String>] {
+        let me = currentUserID.lowercased()
+        var contacts: [String: Set<String>] = [:]
+        for invite in invites where tournamentIDs.contains(invite.tournamentID)
+            && (invite.status == "pending" || invite.status == "accepted") {
+            let sender = invite.inviterID.lowercased(), recipient = invite.inviteeID.lowercased()
+            if sender == me, recipient != me { contacts[invite.tournamentID, default: []].insert(recipient) }
+            if recipient == me, sender != me { contacts[invite.tournamentID, default: []].insert(sender) }
+        }
+        return contacts
     }
 
     /// Deduplicate people and lineup numbers, but never combine a different
     /// small-field instance merely because it shares the same slate.
     static func roster(participants: [DFSContestParticipant], profiles: [DFSProfileRecord],
-                       friendIDs: Set<String>, currentUserID: String, tournamentIDs: Set<String>) -> [DFSContestFriend] {
+                       friendIDs: Set<String>, currentUserID: String, tournamentIDs: Set<String>,
+                       invites: [DFSTournamentInviteRecord] = []) -> [DFSContestFriend] {
         let accepted = Set(friendIDs.map { $0.lowercased() })
+        let contacts = challengeContacts(invites, currentUserID: currentUserID, tournamentIDs: tournamentIDs)
         var entriesByFriend: [String: Set<String>] = [:]
         for participant in participants {
             let uid = participant.userID.lowercased()
-            guard uid != currentUserID.lowercased(), accepted.contains(uid),
+            guard uid != currentUserID.lowercased(),
+                  accepted.contains(uid) || contacts[participant.tournamentID, default: []].contains(uid),
                   tournamentIDs.contains(participant.tournamentID) else { continue }
             entriesByFriend[uid, default: []].insert("\(participant.tournamentID):\(participant.lineupNumber ?? 1)")
         }
@@ -67,7 +105,7 @@ final class DFSContestFriendsStore {
         }
         let currentGeneration = generation
         let ids = Array(Set(tournamentIDs)).sorted().filter {
-            !loadingIDs.contains($0) && (force || Date().timeIntervalSince(loadedAt[$0] ?? .distantPast) >= 45)
+            !loadingIDs.contains($0) && (force || Date().timeIntervalSince(loadedAt[$0] ?? .distantPast) >= 25)
         }
         guard !ids.isEmpty else { return }
         loadingIDs.formUnion(ids)
@@ -76,7 +114,7 @@ final class DFSContestFriendsStore {
         if friendshipsTask == nil || Date().timeIntervalSince(friendshipsLoadedAt) >= 45 {
             friendshipsLoadedAt = Date()
             friendshipsTask = Task {
-                let rows = try await SupabaseService.shared.fetchFriendships(userID: userID, accessToken: accessToken)
+                let rows = try await client.friendships(userID, accessToken)
                 return Set(rows.filter { $0.status == "accepted" }.map {
                     ($0.requesterID.lowercased() == userID.lowercased() ? $0.addresseeID : $0.requesterID).lowercased()
                 })
@@ -88,12 +126,16 @@ final class DFSContestFriendsStore {
             if generation == currentGeneration { friendshipsTask = nil }
             throw error
         }
-        let entries = try await SupabaseService.shared.fetchContestParticipants(
-            tournamentIDs: ids, userIDs: Array(accepted).sorted(), accessToken: accessToken)
+        let fetchedInvites = try await client.invites(ids, userID, accessToken)
+        let contacts = Self.challengeContacts(fetchedInvites, currentUserID: userID, tournamentIDs: Set(ids))
+        let candidateIDs = accepted.union(contacts.values.flatMap { $0 })
+        let entries = try await client.participants(ids, Array(candidateIDs).sorted(), accessToken)
         let enteredIDs = Array(Set(entries.map { $0.userID.lowercased() }))
-        let fetchedProfiles = enteredIDs.isEmpty ? [] : try await SupabaseService.shared.fetchProfiles(userIDs: enteredIDs, accessToken: accessToken)
+        let fetchedProfiles = enteredIDs.isEmpty ? [] : try await client.profiles(enteredIDs, accessToken)
         guard generation == currentGeneration, !Task.isCancelled else { return }
         friendIDs = accepted
+        invites.removeAll { ids.contains($0.tournamentID) }
+        invites += fetchedInvites
         let updatedIDs = Set(fetchedProfiles.map { $0.id.lowercased() })
         profiles.removeAll { updatedIDs.contains($0.id.lowercased()) }
         profiles += fetchedProfiles
