@@ -4,6 +4,7 @@ struct BestBallMatchupView: View {
     @Bindable var viewModel: BestBallViewModel
     let memberID: String
     let onShowAllMatchups: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     private var brandPurple: Color {
         DuelStyle.purple
@@ -50,6 +51,13 @@ struct BestBallMatchupView: View {
         .navigationTitle("Week \(viewModel.selectedWeek) Matchup")
         .navigationBarTitleDisplayMode(.inline)
         .background(DuelStyle.page)
+        .task(id: "\(viewModel.matchupContextKey)|\(scenePhase)") {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await viewModel.refreshMatchupPresentation()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
     }
 }
 
@@ -57,6 +65,10 @@ private struct BestBallMatchupContent: View {
     @Bindable var viewModel: BestBallViewModel
     let matchup: BestBallMatchup
     @State private var detailPlayer: BBPlayerRef?
+    @State private var showProjectionInfo = false
+    @ScaledMetric(relativeTo: .caption) private var playerNameSize = 12.0
+    @ScaledMetric(relativeTo: .caption2) private var detailSize = 10.0
+    @ScaledMetric(relativeTo: .caption2) private var statSize = 10.5
 
     private var brandPurple: Color {
         DuelStyle.purple
@@ -71,11 +83,11 @@ private struct BestBallMatchupContent: View {
     }
 
     private var weekScore1: BestBallWeeklyScore? {
-        viewModel.weeklyScores.first(where: { $0.memberID == matchup.member1ID && $0.week == matchup.week })
+        viewModel.weeklyScores.first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == matchup.member1ID && $0.week == matchup.week })
     }
 
     private var weekScore2: BestBallWeeklyScore? {
-        viewModel.weeklyScores.first(where: { $0.memberID == matchup.member2ID && $0.week == matchup.week })
+        viewModel.weeklyScores.first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == matchup.member2ID && $0.week == matchup.week })
     }
 
     private var scoringSet1: Set<String> {
@@ -92,9 +104,19 @@ private struct BestBallMatchupContent: View {
             weekInfoBar
             positionComparison
             benchComparison
+            if ["NFL", "NBA"].contains(sport) {
+                Button { showProjectionInfo = true } label: {
+                    Label("About projections", systemImage: "info.circle").font(.caption).padding(12)
+                }.tint(brandPurple)
+            }
         }
         .sheet(item: $detailPlayer) { ref in
             BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
+        }
+        .alert("Projections & live estimates", isPresented: $showProjectionInfo) {
+            Button("Got it", role: .cancel) { }
+        } message: {
+            Text("NFL uses Sleeper's weekly player projections; NBA uses ESPN projected per-game stats and the week's schedule, scored with your league's rules. Live estimates add points earned to the pregame scoring pace for time remaining. They don't predict injuries, usage changes, overtime, or bonuses. Final points stay actual. A dash means data is unavailable.")
         }
     }
 
@@ -155,6 +177,10 @@ private struct BestBallMatchupContent: View {
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(matchup.winnerID == memberID ? DuelStyle.lime : .white)
+                if let forecast = viewModel.teamForecast(memberID: memberID, week: matchup.week) {
+                    Text("\(forecast.live ? "Live est." : "Proj") \(String(format: "%.1f", forecast.points))")
+                        .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(DuelStyle.lime)
+                }
                 if let ws = weekScore {
                     let playersScored = ws.playerPoints.count
                     Text("\(playersScored) players scored")
@@ -511,143 +537,85 @@ private struct BestBallMatchupContent: View {
         player1: (pick: BestBallPick, pts: Double)?,
         player2: (pick: BestBallPick, pts: Double)?
     ) -> some View {
-        HStack(spacing: 0) {
-            // Team 1 player — name anchored to the LEFT edge. Trailing
-            // alignment made short names hug the center chip, so an
-            // unpaired team-1 player ("Cody Gakpo  9.1  [FWD]  -")
-            // floated mid-row and read as the opponent's player.
-            if let p1 = player1 {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(p1.pick.playerName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Text("\(p1.pick.playerPosition) · \(p1.pick.playerTeam)")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { detailPlayer = BBPlayerRef(playerID: p1.pick.playerID, name: p1.pick.playerName, team: p1.pick.playerTeam, position: p1.pick.playerPosition) }
-
-                // Points box
-                Text(p1.pts > 0 ? String(format: "%.1f", p1.pts) : "-")
-                    .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(p1.pts > (player2?.pts ?? 0) ? brandPurple : .primary)
-                    .frame(width: 48, alignment: .trailing)
-                    .padding(.trailing, 4)
-            } else {
-                Spacer()
-                Text("-")
-                    .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
-                    .padding(.trailing, 4)
-            }
-
-            // Slot badge (center)
+        HStack(alignment: .top, spacing: 7) {
+            playerColumn(player1?.pick, memberID: matchup.member1ID, score: weekScore1,
+                         leading: true, highlighted: (player1?.pts ?? 0) > (player2?.pts ?? 0))
             Text(badge)
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 32, height: 20)
-                .background(Color(.systemGray))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-
-            // Team 2 player — name anchored to the RIGHT edge (mirror of team 1).
-            if let p2 = player2 {
-                Text(p2.pts > 0 ? String(format: "%.1f", p2.pts) : "-")
-                    .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(p2.pts > (player1?.pts ?? 0) ? brandPurple : .primary)
-                    .frame(width: 48, alignment: .leading)
-                    .padding(.leading, 4)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(p2.pick.playerName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Text("\(p2.pick.playerPosition) · \(p2.pick.playerTeam)")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .contentShape(Rectangle())
-                .onTapGesture { detailPlayer = BBPlayerRef(playerID: p2.pick.playerID, name: p2.pick.playerName, team: p2.pick.playerTeam, position: p2.pick.playerPosition) }
-            } else {
-                Text("-")
-                    .font(.system(size: 13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .leading)
-                    .padding(.leading, 4)
-                Spacer()
-            }
+                .font(.system(size: 8, weight: .heavy)).foregroundStyle(brandPurple)
+                .frame(width: 29, height: 23).background(brandPurple.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.top, 3)
+            playerColumn(player2?.pick, memberID: matchup.member2ID, score: weekScore2,
+                         leading: false, highlighted: (player2?.pts ?? 0) > (player1?.pts ?? 0))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10).padding(.vertical, 11)
     }
 
-    // MARK: - Bench Row
-
-    private func benchRow(player1: BestBallPick?, player2: BestBallPick?) -> some View {
-        let pts1 = player1.flatMap { weekScore1?.playerPoints[$0.playerID] } ?? 0
-        let pts2 = player2.flatMap { weekScore2?.playerPoints[$0.playerID] } ?? 0
-
-        return HStack(spacing: 0) {
-            // Team 1 — name anchored left (matches matchupRow)
-            if let p1 = player1 {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(p1.playerName)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text("\(p1.playerPosition) · \(p1.playerTeam)")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
+    private func playerColumn(_ pick: BestBallPick?, memberID: String, score: BestBallWeeklyScore?,
+                              leading: Bool, highlighted: Bool) -> some View {
+        Group {
+            if let pick {
+                let points = score?.playerPoints[pick.playerID]
+                let stats = score?.playerStats[pick.playerID] ?? [:]
+                let fixture = viewModel.matchupFixture(for: pick, week: matchup.week)
+                let forecast = viewModel.playerForecast(pick, memberID: memberID, week: matchup.week)
+                Button {
+                    detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.playerName,
+                                              team: pick.playerTeam, position: pick.playerPosition)
+                } label: {
+                    VStack(alignment: leading ? .leading : .trailing, spacing: 5) {
+                        HStack(alignment: .top, spacing: 4) {
+                            if !leading { playerPoints(points, forecast: forecast, highlighted: highlighted) }
+                            VStack(alignment: leading ? .leading : .trailing, spacing: 3) {
+                                Text(BestBallMatchupStats.shortName(pick.playerName))
+                                    .font(.system(size: playerNameSize, weight: .semibold)).foregroundStyle(.primary).lineLimit(2)
+                                Text("\(pick.playerPosition) · \(pick.playerTeam)")
+                                    .font(.system(size: detailSize)).foregroundStyle(.secondary).lineLimit(1)
+                            }.frame(minWidth: 0, maxWidth: .infinity, alignment: leading ? .leading : .trailing)
+                            if leading { playerPoints(points, forecast: forecast, highlighted: highlighted) }
+                        }
+                        if let fixture {
+                            Text("\(fixture.status(sport: sport)) \(fixture.matchup)")
+                                .font(.system(size: detailSize, weight: .medium))
+                                .foregroundStyle(fixture.state == "in" ? brandPurple : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if stats["_ST"] == 2 {
+                            Text("Final").font(.system(size: detailSize)).foregroundStyle(.secondary)
+                        }
+                        Text(BestBallMatchupStats.summary(sport: sport, position: pick.playerPosition, stats: stats) ?? "No stats yet")
+                            .font(.system(size: statSize)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .multilineTextAlignment(leading ? .leading : .trailing)
+                    .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { detailPlayer = BBPlayerRef(playerID: p1.playerID, name: p1.playerName, team: p1.playerTeam, position: p1.playerPosition) }
-
-                Text(pts1 > 0 ? String(format: "%.1f", pts1) : "-")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 40, alignment: .trailing)
+                .buttonStyle(.plain)
+                .accessibilityLabel(pick.playerName)
+                .accessibilityValue("\(points.map { String(format: "%.1f points", $0) } ?? "No points yet"). \(BestBallMatchupStats.summary(sport: sport, position: pick.playerPosition, stats: stats) ?? "No stats yet")")
+                .accessibilityHint("Opens player details and game logs")
             } else {
-                Spacer()
-                Text("")
-                    .frame(width: 40)
-            }
-
-            // Center spacer
-            Rectangle()
-                .fill(.clear)
-                .frame(width: 32)
-
-            // Team 2 — name anchored right (matches matchupRow)
-            if let p2 = player2 {
-                Text(pts2 > 0 ? String(format: "%.1f", pts2) : "-")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 40, alignment: .leading)
-
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(p2.playerName)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text("\(p2.playerPosition) · \(p2.playerTeam)")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .contentShape(Rectangle())
-                .onTapGesture { detailPlayer = BBPlayerRef(playerID: p2.playerID, name: p2.playerName, team: p2.playerTeam, position: p2.playerPosition) }
-            } else {
-                Text("")
-                    .frame(width: 40)
-                Spacer()
+                Text("—").font(.subheadline).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: leading ? .leading : .trailing)
+    }
+
+    private func playerPoints(_ points: Double?, forecast: BBPlayerForecast?, highlighted: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            Text(points.map { String(format: "%.1f", $0) } ?? "—")
+                .font(.system(size: 15, weight: .bold).monospacedDigit())
+                .foregroundStyle(highlighted ? brandPurple : .primary)
+            if let forecast {
+                Text(String(format: "%.1f", forecast.displayed))
+                    .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
+                Text(forecast.label).font(.system(size: 8)).foregroundStyle(.secondary)
+            }
+        }.fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func benchRow(player1: BestBallPick?, player2: BestBallPick?) -> some View {
+        matchupRow(badge: "BN", player1: player1.map { ($0, weekScore1?.playerPoints[$0.playerID] ?? 0) },
+                   player2: player2.map { ($0, weekScore2?.playerPoints[$0.playerID] ?? 0) })
     }
 
     // MARK: - Build Scoring Slots

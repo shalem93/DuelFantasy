@@ -6,6 +6,7 @@ struct BestBallRosterView: View {
     @State private var detailPlayer: BBPlayerRef? = nil
     /// One best_ball_team_viewed per visit.
     @State private var trackedView = false
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var brandPurple: Color {
@@ -27,14 +28,14 @@ struct BestBallRosterView: View {
     // Current week's scoring player IDs (the best-8 starters)
     private var scoringPlayerIDs: Set<String> {
         let weekScore = viewModel.weeklyScores
-            .first(where: { $0.memberID == memberID && $0.week == viewModel.selectedWeek })
+            .first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == memberID && $0.week == viewModel.selectedWeek })
         return Set(weekScore?.scoringPlayerIDs ?? [])
     }
 
     // Current week's total per-player points
     private var weeklyPlayerPoints: [String: Double] {
         viewModel.weeklyScores
-            .first(where: { $0.memberID == memberID && $0.week == viewModel.selectedWeek })?
+            .first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == memberID && $0.week == viewModel.selectedWeek })?
             .playerPoints ?? [:]
     }
 
@@ -51,14 +52,14 @@ struct BestBallRosterView: View {
     // Weekly stats
     private var weeklyPlayerStats: [String: [String: Double]] {
         viewModel.weeklyScores
-            .first(where: { $0.memberID == memberID && $0.week == viewModel.selectedWeek })?
+            .first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == memberID && $0.week == viewModel.selectedWeek })?
             .playerStats ?? [:]
     }
 
     // Matchup result for current week
     private var weekScore: BestBallWeeklyScore? {
         viewModel.weeklyScores
-            .first(where: { $0.memberID == memberID && $0.week == viewModel.selectedWeek })
+            .first(where: { $0.leagueID == viewModel.currentLeague?.id && $0.memberID == memberID && $0.week == viewModel.selectedWeek })
     }
 
     // Sorted roster: starters first, then bench. Within each group sort
@@ -198,6 +199,13 @@ struct BestBallRosterView: View {
         .background(DuelStyle.page)
         .sheet(item: $detailPlayer) { ref in
             BestBallPlayerDetailSheet(viewModel: viewModel, player: ref)
+        }
+        .task(id: "\(viewModel.matchupContextKey)|\(scenePhase)") {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await viewModel.refreshMatchupPresentation()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
         }
         .task {
             if !trackedView, let league = viewModel.currentLeague {
@@ -342,6 +350,11 @@ struct BestBallRosterView: View {
                     }
                 }
                 .padding(.trailing, 16)
+            }
+            if let forecast = viewModel.teamForecast(memberID: memberID, week: viewModel.selectedWeek) {
+                Text("\(forecast.live ? "Live week estimate" : "Projected week") \(String(format: "%.1f", forecast.points))")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(brandPurple)
+                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 16)
             }
             if !isDingersOnly, viewModel.currentLeague?.scoringMode == .normal,
                let ws = weekScore, let opponentID = ws.opponentMemberID {
@@ -648,6 +661,11 @@ struct BestBallRosterView: View {
         let stats = effectiveStats(for: pick.playerID)
         let labels = playerStatLabels(position: pick.playerPosition, isPitcher: isPitcher)
         let showingDaily = hasDailyDataForSelectedDate
+        let games = viewModel.fixtures(for: pick, week: viewModel.selectedWeek,
+                                        day: showingDaily ? viewModel.selectedDate : nil)
+        let freshFixture = games.first { $0.state == "in" } ?? games.first { $0.state == "pre" } ?? games.last
+        let forecast = viewModel.playerForecast(pick, memberID: memberID, week: viewModel.selectedWeek,
+                                                day: showingDaily ? viewModel.selectedDate : nil)
         // Use the slot label as the badge when the player is filling a
         // role that differs from their actual position (the FLEX/SFLEX
         // case for NFL). Position-specific slots stay color-coded by
@@ -674,10 +692,15 @@ struct BestBallRosterView: View {
                         if isDingersOnly, viewModel.isLoadingDingersHR && seasonHRTotals.isEmpty {
                             ProgressView()
                         } else {
-                            Text(isDingersOnly ? "\(Int(seasonHRTotals[pick.playerID] ?? 0))" : String(format: "%.1f", pts))
-                                .font(.subheadline.weight(.heavy).monospacedDigit())
-                                .foregroundStyle(isScoring ? brandPurple : .primary)
-                                .fixedSize()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(isDingersOnly ? "\(Int(seasonHRTotals[pick.playerID] ?? 0))" : String(format: "%.1f", pts))
+                                    .font(.subheadline.weight(.heavy).monospacedDigit())
+                                    .foregroundStyle(isScoring ? brandPurple : .primary)
+                                if let forecast {
+                                    Text("\(forecast.label) \(String(format: "%.1f", forecast.displayed))")
+                                        .font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }.fixedSize(horizontal: true, vertical: false)
                         }
                     }
                     HStack(spacing: 4) {
@@ -687,11 +710,16 @@ struct BestBallRosterView: View {
                             Image(systemName: "star.fill").font(.system(size: 7))
                                 .foregroundStyle(brandPurple).accessibilityLabel("In scoring lineup")
                         }
-                        if let fixture = viewModel.dayFixtures[pick.playerTeam] {
-                            Text("\(fixture.home ? "vs" : "@") \(fixture.opp)")
-                        }
-                        if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
-                            Text(status.text).foregroundStyle(status.live ? .red : .secondary)
+                        if let fixture = freshFixture {
+                            Text(fixture.matchup)
+                            Text(fixture.status(sport: sport)).foregroundStyle(fixture.state == "in" ? .red : .secondary)
+                        } else {
+                            if let fixture = viewModel.dayFixtures[pick.playerTeam] {
+                                Text("\(fixture.home ? "vs" : "@") \(fixture.opp)")
+                            }
+                            if let status = gameStatusText(team: pick.playerTeam, stats: stats) {
+                                Text(status.text).foregroundStyle(status.live ? .red : .secondary)
+                            }
                         }
                         Spacer(minLength: 0)
                         if showingDaily && weekPts != pts {

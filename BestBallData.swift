@@ -3850,7 +3850,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                                 json: json, prefix: prefix,
                                 eventID: fetch.gameID, leaguePath: leaguePath,
                                 restrictTo: restrictToPlayerIDs, session: self.session
-                            )
+                            ), available: !(json["boxscore"] as? [String: Any] ?? [:]).isEmpty,
+                            final: Self.summaryIsFinal(json)
                         )
                     }
 
@@ -3910,7 +3911,9 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                             }
                         }
                     }
-                    return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: entries)
+                    return BoxScoreResult(dateKey: fetch.dateKey, playerEntries: entries,
+                                          available: !playerGroups.isEmpty && !entries.isEmpty,
+                                          final: Self.summaryIsFinal(json))
                 }
             }
 
@@ -3945,7 +3948,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             playerPoints: totalPoints,
             playerStats: totalStats,
             dailyBreakdown: dailyBreakdown,
-            dailyStats: dailyStats
+            dailyStats: dailyStats,
+            isComplete: boardsAvailable && boxesAvailable
         )
     }
 
@@ -4239,7 +4243,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
         return state == "post"
     }
 
-    private nonisolated static func parseFootballSummaryEntries(
+    nonisolated static func parseFootballSummaryEntries(
         json: [String: Any], prefix: String, restrictTo: Set<String>?, dk: Bool = false
     ) -> [(fullID: String, fpts: Double, lookup: [String: Double])] {
         guard let boxscore = json["boxscore"] as? [String: Any],
@@ -4268,6 +4272,14 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                     var out = byID[fullID] ?? [:]
                     switch category {
                     case "passing":
+                        // Display-only completion/attempt counts; scoring still uses yards/TD/INT.
+                        if let index = labels.firstIndex(of: "C/ATT"), index < stats.count {
+                            let counts = stats[index].split(separator: "/").compactMap { Double($0) }
+                            if counts.count == 2 {
+                                out["CMP", default: 0] += counts[0]
+                                out["PATT", default: 0] += counts[1]
+                            }
+                        }
                         out["PYDS", default: 0] += raw["YDS"] ?? 0
                         out["PTD", default: 0] += raw["TD"] ?? 0
                         out["INT", default: 0] += raw["INT"] ?? 0
@@ -4278,6 +4290,7 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
                         out["RYDS", default: 0] += raw["YDS"] ?? 0
                         out["RTD", default: 0] += raw["TD"] ?? 0
                     case "receiving":
+                        if let targets = raw["TGTS"] ?? raw["TGT"] { out["TGT", default: 0] += targets }
                         out["REC", default: 0] += raw["REC"] ?? 0
                         out["RECYDS", default: 0] += raw["YDS"] ?? 0
                         out["RECTD", default: 0] += raw["TD"] ?? 0

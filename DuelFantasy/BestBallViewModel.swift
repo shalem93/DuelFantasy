@@ -135,6 +135,146 @@ final class BestBallViewModel {
     var myMatchup: BestBallMatchup?
     var dailyScores: [BestBallDailyScore] = []
 
+    // Read-only matchup presentation, scoped to this league/week.
+    var matchupFixtures: [BBMatchupFixture] = []
+    var matchupProjections: [String: Double] = [:]
+    var matchupPresentationKey: String?
+    @ObservationIgnored private var matchupBaselineFetchedAt: Date?
+    @ObservationIgnored private var matchupRefreshKey: String?
+    @ObservationIgnored private var matchupRefreshedAt: Date?
+
+    var matchupContextKey: String {
+        "\(currentLeague?.id ?? "")|\(selectedWeek)|\(currentLeague?.scorerVersion ?? 0)"
+    }
+
+    func fixtures(for pick: BestBallPick, week: Int, day: Date? = nil) -> [BBMatchupFixture] {
+        guard week == selectedWeek, matchupPresentationKey == matchupContextKey else { return [] }
+        return matchupFixtures.filter {
+            BestBallForecast.teamKey($0.team) == BestBallForecast.teamKey(pick.playerTeam)
+                && (day == nil || Calendar.current.isDate(BestBallSeasonHelper.fantasyDay(for: $0.start), inSameDayAs: day!))
+        }
+    }
+
+    func matchupFixture(for pick: BestBallPick, week: Int) -> BBMatchupFixture? {
+        let games = fixtures(for: pick, week: week)
+        return games.first { $0.state == "in" } ?? games.first { $0.state == "pre" } ?? games.last
+    }
+
+    func playerForecast(_ pick: BestBallPick, memberID: String, week: Int, day: Date? = nil) -> BBPlayerForecast? {
+        guard let league = currentLeague, !league.isDingersOnly,
+              matchupPresentationKey == matchupContextKey, week == selectedWeek else { return nil }
+        let actual: Double?
+        if let day {
+            actual = dailyScores.first { $0.leagueID == league.id && $0.memberID == memberID && $0.week == week && Calendar.current.isDate($0.gameDate, inSameDayAs: day) }?.playerPoints[pick.playerID]
+        } else {
+            actual = weeklyScores.first { $0.leagueID == league.id && $0.memberID == memberID && $0.week == week }?.playerPoints[pick.playerID]
+        }
+        return BestBallForecast.player(baseline: matchupProjections[pick.playerID], actual: actual,
+                                       games: fixtures(for: pick, week: week, day: day), sport: league.sport)
+    }
+
+    /// Optimize estimated end-of-week points with the league's real slot rules.
+    /// Never sum the bench into a team projection or replace earned points.
+    func teamForecast(memberID: String, week: Int) -> (points: Double, live: Bool)? {
+        guard let league = currentLeague, !league.isDingersOnly,
+              ["NFL", "NBA"].contains(league.sport), week == selectedWeek,
+              matchupPresentationKey == matchupContextKey,
+              let roster = draftState?.roster(for: memberID), !roster.isEmpty else { return nil }
+        let score = weeklyScores.first { $0.leagueID == league.id && $0.memberID == memberID && $0.week == week }
+        var points: [String: Double] = [:]
+        var hasRemaining = false
+        var live = false
+        for pick in roster {
+            let games = fixtures(for: pick, week: week)
+            if games.isEmpty { points[pick.playerID] = score?.playerPoints[pick.playerID] ?? 0; continue }
+            if games.allSatisfy({ $0.state == "post" }) {
+                guard let actual = score?.playerPoints[pick.playerID] else { return nil }
+                points[pick.playerID] = actual
+                live = true
+            } else {
+                guard let forecast = playerForecast(pick, memberID: memberID, week: week) else { return nil }
+                points[pick.playerID] = forecast.expectedTotal
+                hasRemaining = true
+                live = live || forecast.isLive
+            }
+        }
+        guard hasRemaining else { return nil }
+        return (bestBallPresentationTotal(points, roster: roster, league: league).0, live)
+    }
+
+    private func bestBallPresentationTotal(_ points: [String: Double], roster: [BestBallPick], league: BestBallLeague) -> (Double, [String]) {
+        BestBallScoringEngine.bestBallScore(
+            playerPoints: points, playerPositions: Dictionary(roster.map { ($0.playerID, $0.playerPosition) }, uniquingKeysWith: { a, _ in a }),
+            sport: league.sport, scoringSlots: league.scoringSlots, pitcherSlots: league.pitcherSlots,
+            batterSlots: league.batterSlots, scoringMode: league.scoringMode,
+            nflQB: league.nflQbStarters, nflRB: league.nflRbStarters, nflWR: league.nflWrStarters,
+            nflTE: league.nflTeStarters, nflFLEX: league.nflFlexStarters, nflSFLEX: league.nflSflexStarters,
+            eplGK: league.eplGkStarters ?? 1, eplDEF: league.eplDefStarters ?? 3, eplMID: league.eplMidStarters ?? 4,
+            eplFWD: league.eplFwdStarters ?? 2, eplFLEX: league.eplFlexStarters ?? 1, league: league)
+    }
+
+    /// Called while Matchup/My Team is visible. One bulk box-score fetch for
+    /// the whole roster pool; no server writes or settlement side effects.
+    func refreshMatchupPresentation() async {
+        guard let league = currentLeague, let draft = draftState, !league.isDingersOnly,
+              let range = leagueWeekRange(league, week: selectedWeek) else { return }
+        let key = matchupContextKey
+        let week = selectedWeek
+        if matchupPresentationKey != key {
+            matchupFixtures = []; matchupProjections = [:]
+            matchupPresentationKey = nil; matchupBaselineFetchedAt = nil
+        }
+        if matchupPresentationKey == key, matchupRefreshKey == key, let date = matchupRefreshedAt, Date().timeIntervalSince(date) < 45 { return }
+        matchupRefreshKey = key; matchupRefreshedAt = Date()
+        let year = league.sport == "NBA"
+            ? Calendar.current.component(.year, from: range.start) + (Calendar.current.component(.month, from: range.start) >= 7 ? 1 : 0)
+            : (Int(league.season.prefix(4)) ?? Calendar.current.component(.year, from: range.start))
+        let needsBaseline = matchupBaselineFetchedAt.map { Date().timeIntervalSince($0) >= 900 } ?? true
+        async let schedule = BestBallForecastProvider.fixtures(sport: league.sport, start: range.start, end: range.end)
+        let table = needsBaseline ? await BestBallForecastProvider.shared.projections(sport: league.sport, season: year, week: week, dk: league.usesDKScoring) : nil
+        let games = await schedule
+        guard !Task.isCancelled, matchupContextKey == key else { return }
+        if let games {
+            matchupFixtures = games
+            matchupPresentationKey = key
+        }
+        if let table {
+            matchupProjections = Dictionary(draft.picks.compactMap { pick in table.points(for: pick).map { (pick.playerID, $0) } }, uniquingKeysWith: { a, _ in a })
+            matchupBaselineFetchedAt = Date()
+        }
+        guard league.status == "active", week == BestBallSeasonHelper.currentWeekNumber(for: league.sport) else { return }
+        guard let result = try? await scoringProvider.scoring(for: league).fetchWeeklyAllPlayerStats(
+            sport: league.sport, weekStartDate: range.start, weekEndDate: range.end,
+            restrictToPlayerIDs: Set(draft.picks.map(\.playerID))),
+              result.isComplete, !result.playerPoints.isEmpty,
+              !Task.isCancelled, matchupContextKey == key else { return }
+        for member in currentMembers {
+            let roster = draft.roster(for: member.id)
+            let ids = Set(roster.map(\.playerID))
+            let old = weeklyScores.first { $0.leagueID == league.id && $0.memberID == member.id && $0.week == week }
+            // A missing player row is not proof of zero. Retain known scores
+            // if an upstream response temporarily omits a game or athlete.
+            let points = (old?.playerPoints ?? [:]).merging(result.playerPoints.filter { ids.contains($0.key) }) { _, fresh in fresh }
+            let stats = (old?.playerStats ?? [:]).merging(result.playerStats.filter { ids.contains($0.key) }) { _, fresh in fresh }
+            let (total, starters) = bestBallPresentationTotal(points, roster: roster, league: league)
+            let row = BestBallWeeklyScore(id: old?.id ?? "live-\(member.id)-\(week)", leagueID: league.id, memberID: member.id,
+                week: week, totalPoints: total, scoringPlayerIDs: starters, playerPoints: points,
+                playerStats: stats, opponentMemberID: old?.opponentMemberID,
+                matchupResult: old?.matchupResult)
+            weeklyScores.removeAll { $0.leagueID == league.id && $0.memberID == member.id && $0.week == week }
+            weeklyScores.append(row)
+            for (dateKey, dailyPoints) in result.dailyBreakdown {
+                let formatter = DateFormatter(); formatter.dateFormat = "yyyyMMdd"
+                guard let date = formatter.date(from: dateKey) else { continue }
+                dailyScores.removeAll { $0.leagueID == league.id && $0.memberID == member.id && $0.week == week && Calendar.current.isDate($0.gameDate, inSameDayAs: date) }
+                dailyScores.append(BestBallDailyScore(id: "live-\(member.id)-\(dateKey)", leagueID: league.id, memberID: member.id,
+                    week: week, gameDate: date, playerPoints: dailyPoints.filter { ids.contains($0.key) },
+                    playerStats: (result.dailyStats[dateKey] ?? [:]).filter { ids.contains($0.key) }))
+            }
+        }
+        loadMatchupsForWeek(week: week, league: league)
+    }
+
     // Date navigation for Team view
     var selectedDate: Date = BestBallSeasonHelper.fantasyDay()
 
@@ -167,7 +307,7 @@ final class BestBallViewModel {
     func dailyPlayerPoints(for memberID: String) -> [String: Double] {
         let dateKey = formattedDate(selectedDate)
         return dailyScores
-            .first(where: { $0.memberID == memberID && formattedDate($0.gameDate) == dateKey })?
+            .first(where: { $0.leagueID == currentLeague?.id && $0.memberID == memberID && $0.week == selectedWeek && formattedDate($0.gameDate) == dateKey })?
             .playerPoints ?? [:]
     }
 
@@ -175,7 +315,7 @@ final class BestBallViewModel {
     func dailyPlayerStats(for memberID: String) -> [String: [String: Double]] {
         let dateKey = formattedDate(selectedDate)
         return dailyScores
-            .first(where: { $0.memberID == memberID && formattedDate($0.gameDate) == dateKey })?
+            .first(where: { $0.leagueID == currentLeague?.id && $0.memberID == memberID && $0.week == selectedWeek && formattedDate($0.gameDate) == dateKey })?
             .playerStats ?? [:]
     }
 
