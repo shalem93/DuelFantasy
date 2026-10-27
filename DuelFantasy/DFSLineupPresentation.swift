@@ -8,15 +8,17 @@ struct DFSLineupPlayerTile: View {
     let position: String
     let value: String
     var isMVP = false
+    var compact = false
+    var portraitPosition: String? = nil
 
     var body: some View {
-        VStack(spacing: 5) {
-            PlayerPortrait(playerID: playerID, name: name, team: team, position: position, size: 42)
-                .overlay(alignment: .topTrailing) {
+        VStack(spacing: compact ? 3 : 5) {
+            PlayerPortrait(playerID: playerID, name: name, team: team, position: portraitPosition ?? position, size: compact ? 34 : 42)
+                .overlay(alignment: compact ? .topLeading : .topTrailing) {
                     if isMVP {
                         Image(systemName: "crown.fill")
                             .font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
-                            .padding(4).background(DuelStyle.lime, in: Circle()).offset(x: 5, y: -3)
+                            .padding(4).background(DuelStyle.lime, in: Circle()).offset(x: compact ? -5 : 5, y: -3)
                     }
                 }
             Text(DFSLobbyView.chipSurname(name))
@@ -26,7 +28,7 @@ struct DFSLineupPlayerTile: View {
                 .lineLimit(1)
             Text(value).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
         }
-        .frame(width: 76).padding(.vertical, 10)
+        .frame(width: compact ? 80 : 76).padding(.vertical, compact ? 8 : 10)
         .background(isMVP ? DuelStyle.purple.opacity(0.09) : Color.chip.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(isMVP ? DuelStyle.purple.opacity(0.3) : .clear))
         .accessibilityElement(children: .ignore)

@@ -16,7 +16,7 @@ struct DFSPastStandingsView: View {
     }
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     /// Detect sport from tournament ID prefix
@@ -204,18 +204,7 @@ struct DFSPastStandingsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                    Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                    Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-        )
+        .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle("Standings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $inspectedPlayer) { player in
@@ -248,86 +237,28 @@ struct DFSPastStandingsView: View {
     // MARK: - Result Header
 
     private var resultHeader: some View {
-        VStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .foregroundStyle(.white)
-                    Text("FINAL")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                    Text(displaySportLabel(sportLabel))
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.white.opacity(0.2))
-                        .clipShape(Capsule())
-                        .foregroundStyle(.white)
-                }
+                Label("FINAL", systemImage: "checkmark.seal.fill")
+                    .font(.caption.weight(.heavy)).foregroundStyle(DuelStyle.lime)
+                Text(displaySportLabel(sportLabel)).font(.caption2.weight(.bold))
+                    .padding(.horizontal, 7).padding(.vertical, 4)
+                    .background(.white.opacity(0.12), in: Capsule()).foregroundStyle(.white)
                 Spacer()
                 Text(result.loggedAt.formatted(date: .abbreviated, time: .omitted))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.7))
             }
-
-            Text(correctedTitle)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
-
-            HStack(spacing: 24) {
-                VStack(spacing: 2) {
-                    Text("RANK")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Text("#\(displayRank)")
-                        .font(.title.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Text("of \(displayTotalEntries)")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-
-                VStack(spacing: 2) {
-                    Text("SCORE")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Text(String(format: "%.1f", displayPoints))
-                        .font(.title.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                    Text("FPTS")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-
-                VStack(spacing: 2) {
-                    Text("RR")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Text("\(displayRRDelta >= 0 ? "+" : "")\(displayRRDelta)")
-                        .font(.title.weight(.bold).monospacedDigit())
-                        .foregroundStyle(displayRRDelta >= 0 ? Color(red: 0.4, green: 1.0, blue: 0.5) : Color(red: 1.0, green: 0.5, blue: 0.5))
-                    Text("delta")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
+            Text(correctedTitle).font(.title3.weight(.heavy)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 12) {
+                DFSScoreMetric(title: "Rank", value: "#\(displayRank.formatted())", detail: "of \(displayTotalEntries.formatted())")
+                DFSScoreMetric(title: "Final score", value: String(format: "%.1f", displayPoints), detail: "FPTS", color: DuelStyle.lime)
+                DFSScoreMetric(title: "Result", value: "\(displayRRDelta > 0 ? "+" : "")\(displayRRDelta)", detail: "RR change",
+                               color: displayRRDelta < 0 ? Color(red: 1, green: 0.65, blue: 0.7) : .white)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.12, blue: 0.22),
-                    Color(red: 0.15, green: 0.20, blue: 0.35)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
     // MARK: - Leaderboard
@@ -614,7 +545,8 @@ struct DFSPastStandingsView: View {
                     Image(systemName: showStandingsSearch ? "xmark" : "magnifyingglass")
                         .font(.subheadline)
                         .foregroundStyle(brandPurple)
-                }
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }.accessibilityLabel("Search standings")
             }
 
             if showStandingsSearch {
@@ -642,26 +574,15 @@ struct DFSPastStandingsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
-                // Header row
                 HStack {
-                    Text("#")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 28, alignment: .leading)
-                    Text("PLAYER")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
+                    Text("RANK").frame(width: 40, alignment: .leading)
+                    Text("ENTRY")
                     Spacer()
-                    Text(isGolf ? "SCORE" : "SAL")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 52, alignment: .trailing)
-                    Text("FPTS")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 50, alignment: .trailing)
+                    Text("FPTS").frame(width: 60, alignment: .trailing)
+                    Color.clear.frame(width: 16, height: 1)
                 }
-                .padding(.horizontal, 12)
+                .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
 
                 ForEach(visibleEntries) { entry in
                     // Show a separator before the user entry if they're outside the top slice
@@ -692,844 +613,176 @@ struct DFSPastStandingsView: View {
         }
         .padding(16)
         .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
     }
 
     private func leaderboardRow(_ entry: DFSLeaderboardEntry) -> some View {
         let isExpanded = expandedEntryID == entry.id
-        let resultRecord = resultByEntryID[entry.id]
-        let hasLineup = resultRecord != nil && !(resultRecord?.lineupPlayerIDs.isEmpty ?? true)
-
+        let record = resultByEntryID[entry.id]
+        let hasLineup = record?.lineupPlayerIDs.isEmpty == false
         return VStack(spacing: 0) {
             Button {
                 guard hasLineup else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    expandedEntryID = isExpanded ? nil : entry.id
-                }
+                withAnimation(.easeInOut(duration: 0.2)) { expandedEntryID = isExpanded ? nil : entry.id }
             } label: {
-                HStack {
-                    Text("\(entry.rank)")
-                        .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(entry.rank <= 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : .secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .frame(minWidth: 28, alignment: .leading)
-
-                    HStack(spacing: 4) {
-                        if entry.isCurrentUser {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(brandPurple)
-                        }
-                        Text(entry.name)
-                            .font(.subheadline.weight(entry.isCurrentUser ? .bold : .regular))
-                            .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
-                    }
-
-                    Spacer()
-
-                    // Golf: show aggregate score-to-par; other sports: total salary
-                    if isGolf {
-                        let scoreToPar = golfEntryScoreToPar(entry)
-                        if let score = scoreToPar {
-                            let display = score == 0 ? "E" : (score > 0 ? "+\(score)" : "\(score)")
-                            Text(display)
-                                .font(.caption2.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(score < 0 ? .red : (score > 0 ? Color(.systemGreen) : .secondary))
-                                .frame(width: 52, alignment: .trailing)
-                        } else {
-                            Text("-")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 52, alignment: .trailing)
-                        }
-                    } else if let record = resultRecord {
-                        let rawTotalSal = record.lineupPlayerIDs.reduce(0) { $0 + (salaryForPlayer($1, in: record) ?? 0) }
-                        // Cap displayed salary at the sport's salary cap so estimation drift never shows over-budget
-                        let capLimit = 50000
-                        let totalSal = min(rawTotalSal, capLimit)
-                        if totalSal > 0 {
-                            Text("$\(viewModel.formatSalary(totalSal))")
-                                .font(.caption2.weight(.medium).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .frame(width: 52, alignment: .trailing)
-                        } else {
-                            Text("-")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 52, alignment: .trailing)
-                        }
-                    } else {
-                        Text("-")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 52, alignment: .trailing)
-                    }
-
+                HStack(spacing: 8) {
+                    Text(entry.rank.formatted())
+                        .font(.caption.weight(.heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(entry.rank <= 3 ? DuelStyle.ink : .secondary)
+                        .frame(width: 40, height: 34)
+                        .background(entry.rank <= 3 ? DuelStyle.lime : Color.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            if entry.isCurrentUser { Image(systemName: "star.fill").font(.system(size: 9)) }
+                            Text(entry.name).font(.subheadline.weight(entry.isCurrentUser ? .bold : .semibold)).lineLimit(1)
+                        }.foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
+                        Text(entryDetail(entry, record: record)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     Text(String(format: "%.1f", entry.points))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(entry.isCurrentUser ? brandPurple : .secondary)
-                        .frame(width: 50, alignment: .trailing)
-
-                    if hasLineup {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 16)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                        .font(.headline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        .frame(width: 16).opacity(hasLineup ? 1 : 0)
+                }.padding(.horizontal, 8).padding(.vertical, 10).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            // Expanded lineup view with box scores
-            if isExpanded, let record = resultRecord {
-                VStack(spacing: 0) {
-                    if isGolf {
-                        golfExpandedLineup(record: record)
-                    } else if isMLB {
-                        mlbExpandedLineup(record: record)
-                    } else if isNHL {
-                        nhlExpandedLineup(record: record)
-                    } else if isSoccer {
-                        soccerExpandedLineup(record: record)
-                    } else if isUFC {
-                        ufcExpandedLineup(record: record)
-                    } else if isNASCAR {
-                        nascarExpandedLineup(record: record)
-                    } else if isFootball {
-                        footballExpandedLineup(record: record)
-                    } else {
-                        basketballExpandedLineup(record: record)
-                    }
-                }
-                .background(Color.chip.opacity(0.5))
+            .accessibilityIdentifier("pastEntry-\(entry.id.uuidString)")
+            .accessibilityHint(hasLineup ? (isExpanded ? "Collapse lineup" : "Show players and final box scores") : "")
+            if isExpanded, let record {
+                expandedLineup(record: record)
+                    .padding(10)
+                    .background(Color.chip.opacity(0.28), in: RoundedRectangle(cornerRadius: 14))
             }
         }
-        .background(entry.isCurrentUser ? brandPurple.opacity(0.08) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(entry.isCurrentUser ? brandPurple.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    // MARK: - Football Expanded Lineup
-    // DFSPlayerLiveStats field mapping (see ESPNNFLDFSLiveScoringProvider):
-    // points=passYds, rebounds=rushYds, assists=REC, steals=passTD,
-    // blocks=rushTD, threePM=recTD, turnovers=INT+FumL.
-
-    @ViewBuilder
-    private func footballExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        HStack(spacing: 0) {
-            Text("PLAYER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("FPTS")
-                .frame(width: 44, alignment: .trailing)
+    private func entryDetail(_ entry: DFSLeaderboardEntry, record: DFSTournamentResultRecord?) -> String {
+        if isGolf, let par = golfEntryScoreToPar(entry) {
+            return "\(par == 0 ? "E" : "\(par > 0 ? "+" : "")\(par)") · Final"
         }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        guard let record else { return "Final" }
+        let salary = min(50000, record.lineupPlayerIDs.reduce(0) { $0 + (salaryForPlayer($1, in: record) ?? 0) })
+        return salary > 0 ? "$\(viewModel.formatSalary(salary)) salary" : "Final"
+    }
 
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-        let isSingleGame = isSingleGameTournament
+    // MARK: - Final lineup
 
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let isMVP = isSingleGame && index == 0
-            let fpts = perPlayerPts[playerID] ?? 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-            // Classic lineups are stored in roster-slot order, so label each
-            // row by its SLOT (QB/RB/.../FLEX/DST), not the player's own
-            // position — pre-fix bot lineups may hold a mismatched player,
-            // but the slot is what the lineup structure means.
-            let fbSlots: [String] = (result.tournamentId?.hasPrefix("cfb-") == true)
-                ? ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+    private var isBasketball: Bool { ["NBA", "WNBA", "NCAAM"].contains(sportLabel) }
+
+    private func expandedLineup(record: DFSTournamentResultRecord) -> some View {
+        let points = resolvePlayerPoints(for: record)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("FINAL LINEUP").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                Spacer()
+                if isBasketball {
+                    Menu {
+                        Button("PTS · REB · AST · STL · BLK") { hoopsStatPage = 0 }
+                        Button("3PM · TO · DD · TD") { hoopsStatPage = 1 }
+                    } label: {
+                        Label(hoopsStatPage == 0 ? "Box score" : "3PM · TO · Bonuses", systemImage: "chevron.down")
+                            .font(.caption.weight(.semibold)).foregroundStyle(brandPurple).frame(minHeight: 36)
+                    }.accessibilityLabel("Choose box score statistics")
+                }
+            }
+            ForEach(Array(record.lineupPlayerIDs.enumerated()), id: \.offset) { index, id in
+                finalPlayerRow(id: id, index: index, record: record, points: points[id] ?? 0)
+                if index < record.lineupPlayerIDs.count - 1 { Divider().padding(.leading, 45) }
+            }
+            lineupTotalsRow(record: record)
+        }
+    }
+
+    private func finalPlayerRow(id: String, index: Int, record: DFSTournamentResultRecord, points: Double) -> some View {
+        let stored = index < record.lineupPlayerNames.count ? record.lineupPlayerNames[index] : id
+        let name = resolvePlayerName(storedName: stored, playerID: id)
+        let raw = viewModel.pastTournamentPlayerStats[id]
+        let stats = DFSViewModel.isNameOnlyStatRow(raw) ? nil : raw
+        let team = viewModel.teamForPastPlayer(id) ?? ""
+        let slot = finalSlot(id: id, index: index, count: record.lineupPlayerIDs.count)
+        let mvp = isSingleGameTournament && index == 0
+        let position = slotPosition(for: id)
+        let portraitPosition = position.isEmpty ? (isNASCAR ? "D" : isGolf ? "G" : slot) : position
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                PlayerPortrait(playerID: id, name: name, team: team, position: portraitPosition, size: 36)
+                VStack(alignment: .leading, spacing: 4) {
+                    nameButton(name, fullName: name, playerID: id, record: record)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("pastPlayer-\(id)")
+                    HStack(spacing: 5) {
+                        Text(slot).font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(mvp ? DuelStyle.lime : brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+                        if isSoccer, stats?.extraStats?["XI"] == 1 {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                .accessibilityLabel("Starting eleven")
+                        }
+                        if !team.isEmpty { Text(team) }
+                        if let salary = salaryForPlayer(id, in: record) { Text("$\(viewModel.formatSalary(salary))") }
+                        if let ownership = ownershipByPlayerID[id] {
+                            Text("\(ownership)%").foregroundStyle(brandPurple).accessibilityLabel("\(ownership) percent ownership")
+                        }
+                        if isMLB, let order = stats?.extraStats?["BO"], order > 0 {
+                            Text("#\(order)").foregroundStyle(.green).accessibilityLabel("Batting order \(order)")
+                        }
+                    }.font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                }
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(String(format: "%.1f", points)).font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
+                    Text(mvp ? "1.5× FPTS" : "FPTS").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                }.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                if let gid = raw?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
+                    DFSGameScoreLine(info: info, game: nil, team: team, fontSize: 10)
+                } else if let stats, !stats.gameStatus.isEmpty {
+                    Text(stats.gameStatus).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                }
+                if let stats {
+                    DFSStatChipsRow(chips: finalStatChips(stats), emptyText: "No recorded stats")
+                } else {
+                    Text(isFootball ? viewModel.missingFootballStatsText(tournamentID: record.tournamentID, fantasyPoints: points) : "Box score unavailable")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }.padding(.leading, 45)
+        }.padding(.vertical, 4)
+    }
+
+    private func finalSlot(id: String, index: Int, count: Int) -> String {
+        if isSingleGameTournament { return index == 0 ? "MVP" : "FLEX" }
+        if isFootball {
+            let slots = sportLabel == "CFB" ? ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
                 : ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
-            let fbPos = slotPosition(for: playerID)
-            let slotLabel: String = {
-                if isMVP { return "MVP" }
-                if isSingleGame { return "FLEX" }
-                if playerIDs.count == fbSlots.count, index < fbSlots.count { return fbSlots[index] }
-                return fbPos.isEmpty ? "\(index + 1)" : fbPos
-            }()
-            let isWideSlot = isMVP || slotLabel == "FLEX" || slotLabel.count > 2
-
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(slotLabel)
-                            .font(.system(size: isMVP ? 7 : 8, weight: .bold))
-                            .foregroundStyle(isMVP ? .black : .white)
-                            .lineLimit(1)
-                            .frame(width: isWideSlot ? (slotLabel.count >= 5 ? 36 : 28) : 18, height: 18)
-                            .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                            .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                        nameButton(name, fullName: name, playerID: playerID, record: record)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-
-                        if let sal = salaryForPlayer(playerID, in: record) {
-                            Text("$\(viewModel.formatSalary(sal))")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-
-                        if let pct = ownershipByPlayerID[playerID] {
-                            Text("\(pct)%")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    pastGameScoreLine(playerID, leading: 22)
-                    // Scrollable stat chips: only the components this player
-                    // actually produced, with the pass/rush/rec TD split.
-                    if let stats {
-                        DFSStatChipsRow(chips: DFSStatChipBuilder.football(stats), emptyText: "No stats")
-                            .padding(.leading, 22)
-                    } else {
-                        Text(viewModel.missingFootballStatsText(tournamentID: record.tournamentID, fantasyPoints: fpts))
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 22)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 44, alignment: .trailing)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            if count == slots.count, index < slots.count { return slots[index] }
         }
-
-        lineupTotalsRow(record: record)
+        if isMLB, isMLBPitcher(viewModel.pastTournamentPlayerStats[id]) { return "SP" }
+        if isNHL, viewModel.pastTournamentPlayerStats[id]?.minutes == "G" { return "G" }
+        if isSoccer, viewModel.pastTournamentPlayerStats[id]?.minutes.contains("GK") == true { return "GK" }
+        let position = slotPosition(for: id)
+        // A two-way batter must not inherit his pitching sibling's position.
+        if isMLB, position == "SP" { return "1B" }
+        if !position.isEmpty { return position }
+        return isGolf ? "GOLF" : (isNASCAR ? "DRIVER" : "FLEX")
     }
 
-    // MARK: - Basketball Expanded Lineup
-
-    @ViewBuilder
-    private func basketballExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        // Box score header
-        HStack(spacing: 0) {
-            Text("PLAYER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            DFSHoopsHeader(page: $hoopsStatPage)
-            Text("FPTS")
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-        let isSingleGame = isSingleGameTournament
-
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let isMVP = isSingleGame && index == 0
-            let fpts = perPlayerPts[playerID] ?? 0  // already includes 1.5x MVP multiplier from settlement
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-            let bbPos = slotPosition(for: playerID)
-            let slotLabel = isMVP ? "MVP" : (isSingleGame ? "FLEX" : (bbPos.isEmpty ? "\(index + 1)" : bbPos))
-            let isWideSlot = isMVP || slotLabel == "FLEX" || slotLabel.count > 2
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(slotLabel)
-                        .font(.system(size: isMVP ? 7 : 8, weight: .bold))
-                        .foregroundStyle(isMVP ? .black : .white)
-                        .lineLimit(1)
-                        .frame(width: isWideSlot ? 28 : 18, height: 18)
-                        .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                        .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                    nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-
-                    if let sal = salaryForPlayer(playerID, in: record) {
-                        Text("$\(viewModel.formatSalary(sal))")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if let pct = ownershipByPlayerID[playerID] {
-                        Text("\(pct)%")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let stats {
-                    DFSHoopsCells(page: hoopsStatPage) { DFSHoopsBox.value($0, stats) }
-                } else {
-                    DFSHoopsCells(page: hoopsStatPage) { _ in "-" }
-                }
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-        }
-
-        lineupTotalsRow(record: record)
+    private func finalStatChips(_ stats: DFSPlayerLiveStats) -> [DFSStatChip] {
+        if isFootball { return DFSStatChipBuilder.football(stats) }
+        if isSoccer { return DFSStatChipBuilder.soccer(stats) }
+        if isNHL { return DFSStatChipBuilder.hockey(stats, isGoalie: stats.minutes == "G") }
+        if isMLB { return DFSStatChipBuilder.baseball(stats, isPitcher: isMLBPitcher(stats)) }
+        if isGolf { return DFSStatChipBuilder.golf(stats) }
+        if isNASCAR { return DFSStatChipBuilder.racing(stats) }
+        if isUFC { return DFSStatChipBuilder.mma(stats) }
+        return DFSHoopsBox.columns(page: hoopsStatPage).map { DFSStatChip(value: DFSHoopsBox.value($0.label, stats), label: $0.label) }
     }
 
-    // MARK: - NASCAR Expanded Lineup
-
-    /// Racing box-score columns: POS / ST / +/− / LL — same DFSPlayerLiveStats
-    /// field mapping the live view uses (points=finish position, ftm=start
-    /// position, rebounds=laps led, assists=laps completed).
-    @ViewBuilder
-    private func nascarExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        HStack(spacing: 0) {
-            Text("DRIVER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("POS")
-                .frame(width: 32, alignment: .trailing)
-            Text("ST")
-                .frame(width: 28, alignment: .trailing)
-            Text("+/-")
-                .frame(width: 30, alignment: .trailing)
-            Text("LL")
-                .frame(width: 28, alignment: .trailing)
-            Text("FPTS")
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let fpts = perPlayerPts[playerID] ?? 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text("D")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(brandPurple.opacity(0.7))
-                        .clipShape(Circle())
-
-                    nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-
-                    if let sal = salaryForPlayer(playerID, in: record) {
-                        Text("$\(viewModel.formatSalary(sal))")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if let pct = ownershipByPlayerID[playerID] {
-                        Text("\(pct)%")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let stats, stats.points >= 1 {
-                    // Positions gained only when both start and finish are known.
-                    let diff = stats.ftm >= 1 ? stats.ftm - stats.points : 0
-                    Text("P\(stats.points)")
-                        .frame(width: 32, alignment: .trailing)
-                    Text(stats.ftm >= 1 ? "\(stats.ftm)" : "-")
-                        .frame(width: 28, alignment: .trailing)
-                    Text(stats.ftm >= 1 ? "\(diff >= 0 ? "+" : "")\(diff)" : "-")
-                        .frame(width: 30, alignment: .trailing)
-                        .foregroundStyle(diff > 0 ? .green : (diff < 0 ? .red : .secondary))
-                    Text("\(stats.rebounds)")
-                        .frame(width: 28, alignment: .trailing)
-                } else {
-                    // No stat row — driver never took the green flag (DNQ/DNS).
-                    Text("DNS")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.orange)
-                        .frame(width: 32, alignment: .trailing)
-                    Text("-").frame(width: 28, alignment: .trailing)
-                    Text("-").frame(width: 30, alignment: .trailing)
-                    Text("-").frame(width: 28, alignment: .trailing)
-                }
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    // MARK: - UFC Expanded Lineup
-
-    /// MMA box-score columns: SIG / TD / KD / SUB / CTRL. Same DFSPlayerLiveStats
-    /// field mapping the live view uses (points=sig strikes, rebounds=takedowns,
-    /// assists=knockdowns, steals=sub attempts, blocks=time-in-control seconds).
-    @ViewBuilder
-    private func ufcExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        HStack(spacing: 0) {
-            Text("FIGHTER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("SIG")
-                .frame(width: 28, alignment: .trailing)
-            Text("TD")
-                .frame(width: 24, alignment: .trailing)
-            Text("KD")
-                .frame(width: 24, alignment: .trailing)
-            Text("SUB")
-                .frame(width: 28, alignment: .trailing)
-            Text("CTRL")
-                .frame(width: 36, alignment: .trailing)
-            Text("FPTS")
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let fpts = perPlayerPts[playerID] ?? 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text("F")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(Color(red: 0.6, green: 0.1, blue: 0.1))
-                        .clipShape(Circle())
-                    nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                    if let sal = salaryForPlayer(playerID, in: record) {
-                        Text("$\(viewModel.formatSalary(sal))")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    if let pct = ownershipByPlayerID[playerID] {
-                        Text("\(pct)%")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let stats {
-                    Text("\(stats.points)")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("\(stats.rebounds)")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("\(stats.assists)")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("\(stats.steals)")
-                        .frame(width: 28, alignment: .trailing)
-                    let ctrlMin = stats.blocks / 60
-                    let ctrlSec = stats.blocks % 60
-                    Text("\(ctrlMin):\(String(format: "%02d", ctrlSec))")
-                        .frame(width: 36, alignment: .trailing)
-                } else {
-                    Text("-").frame(width: 28, alignment: .trailing)
-                    Text("-").frame(width: 24, alignment: .trailing)
-                    Text("-").frame(width: 24, alignment: .trailing)
-                    Text("-").frame(width: 28, alignment: .trailing)
-                    Text("-").frame(width: 36, alignment: .trailing)
-                }
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    // MARK: - Soccer Expanded Lineup
-
-    @ViewBuilder
-    private func soccerExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        // Box score header — soccer stats live in a chip row per player
-        HStack(spacing: 0) {
-            Text("PLAYER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("FPTS")
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-        let isSingleGame = isSingleGameTournament
-
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let isMVP = isSingleGame && index == 0
-            let fpts = perPlayerPts[playerID] ?? 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-            let storedPos = slotPosition(for: playerID).uppercased()
-            let slotLabel = isMVP ? "MVP" : (isSingleGame ? "FLEX" : (stats?.minutes.contains("GK") == true ? "GK" : storedPos))
-            let isWideSlot = isMVP || slotLabel.count > 2
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    if !slotLabel.isEmpty {
-                        Text(slotLabel)
-                            .font(.system(size: isMVP ? 7 : 8, weight: .bold))
-                            .foregroundStyle(isMVP ? .black : .white)
-                            .lineLimit(1)
-                            .frame(width: isWideSlot ? 28 : 18, height: 18)
-                            .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                            .clipShape(isWideSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
-                    }
-
-                    nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-
-                    // Starting-XI check, mirroring the live leaderboard —
-                    // carried through the score snapshot's extraStats since
-                    // the live pool's isConfirmedActive is gone post-settle.
-                    if stats?.extraStats?["XI"] == 1 {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.green)
-                    }
-
-                    if let sal = salaryForPlayer(playerID, in: record) {
-                        Text("$\(viewModel.formatSalary(sal))")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if let pct = ownershipByPlayerID[playerID] {
-                        Text("\(pct)%")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
-            pastGameScoreLine(playerID, leading: 34)
-                .padding(.bottom, 2)
-            // Every DK-scored category (goals, assists, SOT, shots, saves,
-            // tackles, INT, crosses, shot assists, passes, fouls, cards) as
-            // a scrollable chip row under the player.
-            if let stats {
-                DFSStatChipsRow(chips: DFSStatChipBuilder.soccer(stats), emptyText: "No stats")
-                    .padding(.horizontal, 12)
-                    .padding(.leading, 22)
-                    .padding(.bottom, 3)
-            }
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    // MARK: - NHL Expanded Lineup
-
-    /// NHL roster slots in FanDuel order
-    private let nhlSlots = ["C", "C", "W", "W", "D", "D", "UTIL", "UTIL", "G"]
-
-    /// Detect NHL goalie from the minutes field marker set by the scoring provider.
-    /// Goalies have minutes="G", skaters have minutes="" (empty).
-    private func isNHLGoalie(_ stats: DFSPlayerLiveStats?) -> Bool {
-        guard let stats else { return false }
-        return stats.minutes == "G"
-    }
-
-    /// Determine which lineup indices are goalies for an NHL lineup.
-    /// Uses minutes == "G" marker from the scoring provider or ESPN position data.
-    private func nhlGoalieIndices(playerIDs: [String]) -> Set<Int> {
-        var goalies = Set<Int>()
-        for i in playerIDs.indices {
-            if isNHLGoalie(viewModel.pastTournamentPlayerStats[playerIDs[i]]) {
-                goalies.insert(i)
-            }
-        }
-        return goalies
-    }
-
-    @ViewBuilder
-    private func nhlExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-        let isSingleGame = isSingleGameTournament
-
-        // Separate skaters and goalies
-        let goalieSet = nhlGoalieIndices(playerIDs: playerIDs)
-        let skaterIndices = playerIDs.indices.filter { !goalieSet.contains($0) }
-        let goalieIndices = playerIDs.indices.filter { goalieSet.contains($0) }
-
-        // Skater header: G  A  SOG  BLK  FPTS
-        HStack(spacing: 0) {
-            Text("PLAYER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("G")
-                .frame(width: 26, alignment: .trailing)
-            Text("A")
-                .frame(width: 26, alignment: .trailing)
-            Text("SOG")
-                .frame(width: 32, alignment: .trailing)
-            Text("BLK")
-                .frame(width: 30, alignment: .trailing)
-            Text("FPTS")
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        // Skater slot labels (excludes the G slot)
-        let skaterSlots: [String] = isSingleGame
-            ? Array(repeating: "FLEX", count: max(skaterIndices.count, 5))
-            : nhlSlots.filter { $0 != "G" }
-
-        // Skater rows
-        ForEach(Array(skaterIndices.enumerated()), id: \.offset) { skaterIdx, index in
-            let playerID = playerIDs[index]
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let fpts = perPlayerPts[playerID] ?? 0  // already includes 1.5x MVP multiplier from settlement
-            let isMVP = isSingleGame && index == 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-            let slot = isMVP ? "MVP" : (skaterIdx < skaterSlots.count ? skaterSlots[skaterIdx] : "FLEX")
-            let isWideSlotExp = isMVP || slot.count > 2
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(slot)
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(isMVP ? .black : .white)
-                        .lineLimit(1)
-                        .frame(width: isWideSlotExp ? 28 : 18, height: 18)
-                        .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                        .clipShape(isWideSlotExp ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                    nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-
-                    if let sal = salaryForPlayer(playerID, in: record) {
-                        Text("$\(viewModel.formatSalary(sal))")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if let pct = ownershipByPlayerID[playerID] {
-                        Text("\(pct)%")
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let stats {
-                    Text("\(stats.points)")          // Goals
-                        .frame(width: 26, alignment: .trailing)
-                    Text("\(stats.rebounds)")         // Assists
-                        .frame(width: 26, alignment: .trailing)
-                    Text("\(stats.assists)")          // SOG
-                        .frame(width: 32, alignment: .trailing)
-                    Text("\(stats.steals)")           // BLK
-                        .frame(width: 30, alignment: .trailing)
-                } else {
-                    Text("-").frame(width: 26, alignment: .trailing)
-                    Text("-").frame(width: 26, alignment: .trailing)
-                    Text("-").frame(width: 32, alignment: .trailing)
-                    Text("-").frame(width: 30, alignment: .trailing)
-                }
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-        }
-
-        // Goalie section
-        if !goalieIndices.isEmpty {
-            HStack(spacing: 0) {
-                Text("GOALIE")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("SV")
-                    .frame(width: 30, alignment: .trailing)
-                Text("GA")
-                    .frame(width: 26, alignment: .trailing)
-                Text("W")
-                    .frame(width: 26, alignment: .trailing)
-                Text("FPTS")
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
-            ForEach(goalieIndices, id: \.self) { index in
-                let playerID = playerIDs[index]
-                let storedName = index < playerNames.count ? playerNames[index] : playerID
-                let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-                let fpts = perPlayerPts[playerID] ?? 0
-                let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-                // A name-only placeholder carries filler zeros, not a real
-                // box-score line — render it as missing data (dashes).
-                let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-                let isGoalieMVP = isSingleGame && index == 0
-
-                HStack(spacing: 0) {
-                    HStack(spacing: 4) {
-                        Text(isGoalieMVP ? "MVP" : "G")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(isGoalieMVP ? .black : .white)
-                            .frame(width: isGoalieMVP ? 28 : 18, height: 18)
-                            .background(isGoalieMVP ? Color.yellow : brandPurple.opacity(0.7))
-                            .clipShape(isGoalieMVP ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                        nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-
-                        if let sal = salaryForPlayer(playerID, in: record) {
-                            Text("$\(viewModel.formatSalary(sal))")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-
-                        if let pct = ownershipByPlayerID[playerID] {
-                            Text("\(pct)%")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let stats {
-                        Text("\(stats.points)")      // Saves
-                            .frame(width: 30, alignment: .trailing)
-                        Text("\(stats.rebounds)")     // Goals Against
-                            .frame(width: 26, alignment: .trailing)
-                        Text("\(stats.assists)")      // Wins
-                            .frame(width: 26, alignment: .trailing)
-                    } else {
-                        Text("-").frame(width: 30, alignment: .trailing)
-                        Text("-").frame(width: 26, alignment: .trailing)
-                        Text("-").frame(width: 26, alignment: .trailing)
-                    }
-
-                    Text(String(format: "%.1f", fpts))
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(brandPurple)
-                        .frame(width: 38, alignment: .trailing)
-                }
-                .font(.caption.monospacedDigit())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-            }
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    // MARK: - MLB Expanded Lineup
-
-    /// Whether the player is a pitcher based on the stat `minutes` field format.
-    /// Batters have "X AB", pitchers have IP like "5.0 IP" or numeric-only like "5.2".
-    /// Players with empty/missing stats default to batter (only 1 pitcher slot in a 9-man lineup).
     private func isMLBPitcher(_ stats: DFSPlayerLiveStats?) -> Bool {
         guard let stats else { return false }
         let m = stats.minutes.trimmingCharacters(in: .whitespaces)
@@ -1543,398 +796,6 @@ struct DFSPastStandingsView: View {
         let cleaned = m.replacingOccurrences(of: ".", with: "")
         return cleaned.allSatisfy(\.isNumber)
     }
-
-    @ViewBuilder
-    private func mlbExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-
-        // Split into batters and pitchers for display
-        let batterIndices = playerIDs.indices.filter { idx in
-            let pid = playerIDs[idx]
-            return !isMLBPitcher(viewModel.pastTournamentPlayerStats[pid])
-        }
-        let pitcherIndices = playerIDs.indices.filter { idx in
-            let pid = playerIDs[idx]
-            return isMLBPitcher(viewModel.pastTournamentPlayerStats[pid])
-        }
-
-        // Batter section
-        if !batterIndices.isEmpty {
-            HStack(spacing: 0) {
-                Text("BATTER")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("H/AB")
-                    .frame(width: 34, alignment: .trailing)
-                Text("HR")
-                    .frame(width: 26, alignment: .trailing)
-                Text("RBI")
-                    .frame(width: 28, alignment: .trailing)
-                Text("R")
-                    .frame(width: 22, alignment: .trailing)
-                Text("SB")
-                    .frame(width: 24, alignment: .trailing)
-                Text("FPTS")
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
-            ForEach(batterIndices, id: \.self) { index in
-                let playerID = playerIDs[index]
-                let storedName = index < playerNames.count ? playerNames[index] : playerID
-                let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-                let fpts = perPlayerPts[playerID] ?? 0
-                let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-                // A name-only placeholder carries filler zeros, not a real
-                // box-score line — render it as missing data (dashes).
-                let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-
-                mlbBatterRow(index: index, name: name, playerID: playerID, stats: stats, fpts: fpts, record: record)
-            }
-        }
-
-        // Pitcher section
-        if !pitcherIndices.isEmpty {
-            HStack(spacing: 0) {
-                Text("PITCHER")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("IP")
-                    .frame(width: 28, alignment: .trailing)
-                Text("K")
-                    .frame(width: 24, alignment: .trailing)
-                Text("ER")
-                    .frame(width: 24, alignment: .trailing)
-                Text("W")
-                    .frame(width: 22, alignment: .trailing)
-                Text("FPTS")
-                    .frame(width: 38, alignment: .trailing)
-            }
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .padding(.top, 4)
-
-            ForEach(pitcherIndices, id: \.self) { index in
-                let playerID = playerIDs[index]
-                let storedName = index < playerNames.count ? playerNames[index] : playerID
-                let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-                let fpts = perPlayerPts[playerID] ?? 0
-                let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-                // A name-only placeholder carries filler zeros, not a real
-                // box-score line — render it as missing data (dashes).
-                let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-
-                mlbPitcherRow(index: index, name: name, playerID: playerID, stats: stats, fpts: fpts, record: record)
-            }
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    @ViewBuilder
-    private func mlbBatterRow(index: Int, name: String, playerID: String, stats: DFSPlayerLiveStats?, fpts: Double, record: DFSTournamentResultRecord) -> some View {
-        let isMVP = isSingleGameTournament && index == 0
-        HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                // A batter-row player must never badge "SP" — that leaks in from
-                // a two-way player's "-sp" pitcher sibling (or today's pool typing
-                // Ohtani as a pitcher). Treat SP here as a batter slot.
-                let rawPos = slotPosition(for: playerID)
-                let pos = rawPos == "SP" ? "1B" : rawPos
-                let slotText = isMVP ? "MVP" : (pos.isEmpty ? "\(index + 1)" : pos)
-                let isWide = isMVP || slotText.count > 2
-                Text(slotText)
-                    .font(.system(size: isMVP ? 7 : 8, weight: .bold))
-                    .foregroundStyle(isMVP ? .black : .white)
-                    .frame(width: isWide ? 28 : 18, height: 18)
-                    .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                    .clipShape(isWide ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-
-                // Announced batting order — the MLB equivalent of soccer's
-                // confirmed-XI check ("#4" = batted cleanup).
-                if let order = stats?.extraStats?["BO"], order > 0 {
-                    Text("#\(order)")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(Color.green.opacity(0.75))
-                        .clipShape(Capsule())
-                }
-
-                if let sal = salaryForPlayer(playerID, in: record) {
-                    Text("$\(viewModel.formatSalary(sal))")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-
-                if let pct = ownershipByPlayerID[playerID] {
-                    Text("\(pct)%")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(.orange)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let stats {
-                // H/AB, HR, RBI, R, SB
-                let ab = mlbAtBats(from: stats.minutes)
-                if let ab {
-                    Text("\(stats.points)/\(ab)")
-                        .frame(width: 34, alignment: .trailing)
-                } else {
-                    Text("\(stats.points)")
-                        .frame(width: 34, alignment: .trailing)
-                }
-                Text("\(stats.rebounds)")
-                    .frame(width: 26, alignment: .trailing)
-                Text("\(stats.assists)")
-                    .frame(width: 28, alignment: .trailing)
-                Text("\(stats.steals)")
-                    .frame(width: 22, alignment: .trailing)
-                Text("\(stats.turnovers)")
-                    .frame(width: 24, alignment: .trailing)
-            } else {
-                Text("-").frame(width: 34, alignment: .trailing)
-                Text("-").frame(width: 26, alignment: .trailing)
-                Text("-").frame(width: 28, alignment: .trailing)
-                Text("-").frame(width: 22, alignment: .trailing)
-                Text("-").frame(width: 24, alignment: .trailing)
-            }
-
-            Text(String(format: "%.1f", fpts))
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isMVP ? .orange : brandPurple)
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.caption.monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private func mlbPitcherRow(index: Int, name: String, playerID: String, stats: DFSPlayerLiveStats?, fpts: Double, record: DFSTournamentResultRecord) -> some View {
-        let isMVP = isSingleGameTournament && index == 0
-        HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                // Pitchers always badge "SP" (the SP roster slot / two-way "-sp").
-                let slotText = isMVP ? "MVP" : "SP"
-                let isWide = isMVP
-                Text(slotText)
-                    .font(.system(size: isMVP ? 7 : 8, weight: .bold))
-                    .foregroundStyle(isMVP ? .black : .white)
-                    .frame(width: isWide ? 28 : 18, height: 18)
-                    .background(isMVP ? Color.yellow : Color.blue.opacity(0.6))
-                    .clipShape(isWide ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-
-                if let sal = salaryForPlayer(playerID, in: record) {
-                    Text("$\(viewModel.formatSalary(sal))")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-
-                if let pct = ownershipByPlayerID[playerID] {
-                    Text("\(pct)%")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(.orange)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let stats {
-                // IP, K, ER, W (mapped from minutes, points, rebounds, assists)
-                Text(stats.minutes)
-                    .frame(width: 28, alignment: .trailing)
-                Text("\(stats.points)")
-                    .frame(width: 24, alignment: .trailing)
-                Text("\(stats.rebounds)")
-                    .frame(width: 24, alignment: .trailing)
-                Text("\(stats.assists)")
-                    .frame(width: 22, alignment: .trailing)
-            } else {
-                Text("-").frame(width: 28, alignment: .trailing)
-                Text("-").frame(width: 24, alignment: .trailing)
-                Text("-").frame(width: 24, alignment: .trailing)
-                Text("-").frame(width: 22, alignment: .trailing)
-            }
-
-            Text(String(format: "%.1f", fpts))
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isMVP ? .orange : brandPurple)
-                .frame(width: 38, alignment: .trailing)
-        }
-        .font(.caption.monospacedDigit())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-    }
-
-    // MARK: - Golf Expanded Lineup
-
-    @ViewBuilder
-    private func golfExpandedLineup(record: DFSTournamentResultRecord) -> some View {
-        // Golf header: GOLFER | SAL | R1 | R2 | R3 | R4 | FPTS
-        HStack(spacing: 0) {
-            Text("GOLFER")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("PAR")
-                .frame(width: 42, alignment: .trailing)
-            Text("R1")
-                .frame(width: 26, alignment: .trailing)
-            Text("R2")
-                .frame(width: 26, alignment: .trailing)
-            Text("R3")
-                .frame(width: 26, alignment: .trailing)
-            Text("R4")
-                .frame(width: 26, alignment: .trailing)
-            Text("FPTS")
-                .frame(width: 40, alignment: .trailing)
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-
-        let playerIDs = record.lineupPlayerIDs
-        let playerNames = record.lineupPlayerNames
-        let perPlayerPts = resolvePlayerPoints(for: record)
-
-        ForEach(Array(playerIDs.enumerated()), id: \.offset) { index, playerID in
-            let storedName = index < playerNames.count ? playerNames[index] : playerID
-            let name = resolvePlayerName(storedName: storedName, playerID: playerID)
-            let fpts = perPlayerPts[playerID] ?? 0
-            let rawStats = viewModel.pastTournamentPlayerStats[playerID]
-            // A name-only placeholder carries filler zeros, not a real
-            // box-score line — render it as missing data (dashes).
-            let stats = DFSViewModel.isNameOnlyStatRow(rawStats) ? nil : rawStats
-
-            HStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text("\(index + 1)")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(brandPurple.opacity(0.7))
-                        .clipShape(Circle())
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            nameButton(lastName(name), fullName: name, playerID: playerID, record: record)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                            // Show finishing position (e.g. "T4", "1", "CUT")
-                            if let s = stats, !s.minutes.isEmpty, s.minutes != "-" {
-                                Text(s.minutes)
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(s.minutes == "CUT" || s.minutes == "WD" ? Color.gray : Color.blue.opacity(0.7))
-                                    .clipShape(Capsule())
-                            }
-                            if let pct = ownershipByPlayerID[playerID] {
-                                Text("\(pct)%")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            if let sal = salaryForPlayer(playerID, in: record) {
-                                Text("$\(viewModel.formatSalary(sal))")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                            }
-                            // Show position bonus points if applicable
-                            if let s = stats, s.ftm > 0, s.ftm < 51 {
-                                let bonus = DFSEngine.dkPositionPoints(s.ftm)
-                                if bonus > 0 {
-                                    Text("+\(Int(bonus))pos")
-                                        .font(.system(size: 7, weight: .medium))
-                                        .foregroundStyle(.blue)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Score to par
-                if let s = stats {
-                    let scoreToPar = s.points
-                    let display = scoreToPar == 0 ? "E" : (scoreToPar > 0 ? "+\(scoreToPar)" : "\(scoreToPar)")
-                    Text(display)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(scoreToPar < 0 ? .red : (scoreToPar > 0 ? Color(.systemGreen) : .secondary))
-                        .frame(width: 42, alignment: .trailing)
-                } else {
-                    Text("-")
-                        .frame(width: 42, alignment: .trailing)
-                }
-
-                // Round scores (fgm=R1, fga=R2, threePM=R3, threePA=R4)
-                if let stats {
-                    golfRoundScoreText(stats.fgm)
-                        .frame(width: 26, alignment: .trailing)
-                    golfRoundScoreText(stats.fga)
-                        .frame(width: 26, alignment: .trailing)
-                    golfRoundScoreText(stats.threePM)
-                        .frame(width: 26, alignment: .trailing)
-                    golfRoundScoreText(stats.threePA)
-                        .frame(width: 26, alignment: .trailing)
-                } else {
-                    Text("-").frame(width: 26, alignment: .trailing)
-                    Text("-").frame(width: 26, alignment: .trailing)
-                    Text("-").frame(width: 26, alignment: .trailing)
-                    Text("-").frame(width: 26, alignment: .trailing)
-                }
-
-                Text(String(format: "%.1f", fpts))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 40, alignment: .trailing)
-            }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-        }
-
-        lineupTotalsRow(record: record)
-    }
-
-    /// Format a golf round score — show the score if > 0, otherwise "-"
-    private func golfRoundScoreText(_ score: Int) -> some View {
-        Group {
-            if score > 0 {
-                Text("\(score)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.primary)
-            } else {
-                Text("-")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    // MARK: - Shared Totals Row
 
     @ViewBuilder
     private func lineupTotalsRow(record: DFSTournamentResultRecord) -> some View {
@@ -1959,7 +820,7 @@ struct DFSPastStandingsView: View {
                 .foregroundStyle(.secondary)
             if displaySalary > 0 {
                 Text("$\(viewModel.formatSalary(displaySalary))")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(isOverCap ? .red : .secondary)
                     .lineLimit(1)
                     .fixedSize()
@@ -1967,9 +828,8 @@ struct DFSPastStandingsView: View {
             }
             Spacer()
             Text(String(format: "%.1f", record.totalPoints))
-                .font(.caption.weight(.bold).monospacedDigit())
+                .font(.subheadline.weight(.heavy).monospacedDigit())
                 .foregroundStyle(brandPurple)
-                .frame(width: 38, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -2076,30 +936,6 @@ struct DFSPastStandingsView: View {
             return parts[parts.count - 2] + " " + last
         }
         return parts.last ?? fullName.trimmingCharacters(in: .whitespaces)
-    }
-
-    /// Extract at-bats from the minutes field (e.g. "4 AB" → 4)
-    private func mlbAtBats(from minutes: String) -> Int? {
-        let m = minutes.trimmingCharacters(in: .whitespaces)
-        guard m.contains("AB") else { return nil }
-        let parts = m.components(separatedBy: " ")
-        return Int(parts.first ?? "")
-    }
-
-    /// Look up salary for a player: per-entry record first, then tournament-level slate salaries.
-    /// Treats $0 as missing so it falls through to the next source.
-    /// Falls back to a minimum salary floor so every player always shows a price.
-    /// "Final W 24-17 ARI @ CAL" for a settled row — the box-score row carries
-    /// its game ID + team, and the game's final score sits in
-    /// `pastTournamentGameInfo` from the same snapshot.
-    @ViewBuilder
-    private func pastGameScoreLine(_ playerID: String, leading: CGFloat) -> some View {
-        let stats = viewModel.pastTournamentPlayerStats[playerID]
-        if let gid = stats?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
-            DFSGameScoreLine(info: info, game: nil, team: stats?.team, fontSize: 8)
-                .padding(.leading, leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private func salaryForPlayer(_ playerID: String, in record: DFSTournamentResultRecord) -> Int? {

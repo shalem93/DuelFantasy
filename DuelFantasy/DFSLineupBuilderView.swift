@@ -12,7 +12,7 @@ struct DFSLineupBuilderView: View {
     @State private var showSearch = false
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.logoPurple
     }
 
     var body: some View {
@@ -304,7 +304,7 @@ struct DFSLineupBuilderView: View {
                     let slotLabel = isSG ? (index == 0 ? "MVP" : "FLEX") : slot.label
                     if let player = slot.player {
                         let playerIsMVP = isSG && viewModel.mvpPlayerID == player.id
-                        filledSlot(player: player, isMVP: playerIsMVP, isSingleGame: isSG)
+                        filledSlot(player: player, slotLabel: slotLabel, isMVP: playerIsMVP, isSingleGame: isSG)
                     } else {
                         emptySlot(index: index, label: slotLabel, isMVP: isSG && index == 0)
                     }
@@ -313,112 +313,71 @@ struct DFSLineupBuilderView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(DuelStyle.page)
     }
 
-    @ViewBuilder
-    private func slotBadgeContent(label: String, name: String, isMVP: Bool) -> some View {
-        VStack(spacing: 2) {
-            Text(label)
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(isMVP ? .black : .white)
-                .frame(width: 28, height: 24)
-                .background(isMVP ? Color.yellow : brandPurple)
-                .clipShape(Capsule())
-
-            Text(lastName(name))
-                .font(.caption2.weight(.medium))
-                .lineLimit(1)
-        }
-    }
-
-    private func filledSlot(player: DFSPlayer, isMVP: Bool = false, isSingleGame: Bool = false) -> some View {
-        let badgeLabel = isMVP ? "MVP" : (isSingleGame ? "FLEX" : player.position)
-        // Use the player's canonical salary (already applied via selectedPlayers
-        // override) so the chip matches the running cap total and the price
-        // that gets stored on submit. Raw activePlayers can drift post-contest
-        // creation, which would make the chip show a different price than the
-        // lobby/saved view.
-        let displaySalary = isMVP ? Int(Double(player.salary) * 1.5) : player.salary
-        return VStack(spacing: 4) {
-            ZStack(alignment: .topTrailing) {
-                if isSingleGame && !isMVP {
-                    // Tap to promote to MVP
-                    Button {
-                        Haptics.light()
-                        viewModel.setMVP(player)
-                    } label: {
-                        slotBadgeContent(label: badgeLabel, name: player.name, isMVP: false)
-                    }
-                    .buttonStyle(.plain)
+    private func filledSlot(player: DFSPlayer, slotLabel: String, isMVP: Bool, isSingleGame: Bool) -> some View {
+        let locked = viewModel.isPlayerLocked(player)
+        // selectedPlayers already applies the frozen/canonical salary. Multiply
+        // only the captain here, just as the budget bar and submit path do.
+        let salary = Int(Double(player.salary) * (isMVP ? 1.5 : 1))
+        let canPromote = isSingleGame && !isMVP && !locked && !viewModel.isTournamentLocked
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                if canPromote {
+                    Haptics.light()
+                    viewModel.setMVP(player)
                 } else {
-                    slotBadgeContent(label: badgeLabel, name: player.name, isMVP: isMVP)
+                    inspectedPlayer = player
                 }
-
-                // Late swap: once a player's game has started, the spot is
-                // frozen — show a lock instead of a removable ✕.
-                if viewModel.isPlayerLocked(player) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white)
-                        .padding(3)
-                        .background(Color.gray)
-                        .clipShape(Circle())
-                        .offset(x: 8, y: -6)
-                } else {
-                    Button {
-                        Haptics.light()
-                        viewModel.removePlayer(player)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.red)
-                            .background(Color.card)
-                            .clipShape(Circle())
-                            // 16pt glyph, 32pt target: a near miss landed on
-                            // the badge's tap-to-MVP button underneath, which
-                            // re-ordered the chips instead of removing.
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .zIndex(1)
-                    .offset(x: 16, y: -14)
-                }
+            } label: {
+                DFSLineupPlayerTile(playerID: player.id, name: player.name, team: player.team,
+                                    position: slotLabel, value: "$\(viewModel.formatSalary(salary))",
+                                    isMVP: isMVP, compact: true, portraitPosition: player.position)
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("builderSlot-\(player.id)")
+            .accessibilityHint(canPromote ? "Make this player your MVP" : "View player details")
 
-            Text("$\(viewModel.formatSalary(displaySalary))")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(isMVP ? .orange : .secondary)
+            // A separate sibling control with a generous target: removing a
+            // player must never fall through to the captain-selection button.
+            if locked {
+                Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary).frame(width: 32, height: 32)
+                    .background(Color.card, in: Circle()).accessibilityLabel("Locked")
+            } else {
+                Button {
+                    Haptics.light()
+                    viewModel.removePlayer(player)
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.primary).frame(width: 20, height: 20)
+                        .background(Color.card, in: Circle())
+                        .overlay(Circle().strokeBorder(DuelStyle.border))
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(player.name)")
+                .accessibilityIdentifier("removeSlot-\(player.id)")
+            }
         }
-        .frame(width: 68, height: 76)
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            isMVP ? RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.yellow.opacity(0.5), lineWidth: 1.5) : nil
-        )
-        .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
     }
 
     private func emptySlot(index: Int, label: String? = nil, isMVP: Bool = false) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             Image(systemName: isMVP ? "crown" : "plus.circle.dashed")
-                .font(.title3)
-                .foregroundStyle(isMVP ? .yellow : .secondary)
-
-            Text(label ?? "SLOT \(index + 1)")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(isMVP ? .yellow : .secondary)
+                .font(.title3).frame(height: 34)
+            Text(label ?? "SLOT \(index + 1)").font(.caption2.weight(.bold))
+            Text("OPEN").font(.system(size: 9, weight: .semibold))
+            Text("—").font(.caption2)
         }
-        .frame(width: 68, height: 76)
-        .background(Color(.systemBackground).opacity(0.6))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: isMVP ? [] : [5]))
-                .foregroundStyle(isMVP ? Color.yellow.opacity(0.5) : Color(.separator))
-        )
+        .foregroundStyle(isMVP ? brandPurple : .secondary)
+        .frame(width: 80).padding(.vertical, 8)
+        .background(Color.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .strokeBorder(DuelStyle.border, style: StrokeStyle(lineWidth: 1, dash: [4])))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open \(label ?? "roster") slot")
     }
 
     // MARK: - Position Filters
@@ -847,16 +806,6 @@ struct DFSLineupBuilderView: View {
     }
 
     // MARK: - Helpers
-
-    private func lastName(_ fullName: String) -> String {
-        let parts = fullName.components(separatedBy: " ").filter { !$0.isEmpty }
-        guard parts.count >= 2 else { return fullName.trimmingCharacters(in: .whitespaces) }
-        let suffixes: Set<String> = ["Jr.", "Jr", "Sr.", "Sr", "II", "III", "IV", "V"]
-        if let last = parts.last, suffixes.contains(last), parts.count >= 3 {
-            return parts[parts.count - 2] + " " + last
-        }
-        return parts.last ?? fullName.trimmingCharacters(in: .whitespaces)
-    }
 
     private func injuryColor(for status: String) -> Color {
         switch status {
