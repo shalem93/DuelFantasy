@@ -30,7 +30,7 @@ struct DFSLiveContestView: View {
     @State private var showRegenConfirm = false
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     /// Admin accounts that may force-regenerate a live contest's bot field.
@@ -297,16 +297,15 @@ struct DFSLiveContestView: View {
                         .font(.caption2.weight(.heavy))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.orange)
-                        .foregroundStyle(.white)
+                        .background(.white.opacity(0.12))
+                        .foregroundStyle(DuelStyle.lime)
                         .clipShape(Capsule())
                 }
 
-                Text(viewModel.tournament?.title ?? "")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(1)
             }
+            Text(viewModel.tournament?.title ?? "")
+                .font(.title3.weight(.heavy)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             // PGA round indicators (R1-R4)
             if isPGA {
@@ -373,83 +372,15 @@ struct DFSLiveContestView: View {
                 let fieldReady = DFSViewModel.rankIsMeaningful(
                     viewModel.leaderboardEntries, userTotal: displayTotal,
                     entryCount: viewModel.tournament?.entryCount ?? result.totalEntries)
-                HStack(spacing: 20) {
-                    VStack(spacing: 2) {
-                        Text("RANK")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        if fieldReady {
-                            Text("#\(displayRank)")
-                                .font(.title.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .fixedSize()
-                            // Prefer the CURRENT tournament's entryCount over
-                            // `result.totalEntries`. The latter is captured into
-                            // `latestResult` from `max(tournament.entryCount,
-                            // fieldEntries.count)` — so if the user navigates
-                            // from a 5-Man into an H2H before fieldEntries get
-                            // reset to 2, the "of 5" sticks around inside the
-                            // H2H header even after the leaderboard correctly
-                            // shows 2 entries.
-                            Text("of \(viewModel.tournament?.entryCount ?? result.totalEntries)")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.6))
-                        } else {
-                            // No rank until the FIELD is here: a 2,000-entry
-                            // contest whose bots hadn't loaded read "#1 of
-                            // 2,000" for the first half minute after a tap.
-                            Text("—")
-                                .font(.title.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.7))
-                            HStack(spacing: 4) {
-                                ProgressView().controlSize(.mini).tint(.white.opacity(0.7))
-                                Text("loading field")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-                        }
-                    }
-
-                    VStack(spacing: 2) {
-                        Text("LIVE")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(String(format: "%.1f", displayTotal))
-                            .font(.title.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                        Text("FPTS")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-
-                    VStack(spacing: 2) {
-                        Text("STATUS")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        if isPostponed {
-                            Text("PUSH")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.white)
-                            Text("RR ±0")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.6))
-                        } else if allGamesFinal {
-                            Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                .font(.title.weight(.bold).monospacedDigit())
-                                .foregroundStyle(result.rrDelta >= 0 ? Color(red: 0.4, green: 1.0, blue: 0.5) : Color(red: 1.0, green: 0.5, blue: 0.5))
-                            Text("RR delta")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.6))
-                        } else {
-                            Text(userTimeLabel.isEmpty ? "—" : userTimeLabel)
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(userTimeLabel.contains("live") ? Color.red : .white)
-                            Text("remaining")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
+                HStack(alignment: .top, spacing: 16) {
+                    DFSScoreMetric(title: "Rank", value: fieldReady ? "#\(displayRank)" : "—",
+                                   detail: fieldReady ? "of \((viewModel.tournament?.entryCount ?? result.totalEntries).formatted())" : "Loading field")
+                    DFSScoreMetric(title: allGamesFinal ? "Score" : "Live score", value: String(format: "%.1f", displayTotal),
+                                   detail: "FPTS", color: DuelStyle.lime)
+                    DFSScoreMetric(title: allGamesFinal ? "Result" : "Status",
+                                   value: isPostponed ? "PUSH" : (allGamesFinal ? "\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)" : (userTimeLabel.isEmpty ? "—" : userTimeLabel)),
+                                   detail: isPostponed ? "RR ±0" : (allGamesFinal ? "RR change" : "Remaining"),
+                                   color: allGamesFinal && result.rrDelta < 0 ? Color(red: 1, green: 0.65, blue: 0.7) : .white)
                 }
             } else if viewModel.currentUserEntry != nil {
                 VStack(spacing: 8) {
@@ -468,283 +399,206 @@ struct DFSLiveContestView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.12, blue: 0.22),
-                    Color(red: 0.15, green: 0.20, blue: 0.35)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+        .background(DuelHeroBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
     // MARK: - Your Lineup Card
 
-    @State private var showLineupDetail = false
+    @State private var showLineupDetail = true
 
     private var yourLineupCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showLineupDetail.toggle()
-                }
+                withAnimation(.easeInOut(duration: 0.2)) { showLineupDetail.toggle() }
             } label: {
-                HStack {
-                    Text("Your Lineup")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(brandPurple)
+                    Text("Your lineup").font(.headline.weight(.bold)).foregroundStyle(.primary)
                     Spacer()
-                    let isSG = viewModel.tournament?.isSingleGame == true
-                    let userTotal = viewModel.selectedPlayers.enumerated().reduce(0.0) { sum, pair in
-                        let pts = viewModel.livePlayerPoints[pair.element.id] ?? 0.0
-                        return sum + ((isSG && pair.offset == 0) ? pts * 1.5 : pts)
-                    }
-                    if userTotal > 0 {
-                        Text(String(format: "%.1f", userTotal))
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(brandPurple)
-                    }
                     Image(systemName: showLineupDetail ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                }
+                        .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                }.frame(minHeight: 36).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(showLineupDetail ? "Collapse player details" : "Expand player details")
+            .padding(.bottom, 8)
 
             if showLineupDetail {
-                let isSingleGame = viewModel.tournament?.isSingleGame == true
-                ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { _, player in
-                    let isMVP = isSingleGame && viewModel.mvpPlayerID == player.id
-                    let livePts = viewModel.livePlayerPoints[player.id]
-                    let liveStats = viewModel.livePlayerStats[player.id]
-                    // Check if the player's game has started/finished via game info
-                    let gameState: String = {
-                        guard let gid = player.gameID else { return "pre" }
-                        return viewModel.liveGameInfo[gid]?.state ?? "pre"
-                    }()
-                    let gameStartedOrDone = gameState == "in" || gameState == "post"
-                    let rawPts = livePts ?? (gameStartedOrDone ? 0.0 : player.projectedPoints)
-                    let displayPts = isMVP ? rawPts * 1.5 : rawPts
-                    HStack(spacing: 12) {
-                        // Three-letter positions (soccer DEF/MID/FWD, FLEX,
-                        // SFLEX) don't fit a 28pt circle — they truncated to
-                        // nothing, so only "GK" showed on soccer lineups.
-                        // Match the field rows: capsule + smaller type when
-                        // the label is longer than two characters.
-                        let posLabel = isMVP ? "MVP" : player.position
-                        let widePos = isMVP || posLabel.count > 2
-                        Text(posLabel)
-                            .font(.system(size: widePos ? 9 : 11, weight: .bold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(isMVP ? .black : .white)
-                            .frame(width: widePos ? 40 : 28, height: 28)
-                            .background(isMVP ? Color.yellow : brandPurple)
-                            .clipShape(widePos ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                // If the slate hasn't fully loaded, `player.name` may be
-                                // the raw ID (e.g. "mlb-41169"). Substitute a friendlier
-                                // placeholder until activePlayers / entry names resolve.
-                                let resolvedName: String = {
-                                    let rawPrefixes = ["nba-", "pga-", "ncaam-", "wnba-", "mlb-", "nhl-", "epl-", "ucl-", "wc-", "ufc-", "cfb-", "nfl-"]
-                                    if rawPrefixes.contains(where: { player.name.hasPrefix($0) }) {
-                                        return "Loading…"
-                                    }
-                                    return player.name
-                                }()
-                                Button {
-                                    if resolvedName != "Loading…" { inspectedPlayer = player }
-                                } label: {
-                                    Text(resolvedName)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(resolvedName == "Loading…" ? .secondary : .primary)
-                                        .lineLimit(1)
-                                }
-                                .buttonStyle(.plain)
-                                if player.salary > 0 {
-                                    let displaySalary = isMVP ? Int(Double(player.salary) * 1.5) : player.salary
-                                    Text("$\(viewModel.formatSalary(displaySalary))")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                }
-                                if isPGA || isNASCAR, let stats = liveStats, !stats.minutes.isEmpty, stats.minutes != "999" {
-                                    Text(stats.minutes)
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 2)
-                                        .background(isNASCAR ? Color(red: 0.85, green: 0.15, blue: 0.10) : Color(red: 0.0, green: 0.5, blue: 0.2))
-                                        .clipShape(Capsule())
-                                }
-                                // Ownership % only once this player's game has
-                                // started — pre-game ownership is meaningless and
-                                // shifts as later lineups release (more bots can
-                                // still draft these players).
-                                if viewModel.isPlayerLocked(player), let own = ownershipPct[player.id] {
-                                    Text("\(Int(own.rounded()))%")
-                                        .font(.system(size: 8, weight: .medium))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(brandPurple.opacity(0.6))
-                                        .clipShape(Capsule())
-                                }
-                                battingOrderBadge(player.id)
-                            }
-                            // Football/soccer: game score + matchup on its own
-                            // line ("Final W 24-17 ARI @ CAL"), replacing the
-                            // bare "Q4 3:46" that used to sit inline.
-                            if isFootball || isSoccer {
-                                DFSGameScoreLine(
-                                    info: player.gameID.flatMap { viewModel.liveGameInfo[$0] },
-                                    game: viewModel.slateGames.first(where: { $0.id == player.gameID }),
-                                    team: player.team)
-                            }
-                            if let stats = liveStats {
-                                if isPGA {
-                                    pgaStatLine(stats: stats)
-                                } else if isNASCAR {
-                                    nascarStatLine(stats: stats)
-                                } else if isMLB {
-                                    mlbStatLine(stats: stats, position: player.position)
-                                } else if isNHL {
-                                    DFSStatChipsRow(chips: DFSStatChipBuilder.hockey(stats, isGoalie: isNHLGoalie(player.position)))
-                                } else if isSoccer {
-                                    DFSStatChipsRow(chips: DFSStatChipBuilder.soccer(stats))
-                                } else if isUFC {
-                                    Text("\(stats.points) SIG  \(stats.rebounds) TD  \(stats.assists) KD  \(stats.steals) SUB  \(stats.turnovers) ABS")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                } else if isFootball {
-                                    DFSStatChipsRow(chips: DFSStatChipBuilder.football(stats))
-                                } else {
-                                    Text("\(stats.points) PTS  \(stats.rebounds) REB  \(stats.assists) AST  \(stats.blocks) BLK  \(stats.steals) STL  \(stats.turnovers) TO")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                if isPGA {
-                                    // Show round status instead of generic game status
-                                    Text("Round \(viewModel.currentRound) • Active")
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(stats.gameFinal ? .green : .red)
-                                        .lineLimit(1)
-                                } else if !isFootball && !isSoccer {
-                                    Text(stats.gameStatus)
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(stats.gameFinal ? .green : .red)
-                                        .lineLimit(1)
-                                }
-                            } else if gameState == "post" {
-                                Text("\(player.team) • DNP")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text(player.team)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        Spacer()
-
-                        VStack(alignment: .trailing, spacing: 1) {
-                            HStack(spacing: 3) {
-                                if isMVP {
-                                    Text("1.5x")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundStyle(.black)
-                                        .padding(.horizontal, 3)
-                                        .padding(.vertical, 1)
-                                        .background(Color.yellow)
-                                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                                }
-                                Text(String(format: "%.1f", displayPts))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(gameStartedOrDone ? (isMVP ? .orange : brandPurple) : .secondary)
-                            }
-                            if gameState == "post" {
-                                Text("Final")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(.green)
-                            } else if gameStartedOrDone {
-                                Text("FPTS")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(.tertiary)
-                            } else {
-                                Text("proj")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
+                if isBasketball { scoreboardStatsPicker }
+                let singleGame = viewModel.tournament?.isSingleGame == true
+                ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
+                    scoreboardPlayerRow(player, slot: player.position, isMVP: singleGame && index == 0)
+                    if index < viewModel.selectedPlayers.count - 1 { Divider().padding(.leading, 48) }
                 }
-
-                // Total row (with MVP 1.5x multiplier for single-game)
-                let lineupTotal = viewModel.selectedPlayers.enumerated().reduce(0.0) { sum, pair in
-                    let pts = viewModel.livePlayerPoints[pair.element.id] ?? 0.0
-                    return sum + ((isSingleGame && pair.offset == 0) ? pts * 1.5 : pts)
+                let total = viewModel.selectedPlayers.enumerated().reduce(0.0) { sum, pair in
+                    sum + (viewModel.livePlayerPoints[pair.element.id] ?? 0) * (singleGame && pair.offset == 0 ? 1.5 : 1)
                 }
-                let lineupSalary: Int = {
-                    let raw: Int
-                    if isSingleGame && !viewModel.selectedPlayers.isEmpty {
-                        raw = Int(Double(viewModel.selectedPlayers[0].salary) * 1.5) + viewModel.selectedPlayers.dropFirst().reduce(0) { $0 + $1.salary }
-                    } else {
-                        raw = viewModel.selectedPlayers.reduce(0) { $0 + $1.salary }
-                    }
-                    // Cap at tournament salary cap (same as leaderboard display)
-                    let cap = viewModel.tournament?.salaryCap ?? 50000
-                    return min(raw, cap)
-                }()
-                Divider()
+                let salary = viewModel.selectedPlayers.enumerated().reduce(0) { sum, pair in
+                    sum + Int(Double(pair.element.salary) * (singleGame && pair.offset == 0 ? 1.5 : 1))
+                }
                 HStack {
-                    Text("TOTAL")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                    if lineupSalary > 0 {
-                        Text("$\(viewModel.formatSalary(lineupSalary))")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("$\(viewModel.formatSalary(min(salary, viewModel.tournament?.salaryCap ?? 50000))) salary")
+                        .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Text(String(format: "%.1f", lineupTotal))
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(brandPurple)
-                    Text("FPTS")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
+                    Text(String(format: "%.1f FPTS", total)).font(.subheadline.weight(.heavy).monospacedDigit()).foregroundStyle(brandPurple)
                 }
-            } else if !viewModel.selectedPlayers.isEmpty {
+                .padding(.top, 8)
+            } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(viewModel.selectedPlayers) { player in
-                            // Substitute "…" for raw-ID names while the slate is still loading.
-                            let rawPrefixes = ["nba-", "pga-", "ncaam-", "mlb-", "nhl-", "epl-", "ucl-", "wc-", "ufc-", "cfb-", "nfl-"]
-                            let isRaw = rawPrefixes.contains(where: { player.name.hasPrefix($0) })
-                            Text(isRaw ? "…" : lastName(player.name))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(isRaw ? .secondary : .primary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(brandPurple.opacity(0.12))
-                                .clipShape(Capsule())
-                                .redacted(reason: isRaw ? .placeholder : [])
+                    HStack(spacing: 7) {
+                        ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
+                            let mvp = viewModel.tournament?.isSingleGame == true && index == 0
+                            Button { inspectedPlayer = player } label: {
+                                DFSLineupPlayerTile(playerID: player.id, name: player.name, team: player.team, position: player.position,
+                                    value: String(format: "%.1f FPTS", (viewModel.livePlayerPoints[player.id] ?? 0) * (mvp ? 1.5 : 1)), isMVP: mvp)
+                            }.buttonStyle(.plain)
                         }
-                    }
+                    }.padding(.top, 4)
                 }
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
+    }
+
+    private var isBasketball: Bool { ["NBA", "WNBA", "NCAAM"].contains(viewModel.sport) }
+
+    private var scoreboardStatsPicker: some View {
+        HStack {
+            Text("BOX SCORE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+            Spacer()
+            Menu {
+                Button("PTS · REB · AST · STL · BLK") { hoopsStatPage = 0 }
+                Button("3PM · TO · Bonuses") { hoopsStatPage = 1 }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(hoopsStatPage == 0 ? "Box score" : "3PM · TO · Bonuses")
+                    Image(systemName: "chevron.down")
+                }.font(.caption.weight(.semibold)).foregroundStyle(brandPurple).frame(minHeight: 44)
+            }
+            .accessibilityLabel("Choose box score statistics")
+        }
+    }
+
+    private func scoreboardPlayerRow(_ player: DFSPlayer, slot: String, isMVP: Bool, hidden: Bool = false) -> some View {
+        let stats = viewModel.livePlayerStats[player.id]
+        let gameID = player.gameID ?? stats?.gameID
+        let state = gameID.flatMap { viewModel.liveGameInfo[$0]?.state } ?? "pre"
+        let started = state == "in" || state == "post" || stats != nil || viewModel.isPlayerLocked(player)
+        let rawPoints = viewModel.livePlayerPoints[player.id] ?? (started ? 0 : player.projectedPoints)
+        let points = rawPoints * (isMVP ? 1.5 : 1)
+        let rawName = player.name == player.id || player.name.isEmpty
+        let name = rawName ? "Loading…" : player.name
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                if hidden {
+                    Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36).background(Color.chip, in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    PlayerPortrait(playerID: player.id, name: name, team: player.team, position: player.position, size: 36)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        if !hidden && !rawName { inspectedPlayer = player }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(hidden ? "Reserved" : name)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(hidden ? .secondary : .primary)
+                                .lineLimit(1)
+                            if !hidden && isSoccer && player.isConfirmedActive {
+                                Image(systemName: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(hidden || rawName)
+                    HStack(spacing: 5) {
+                        Text(isMVP ? "MVP" : slot)
+                            .font(.system(size: 9, weight: .heavy)).foregroundStyle(isMVP ? DuelStyle.ink : brandPurple)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(isMVP ? DuelStyle.lime : brandPurple.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                        if hidden {
+                            Text("Hidden until game starts").font(.caption2).foregroundStyle(.secondary)
+                        } else {
+                            if !player.team.isEmpty { Text(player.team).font(.caption2).foregroundStyle(.secondary) }
+                            if (isPGA || isNASCAR), let stats, !stats.minutes.isEmpty, stats.minutes != "999" {
+                                Text(stats.minutes).font(.caption2.weight(.semibold)).foregroundStyle(brandPurple)
+                            }
+                            if player.salary > 0 {
+                                Text("$\(viewModel.formatSalary(Int(Double(player.salary) * (isMVP ? 1.5 : 1))))")
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            if viewModel.isPlayerLocked(player), let own = ownershipPct[player.id] {
+                                Text("\(Int(own.rounded()))%").font(.system(size: 10, weight: .semibold)).foregroundStyle(brandPurple)
+                                    .accessibilityLabel("\(Int(own.rounded())) percent ownership")
+                            }
+                            battingOrderBadge(player.id)
+                        }
+                    }.lineLimit(1)
+                }
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(hidden ? "—" : String(format: "%.1f", points))
+                        .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(hidden || !started ? .secondary : brandPurple)
+                    Text(hidden ? "" : (isMVP ? "1.5×" : (started ? "FPTS" : "PROJ")))
+                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                }.fixedSize(horizontal: true, vertical: false)
+            }
+            if !hidden {
+                VStack(alignment: .leading, spacing: 3) {
+                    if isFootball || isSoccer {
+                        DFSGameScoreLine(info: gameID.flatMap { viewModel.liveGameInfo[$0] },
+                            game: viewModel.slateGames.first(where: { $0.id == gameID }), team: player.team, fontSize: 10)
+                    } else if isMLB, let stats {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Text(stats.gameStatus).font(.caption2.weight(.medium))
+                                    .foregroundStyle(stats.gameFinal ? .green : .secondary)
+                                Text("·").foregroundStyle(.tertiary)
+                                mlbStatLine(stats: stats, position: player.position)
+                            }.fixedSize(horizontal: true, vertical: false)
+                        }
+                    } else {
+                        let status = stats?.gameStatus ?? (state == "post" ? "Final" : (state == "in" ? "Live" : "Upcoming"))
+                        if !status.isEmpty {
+                            Text(status).font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(stats?.gameFinal == true || state == "post" ? .green : .secondary)
+                        }
+                    }
+                    if let stats, !isMLB {
+                        scoreboardStats(stats, position: player.position)
+                    } else if stats == nil && started {
+                        Text("Stats pending").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }.padding(.leading, 45)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func scoreboardStats(_ stats: DFSPlayerLiveStats, position: String) -> some View {
+        if isFootball {
+            DFSStatChipsRow(chips: DFSStatChipBuilder.football(stats))
+        } else if isSoccer {
+            DFSStatChipsRow(chips: DFSStatChipBuilder.soccer(stats))
+        } else if isNHL {
+            DFSStatChipsRow(chips: DFSStatChipBuilder.hockey(stats, isGoalie: isNHLGoalie(position)))
+        } else if isMLB {
+            mlbStatLine(stats: stats, position: position)
+        } else if isPGA {
+            ScrollView(.horizontal, showsIndicators: false) { pgaStatLine(stats: stats).fixedSize() }
+        } else if isNASCAR {
+            ScrollView(.horizontal, showsIndicators: false) { nascarStatLine(stats: stats).fixedSize() }
+        } else if isUFC {
+            Text("\(stats.points) SIG · \(stats.rebounds) TD · \(stats.assists) KD · \(stats.steals) SUB · \(stats.turnovers) ABS · \(stats.blocks / 60):\(String(format: "%02d", stats.blocks % 60)) CTRL")
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
+        } else {
+            DFSStatChipsRow(chips: DFSHoopsBox.columns(page: hoopsStatPage).map {
+                DFSStatChip(value: DFSHoopsBox.value($0.label, stats), label: $0.label)
+            })
+        }
     }
 
     // MARK: - Leaderboard
@@ -968,14 +822,10 @@ struct DFSLiveContestView: View {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 44, alignment: .leading)
-                    Text("PLAYER")
+                    Text("ENTRY")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("REM")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 50, alignment: .trailing)
                     Text("FPTS")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -1164,63 +1014,42 @@ struct DFSLiveContestView: View {
 
     private func leaderboardRow(_ entry: DFSLeaderboardEntry, fieldEntry: DFSFieldEntry?, timeLabel: String) -> some View {
         let isExpanded = expandedEntryID == entry.id
-
         return VStack(spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    expandedEntryID = isExpanded ? nil : entry.id
-                }
+                withAnimation(.easeInOut(duration: 0.2)) { expandedEntryID = isExpanded ? nil : entry.id }
             } label: {
-                HStack {
-                    Text("\(entry.rank)")
-                        .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(entry.rank <= 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : .secondary)
-                        .lineLimit(1)
-                        .frame(minWidth: 32, alignment: .leading)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    HStack(spacing: 4) {
-                        if entry.isCurrentUser {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(brandPurple)
+                HStack(spacing: 10) {
+                    Text("\(entry.rank)").font(.caption.weight(.heavy).monospacedDigit())
+                        .foregroundStyle(entry.rank <= 3 ? DuelStyle.ink : .secondary)
+                        .frame(minWidth: 32, minHeight: 32)
+                        .background(entry.rank <= 3 ? DuelStyle.lime : Color.chip.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            if entry.isCurrentUser { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(brandPurple) }
+                            Text(entry.name).font(.subheadline.weight(.semibold))
+                                .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary).lineLimit(1)
                         }
-                        Text(entry.name)
-                            .font(.subheadline.weight(entry.isCurrentUser ? .bold : .regular))
-                            .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    // Time remaining indicator
-                    Text(timeLabel)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(timeLabel.contains("live") ? .red : .secondary)
-                        .frame(width: 50, alignment: .trailing)
-
-                    Text(String(format: "%.1f", entry.points))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
-                        .frame(width: 50, alignment: .trailing)
-
+                        if !timeLabel.isEmpty {
+                            HStack(spacing: 4) {
+                                if timeLabel.contains("live") { Circle().fill(.red).frame(width: 5, height: 5) }
+                                Text(timeLabel).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Text(String(format: "%.1f", entry.points)).font(.headline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary).fixedSize()
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 16)
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 10).padding(.vertical, 10).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            // Expanded roster view with box scores
-            if isExpanded, let fieldEntry {
-                expandedBoxScore(fieldEntry: fieldEntry)
-            }
+            .accessibilityHint(isExpanded ? "Collapse lineup" : "Show lineup and player scores")
+            if isExpanded, let fieldEntry { expandedBoxScore(fieldEntry: fieldEntry) }
         }
-        .background(entry.isCurrentUser ? brandPurple.opacity(0.08) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(entry.isCurrentUser ? brandPurple.opacity(0.08) : (isExpanded ? Color.chip.opacity(0.3) : .clear))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(isExpanded ? DuelStyle.border : .clear))
     }
 
     private var isMLB: Bool {
@@ -1268,7 +1097,7 @@ struct DFSLiveContestView: View {
     /// ftm = start position.
     private func nascarStatLine(stats: DFSPlayerLiveStats) -> some View {
         let diff = stats.ftm >= 1 && stats.points >= 1 ? stats.ftm - stats.points : 0
-        return Text("P\(stats.points)  \(diff >= 0 ? "+" : "")\(diff) POS  \(stats.rebounds) LL  \(stats.assists) LAPS")
+        return Text("P\(stats.points)  ST \(stats.ftm >= 1 ? String(stats.ftm) : "—")  \(diff >= 0 ? "+" : "")\(diff) POS  \(stats.rebounds) LL  \(stats.assists) LAPS")
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -1276,337 +1105,23 @@ struct DFSLiveContestView: View {
 
     private func expandedBoxScore(fieldEntry: DFSFieldEntry) -> some View {
         VStack(spacing: 0) {
-            // Box score header — sport-aware
-            HStack(spacing: 0) {
-                Text("PLAYER")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if isPGA {
-                    Text("R1")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("R2")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("R3")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("R4")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("TOT")
-                        .frame(width: 28, alignment: .trailing)
-                } else if isMLB || isNHL {
-                    // MLB/NHL use inline stat lines per player, so we just
-                    // show a single STATS + FPTS header
-                    Text("STATS")
-                        .frame(width: 100, alignment: .trailing)
-                } else if isFootball || isSoccer {
-                    // Football/soccer render a scrollable chip row under
-                    // each player — no stat column header needed
-                } else if isUFC {
-                    Text("SIG")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("TD")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("KD")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("SUB")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("CTRL")
-                        .frame(width: 32, alignment: .trailing)
-                } else if isNASCAR {
-                    Text("POS")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("ST")
-                        .frame(width: 24, alignment: .trailing)
-                    Text("+/-")
-                        .frame(width: 28, alignment: .trailing)
-                    Text("LL")
-                        .frame(width: 28, alignment: .trailing)
-                } else {
-                    DFSHoopsHeader(page: $hoopsStatPage)
-                }
-                Text("FPTS")
-                    .frame(width: 36, alignment: .trailing)
-            }
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
+            if isBasketball { scoreboardStatsPicker.padding(.horizontal, 10) }
             let isSingleGame = viewModel.tournament?.isSingleGame == true
-            // Arrange into roster-slot order with a slot label per player (both SP
-            // at top, then C/1B/2B…; a two-way batter shows "1B" not "—").
             let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs)
-
+            // Resolve once per expansion, not once for every rendered row.
+            let pool = playersByID
             ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
-                let playerID = arranged.playerID
-                let player = playersByID[playerID]
-                let liveStats = viewModel.livePlayerStats[playerID]
-                let livePts = viewModel.livePlayerPoints[playerID]
-                let isMVP = isSingleGame && index == 0
-                // Check game state for this player's game
-                let playerGameState: String = {
-                    guard let gid = player?.gameID else { return "pre" }
-                    return viewModel.liveGameInfo[gid]?.state ?? "pre"
-                }()
-                let gameStartedOrDone = playerGameState == "in" || playerGameState == "post"
-                let rawFPTS = livePts ?? (gameStartedOrDone ? 0.0 : player?.projectedPoints ?? 0)
-                let displayFPTS = isMVP ? rawFPTS * 1.5 : rawFPTS
-                // True once THIS player's game has started (start-time-aware, so
-                // it survives a stale "pre" liveGameInfo state).
-                let playerGameLocked = player.map { viewModel.isPlayerLocked($0) } ?? false
-                // Hide opponents' / bots' not-yet-started picks until their game
-                // begins: an opponent's player whose game hasn't started is masked
-                // (name, salary, ownership, projection all concealed) so the live
-                // field can't be copied and later-game spots stay fluid.
-                let hideOpponentPick = !fieldEntry.isCurrentUser && !playerGameLocked
-
-                HStack(spacing: 0) {
-                    // Player name + game status
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            let slotText = isMVP ? "MVP" : (arranged.slot.isEmpty ? (player?.position ?? "—") : arranged.slot)
-                            let isWideLiveSlot = isMVP || slotText.count > 2
-                            Text(slotText)
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(isMVP ? .black : .white)
-                                .lineLimit(1)
-                                .frame(width: isWideLiveSlot ? 28 : 18, height: 18)
-                                .background(isMVP ? Color.yellow : brandPurple.opacity(0.7))
-                                .clipShape(isWideLiveSlot ? AnyShape(Capsule()) : AnyShape(Circle()))
-
-                            Button {
-                                guard !hideOpponentPick else { return }
-                                if let p = player {
-                                    inspectedPlayer = p
-                                } else {
-                                    inspectedPlayer = DFSPlayer(
-                                        id: playerID, name: resolvePlayerName(playerID),
-                                        team: liveStats?.team ?? "", position: arranged.slot,
-                                        salary: 0, projectedPoints: 0, gameID: liveStats?.gameID
-                                    )
-                                }
-                            } label: {
-                                Text(hideOpponentPick ? "Reserved" : lastName(resolvePlayerName(playerID)))
-                                    .font(.caption.weight(.medium))
-                                    .italic(hideOpponentPick)
-                                    .foregroundStyle(hideOpponentPick ? Color.secondary : Color.primary)
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(.plain)
-
-                            // Confirmed starting XI icon — only meaningful for
-                            // soccer where `isConfirmedActive` is set from
-                            // ESPN's published lineup ~1h before kickoff.
-                            if !hideOpponentPick, isSoccer, let p = player, p.isConfirmedActive {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.green)
-                            }
-
-                            if isPGA, let stats = liveStats, !stats.minutes.isEmpty, stats.minutes != "999" {
-                                Text(stats.minutes)
-                                    .font(.system(size: 7, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Color(red: 0.0, green: 0.5, blue: 0.2))
-                                    .clipShape(Capsule())
-                            }
-
-                            if !hideOpponentPick, let sal = player?.salary, sal > 0 {
-                                let displaySal = isMVP ? Int(Double(sal) * 1.5) : sal
-                                Text("$\(viewModel.formatSalary(displaySal))")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            // Ownership % is hidden until the player's game starts
-                            // (for every entry, including your own) — pre-game
-                            // ownership would leak how the field is built on
-                            // not-yet-locked games.
-                            if playerGameLocked, let own = ownershipPct[playerID] {
-                                Text("\(Int(own.rounded()))%")
-                                    .font(.system(size: 7, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 3)
-                                    .padding(.vertical, 1)
-                                    .background(brandPurple.opacity(0.6))
-                                    .clipShape(Capsule())
-                            }
-                            battingOrderBadge(playerID)
-                        }
-
-                        // Game status line (non-chip sports)
-                        if hideOpponentPick {
-                            HStack(spacing: 2) {
-                                Image(systemName: "lock.fill")
-                                    .font(.system(size: 7))
-                                Text("hidden until game starts")
-                                    .font(.system(size: 8))
-                            }
-                            .foregroundStyle(.tertiary)
-                        } else if isFootball || isSoccer {
-                            // Game score + matchup from the player's side:
-                            // "Final W 24-17 ARI @ CAL" / "Q4 3:46 17-24 CAL vs ARI"
-                            // / "Sat 3:30 PM ARI @ CAL" before kickoff.
-                            let rowGameID = player?.gameID ?? liveStats?.gameID
-                            DFSGameScoreLine(
-                                info: rowGameID.flatMap { viewModel.liveGameInfo[$0] },
-                                game: viewModel.slateGames.first(where: { $0.id == rowGameID }),
-                                team: player?.team ?? liveStats?.team,
-                                fontSize: 8)
-                        } else if isPGA, let stats = liveStats {
-                            // Golf: show MC/WD status or round status
-                            if stats.gameStatus == "MC" || stats.gameStatus == "WD" || stats.gameStatus == "CUT" {
-                                Text(stats.gameStatus)
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundStyle(.orange)
-                            } else if stats.gameFinal {
-                                Text("Final")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.green)
-                            } else {
-                                Text("R\(viewModel.currentRound)")
-                                    .font(.system(size: 8, weight: .medium))
-                                    .foregroundStyle(.red)
-                            }
-                        } else if let stats = liveStats {
-                            Text(stats.gameStatus)
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(stats.gameFinal ? .green : .red)
-                        } else if playerGameState == "post" {
-                            Text("Final")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.green)
-                        } else if playerGameState == "in" {
-                            Text("Live")
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.red)
-                        } else {
-                            Text("proj")
-                                .font(.system(size: 8))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let stats = liveStats {
-                        if isPGA {
-                            // Golf scorecard: R1/R2/R3/R4 round scores stored in fgm/fga/threePM/threePA
-                            let r1 = stats.fgm > 0 ? "\(stats.fgm)" : "-"
-                            let r2 = stats.fga > 0 ? "\(stats.fga)" : "-"
-                            let r3 = stats.threePM > 0 ? "\(stats.threePM)" : "-"
-                            let r4 = stats.threePA > 0 ? "\(stats.threePA)" : "-"
-                            let scoreToPar = stats.points  // score-to-par stored in points
-                            Text(r1).frame(width: 24, alignment: .trailing)
-                            Text(r2).frame(width: 24, alignment: .trailing)
-                            Text(r3).frame(width: 24, alignment: .trailing)
-                            Text(r4).frame(width: 24, alignment: .trailing)
-                            let parLabel = scoreToPar == 0 ? "E" : (scoreToPar > 0 ? "+\(scoreToPar)" : "\(scoreToPar)")
-                            Text(parLabel)
-                                .foregroundStyle(scoreToPar < 0 ? .red : (scoreToPar == 0 ? .primary : .secondary))
-                                .frame(width: 28, alignment: .trailing)
-                        } else if isMLB {
-                            // MLB: show compact stat line adapted for pitcher vs batter
-                            Text(mlbCompactStats(stats: stats, position: player?.position ?? ""))
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .frame(width: 100, alignment: .trailing)
-                        } else if isFootball || isSoccer || isNHL {
-                            // Chip row rendered below the name row instead
-                        } else if isUFC {
-                            // UFC: SIG, TD, KD, SUB, CTRL
-                            Text("\(stats.points)")
-                                .frame(width: 28, alignment: .trailing)
-                            Text("\(stats.rebounds)")
-                                .frame(width: 24, alignment: .trailing)
-                            Text("\(stats.assists)")
-                                .frame(width: 24, alignment: .trailing)
-                            Text("\(stats.steals)")
-                                .frame(width: 28, alignment: .trailing)
-                            let ctrlMin = stats.blocks / 60
-                            let ctrlSec = stats.blocks % 60
-                            Text("\(ctrlMin):\(String(format: "%02d", ctrlSec))")
-                                .frame(width: 32, alignment: .trailing)
-                        } else if isNASCAR {
-                            // NASCAR: POS, ST, +/-, LL (repurposed fields)
-                            let diff = stats.ftm >= 1 && stats.points >= 1 ? stats.ftm - stats.points : 0
-                            Text("P\(stats.points)")
-                                .frame(width: 28, alignment: .trailing)
-                            Text(stats.ftm >= 1 ? "\(stats.ftm)" : "-")
-                                .frame(width: 24, alignment: .trailing)
-                            Text("\(diff >= 0 ? "+" : "")\(diff)")
-                                .foregroundStyle(diff > 0 ? .green : (diff < 0 ? .red : .secondary))
-                                .frame(width: 28, alignment: .trailing)
-                            Text("\(stats.rebounds)")
-                                .frame(width: 28, alignment: .trailing)
-                        } else {
-                            DFSHoopsCells(page: hoopsStatPage) { DFSHoopsBox.value($0, stats) }
-                        }
-                    } else if isPGA {
-                        // No live stats yet for this golfer
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 28, alignment: .trailing)
-                    } else if isMLB || isNHL {
-                        Text(gameStartedOrDone ? "—" : "")
-                            .frame(width: 100, alignment: .trailing)
-                    } else if isFootball || isSoccer {
-                        // Chip row below handles the stats
-                    } else if isUFC {
-                        if gameStartedOrDone {
-                            Text("0").frame(width: 28, alignment: .trailing)
-                            Text("0").frame(width: 24, alignment: .trailing)
-                            Text("0").frame(width: 24, alignment: .trailing)
-                            Text("0").frame(width: 28, alignment: .trailing)
-                            Text("0:00").frame(width: 32, alignment: .trailing)
-                        } else {
-                            Text("-").frame(width: 28, alignment: .trailing)
-                            Text("-").frame(width: 24, alignment: .trailing)
-                            Text("-").frame(width: 24, alignment: .trailing)
-                            Text("-").frame(width: 28, alignment: .trailing)
-                            Text("-").frame(width: 32, alignment: .trailing)
-                        }
-                    } else if isNASCAR {
-                        Text("-").frame(width: 28, alignment: .trailing)
-                        Text("-").frame(width: 24, alignment: .trailing)
-                        Text("-").frame(width: 28, alignment: .trailing)
-                        Text("-").frame(width: 28, alignment: .trailing)
-                    } else if gameStartedOrDone {
-                        DFSHoopsCells(page: hoopsStatPage) { ["DD", "TD"].contains($0) ? "-" : "0" }
-                    } else {
-                        DFSHoopsCells(page: hoopsStatPage) { _ in "-" }
-                    }
-
-                    Text(hideOpponentPick ? "—" : String(format: "%.1f", displayFPTS))
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(hideOpponentPick ? Color.secondary : (gameStartedOrDone ? brandPurple : Color.secondary))
-                        .frame(width: 36, alignment: .trailing)
-                }
-                .font(.caption.monospacedDigit())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-
-                // Football/soccer: full-width scrollable stat-chip row under
-                // the name — replaces the old cramped 100pt stat column.
-                // Gate on the stats themselves, not just liveGameInfo state:
-                // a player whose id isn't in the current pool (or whose game
-                // id isn't in liveGameInfo) read as "pre" and lost his chip
-                // row while the header already said "Half" — the leaderboard
-                // showed points with no box score.
-                if (isFootball || isSoccer || isNHL) && !hideOpponentPick && (gameStartedOrDone || liveStats != nil) {
-                    DFSStatChipsRow(chips: {
-                        guard let stats = liveStats else { return [] }
-                        if isNHL { return DFSStatChipBuilder.hockey(stats, isGoalie: isNHLGoalie(player?.position ?? "")) }
-                        return isFootball
-                            ? DFSStatChipBuilder.football(stats)
-                            : DFSStatChipBuilder.soccer(stats)
-                    }())
-                    .padding(.horizontal, 12)
-                    .padding(.leading, 22)
-                    .padding(.bottom, 4)
-                }
+                let id = arranged.playerID
+                let stats = viewModel.livePlayerStats[id]
+                let player = pool[id] ?? DFSPlayer(id: id, name: resolvePlayerName(id),
+                    team: stats?.team ?? "", position: arranged.slot, salary: 0,
+                    projectedPoints: 0, gameID: stats?.gameID)
+                let locked = pool[id].map { viewModel.isPlayerLocked($0) } ?? false
+                let hidden = !fieldEntry.isCurrentUser && !locked
+                scoreboardPlayerRow(player, slot: arranged.slot.isEmpty ? player.position : arranged.slot,
+                                    isMVP: isSingleGame && index == 0, hidden: hidden)
+                    .padding(.horizontal, 10)
+                if index < arrangedLineup.count - 1 { Divider().padding(.leading, 55).padding(.trailing, 10) }
             }
 
             // Totals row — only count actual live points, not projections

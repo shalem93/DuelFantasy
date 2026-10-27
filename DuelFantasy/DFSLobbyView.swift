@@ -25,7 +25,7 @@ struct DFSLobbyView: View {
     @State private var sgKnownStartTimes: [String: Date] = [:]
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     /// True when the slate's underlying event has already finished — i.e.
@@ -72,9 +72,15 @@ struct DFSLobbyView: View {
                         }
 
 
-                        slateGamesSection
-                        scoringSection
-                        payoutTiersSection
+                        VStack(spacing: 0) {
+                            slateGamesSection
+                            Divider().padding(.horizontal, 14)
+                            scoringSection
+                            Divider().padding(.horizontal, 14)
+                            payoutTiersSection
+                        }
+                        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+                        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
                         if let error = viewModel.error {
                             errorBanner(error)
                         }
@@ -397,33 +403,25 @@ struct DFSLobbyView: View {
     }
 
     private func enteredLineupCard(tournament: DFSTournament, entry: DFSEntryRecord, lineupNumber: Int) -> some View {
-        let typeLabel = dynamicTypeLabel(tournament: tournament)
         let isLocked = viewModel.isTournamentLocked(tournament)
-        let playerNames = entry.lineupPlayerNames ?? []
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(typeLabel)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(brandPurple)
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                Text("#\(lineupNumber)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Text(tournament.title)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                Spacer()
+        let pool = Dictionary((viewModel.players + (tournament.gameID.flatMap { viewModel.singleGamePlayers[$0] } ?? []))
+            .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let salaries = entry.lineupPlayerSalaries ?? [:]
+        let totalSalary = entry.lineupPlayerIDs.enumerated().reduce(0) { sum, pair in
+            sum + Int(Double(salaries[pair.element] ?? 0) * (tournament.isSingleGame && pair.offset == 0 ? 1.5 : 1))
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    DuelEyebrow(text: "\(dynamicTypeLabel(tournament: tournament)) / Lineup \(lineupNumber)")
+                    Text(tournament.title).font(.headline.weight(.bold)).lineLimit(2)
+                    Label(isLocked ? "Locked" : viewModel.lockTimeForTournament(tournament).formatted(date: .omitted, time: .shortened),
+                          systemImage: isLocked ? "lock.fill" : "clock")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
                 if !isLocked {
-                    Button("Invite") {
-                        viewModel.inviteTournamentID = tournament.id
-                        viewModel.showInviteFriends = true
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(brandPurple)
-                    Button("Edit") {
+                    Button {
                         if viewModel.activeTournamentID != tournament.id {
                             viewModel.selectTournament(tournament.id)
                         }
@@ -440,84 +438,48 @@ struct DFSLobbyView: View {
                         viewModel.editingLineupNumber = entry.lineupNumber ?? lineupNumber
                         viewModel.showLineupBuilder = true
                     }
-                    .font(.caption.weight(.medium))
+                    label: { Label("Edit", systemImage: "pencil").font(.caption.weight(.bold))
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(brandPurple.opacity(0.1), in: Capsule()) }
                     .foregroundStyle(brandPurple)
-                } else {
-                    Text("Locked")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.red)
+                    .accessibilityLabel("Edit lineup \(lineupNumber), \(tournament.title)")
                 }
             }
-            DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournament.id])
-            if !playerNames.isEmpty {
-                let salaries = entry.lineupPlayerSalaries ?? [:]
-                let playerIDs = entry.lineupPlayerIDs
-                let isSG = tournament.isSingleGame
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(playerNames.enumerated()), id: \.offset) { index, name in
-                            let pid = index < playerIDs.count ? playerIDs[index] : ""
-                            let sal = salaries[pid]
-                            let player = viewModel.players.first(where: { $0.id == pid })
-                            let lastName = DFSLobbyView.chipSurname(name)
-                            let isMVP = isSG && index == 0
-                            let displaySal = isMVP ? sal.map { Int(Double($0) * 1.5) } : sal
-                            VStack(spacing: 1) {
-                                if let pos = player?.position {
-                                    Text(isMVP ? "MVP" : pos)
-                                        .font(.system(size: 7, weight: .bold))
-                                        .foregroundStyle(isMVP ? .orange : .secondary)
-                                }
-                                Text(lastName)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                if let ds = displaySal {
-                                    Text("$\(viewModel.formatSalary(ds))")
-                                        .font(.system(size: 7, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                } else if let team = player?.team {
-                                    Text(team)
-                                        .font(.system(size: 7, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(width: 56, height: 56)
-                            .background(isMVP ? Color.yellow.opacity(0.35) : Color.chip)
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle().strokeBorder(isMVP ? Color.yellow : Color.clear, lineWidth: 2.5)
-                            )
-                        }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(Array(entry.lineupPlayerIDs.enumerated()), id: \.offset) { index, id in
+                        let player = pool[id]
+                        let name = entry.lineupPlayerNames.flatMap { index < $0.count ? $0[index] : nil } ?? player?.name ?? "Loading…"
+                        let mvp = tournament.isSingleGame && index == 0
+                        let salary = salaries[id].map { Int(Double($0) * (mvp ? 1.5 : 1)) }
+                        DFSLineupPlayerTile(playerID: id, name: name, team: player?.team ?? "", position: player?.position ?? "",
+                            value: salary.map { "$\(viewModel.formatSalary($0))" } ?? "—", isMVP: mvp)
                     }
-                    .padding(.vertical, 2)
+                }.padding(.top, 4)
+            }
+            HStack(spacing: 8) {
+                if !isLocked {
+                    Button {
+                        viewModel.inviteTournamentID = tournament.id
+                        viewModel.showInviteFriends = true
+                    } label: {
+                        Label("Challenge friends", systemImage: "person.badge.plus")
+                            .font(.caption.weight(.semibold)).frame(minHeight: 44)
+                    }.foregroundStyle(brandPurple)
                 }
-
-                // Salary total
-                let totalSalary: Int = {
-                    var sum = 0
-                    for (index, pid) in playerIDs.enumerated() {
-                        if let s = salaries[pid] {
-                            sum += (isSG && index == 0) ? Int(Double(s) * 1.5) : s
-                        }
-                    }
-                    return sum
-                }()
+                DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournament.id])
+                Spacer(minLength: 0)
                 if totalSalary > 0 {
-                    HStack {
-                        Spacer()
-                        Text("$\(viewModel.formatSalary(totalSalary)) / $\(viewModel.formatSalary(tournament.salaryCap))")
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("$\(viewModel.formatSalary(totalSalary))").font(.caption.weight(.bold).monospacedDigit())
+                        Text("of $\(viewModel.formatSalary(tournament.salaryCap))").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
     }
 
     private func enteredLineupPlaceholderCard(tournament: DFSTournament) -> some View {
@@ -592,17 +554,17 @@ struct DFSLobbyView: View {
                     let noun = viewModel.sport == "UFC" ? "Fights"
                         : viewModel.sport == "NASCAR" ? "Races" : "Games"
                     Text("Upcoming \(noun) (\(viewModel.slateGames.count)) — \(eventDate.formatted(.dateTime.month(.abbreviated).day()))")
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                 } else {
                     Text("Today's Games (\(viewModel.slateGames.count))")
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                 }
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .foregroundStyle(.primary)
+        .tint(brandPurple)
     }
 
     // MARK: - Payout Tiers
@@ -821,13 +783,13 @@ struct DFSLobbyView: View {
                 Image(systemName: "chart.bar.fill")
                     .foregroundStyle(brandPurple)
                 Text("Scoring System")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .foregroundStyle(.primary)
+        .tint(brandPurple)
     }
 
     private func scoringRow(label: String, value: String) -> some View {
@@ -862,13 +824,13 @@ struct DFSLobbyView: View {
                 Image(systemName: "trophy.fill")
                     .foregroundStyle(gold)
                 Text("Payouts — 2K")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .foregroundStyle(.primary)
+        .tint(brandPurple)
     }
 
     private func payoutRow(label: String, value: String, color: Color) -> some View {
