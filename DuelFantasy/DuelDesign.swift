@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Shared visual language for the lobby, player cards and competitive profiles.
 enum DuelStyle {
+    /// Opaque logo purple for filled controls and outgoing messages in both themes.
+    static let logoPurple = Color(red: 0.48, green: 0.23, blue: 0.93)
     static let purple = Color(light: Color(red: 0.43, green: 0.18, blue: 0.88),
                               dark: Color(red: 0.70, green: 0.54, blue: 1))
     static let violet = Color(red: 0.49, green: 0.25, blue: 0.96)

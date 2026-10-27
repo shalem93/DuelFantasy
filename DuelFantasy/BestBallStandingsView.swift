@@ -11,6 +11,8 @@ struct BestBallStandingsView: View {
     var onSelectMatchup: ((BestBallMatchup) -> Void)? = nil
     var onShowAllMatchups: (() -> Void)? = nil
     @EnvironmentObject private var auth: AuthViewModel
+    @State private var previewedUser: PlayerProfileTarget?
+    @State private var memberAvatars: [String: String] = [:]
 
     private var brandPurple: Color {
         DuelStyle.purple
@@ -88,6 +90,16 @@ struct BestBallStandingsView: View {
             .padding(16)
         }
         .background(DuelStyle.page)
+        .sheet(item: $previewedUser) { target in
+            PlayerProfilePreviewSheet(target: target).environmentObject(auth)
+        }
+        .task(id: viewModel.currentMembers.compactMap(\.userID).sorted().joined(separator: "|")) {
+            guard let token = auth.accessToken else { return }
+            let ids = Array(Set(viewModel.currentMembers.filter { !$0.isBot }.compactMap(\.userID)))
+            guard !ids.isEmpty, let profiles = try? await SupabaseService.shared.fetchProfiles(userIDs: ids, accessToken: token),
+                  !Task.isCancelled else { return }
+            memberAvatars = Dictionary(profiles.map { ($0.id.lowercased(), $0.avatarUrl ?? "") }, uniquingKeysWith: { first, _ in first })
+        }
         // Pull to refresh does what the Refresh Scores button does.
         .pullToRefresh {
             guard let league = viewModel.currentLeague, league.status == "active" else { return }
@@ -237,31 +249,10 @@ struct BestBallStandingsView: View {
                 .foregroundStyle(.secondary)
 
                 ForEach(Array(liveStandings.enumerated()), id: \.element.member.id) { idx, entry in
-                    let isMe = entry.member.userID == viewModel.userID
-                    NavigationLink {
-                        BestBallRosterView(viewModel: viewModel, memberID: entry.member.id)
-                    } label: {
-                        HStack {
-                            Text("\(idx + 1)")
-                                .font(.subheadline.weight(.medium).monospacedDigit())
-                                .foregroundStyle(idx < 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : .secondary)
-                                .frame(width: 24, alignment: .leading)
-                            Text(entry.member.displayName)
-                                .font(.subheadline.weight(isMe ? .bold : .medium))
-                                .foregroundStyle(isMe ? brandPurple : .primary)
-                            Spacer()
-                            Text("\(entry.hr)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(isMe ? brandPurple : .primary)
-                                .frame(width: 56, alignment: .trailing)
-                        }
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
-                        .background(isMe ? brandPurple.opacity(0.08) : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .padding(.horizontal, -6)
+                    standingMemberRow(entry.member, rank: idx + 1) {
+                        Text("\(entry.hr)").font(.subheadline.weight(.semibold).monospacedDigit())
+                            .frame(width: 56, alignment: .trailing)
                     }
-                    .buttonStyle(.plain)
                 }
             } else if !viewModel.standings.isEmpty && viewModel.currentLeague?.isDingersOnly != true {
                 // Normal (non-dingers) standings from DB
@@ -284,39 +275,20 @@ struct BestBallStandingsView: View {
                 .foregroundStyle(.secondary)
 
                 ForEach(filteredStandings) { standing in
-                    let isMe = standing.memberID == viewModel.myMemberID
-                    let name = viewModel.memberName(for: standing.memberID)
-                    NavigationLink {
-                        BestBallRosterView(viewModel: viewModel, memberID: standing.memberID)
-                    } label: {
-                        HStack(spacing: 8) {
-                            rankBadge(standing.rank)
-                            teamAvatar(name, isMe: isMe)
-                            Text(name)
-                                .font(.subheadline.weight(isMe ? .bold : .medium))
-                                .foregroundStyle(isMe ? brandPurple : .primary)
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(standing.wins)-\(standing.losses)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 42, alignment: .trailing)
-                            Text(String(format: "%.1f", standing.totalPoints))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(isMe ? brandPurple : .primary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 60, alignment: .trailing)
-                        }
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, 6)
-                        .background(isMe ? brandPurple.opacity(0.08) : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .padding(.horizontal, -6)
+                    // Keep the score visible while member details are loading.
+                    let member = viewModel.currentMembers.first(where: { $0.id == standing.memberID })
+                        ?? BestBallMember(id: standing.memberID, leagueID: standing.leagueID, userID: nil,
+                                          slotIndex: 0, displayName: viewModel.memberName(for: standing.memberID), isBot: false)
+                    standingMemberRow(member, rank: standing.rank) {
+                        Text("\(standing.wins)-\(standing.losses)")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            .frame(width: 42, alignment: .trailing)
+                        Text(String(format: "%.1f", standing.totalPoints))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            .frame(width: 60, alignment: .trailing)
                     }
-                    .buttonStyle(.plain)
                 }
             } else if viewModel.currentLeague?.isDingersOnly == true && viewModel.liveHRByMember.isEmpty {
                 // Loading state for dingers-only before any data arrives
@@ -343,35 +315,11 @@ struct BestBallStandingsView: View {
                     .padding(.bottom, 4)
 
                 ForEach(viewModel.currentMembers) { member in
-                    let isMe = member.userID == viewModel.userID
-                    NavigationLink {
-                        BestBallRosterView(viewModel: viewModel, memberID: member.id)
-                    } label: {
-                        HStack {
-                            Image(systemName: member.isBot ? "cpu" : "person.fill")
-                                .font(.caption)
-                                .foregroundStyle(member.isBot ? .orange : brandPurple)
-                                .frame(width: 24)
-                            Text(member.displayName)
-                                .font(.subheadline.weight(isMe ? .bold : .medium))
-                                .foregroundStyle(isMe ? brandPurple : .primary)
-                            if isMe {
-                                Text("(You)")
-                                    .font(.caption)
-                                    .foregroundStyle(brandPurple)
-                            }
-                            Spacer()
-                            let rosterCount = viewModel.draftState?.roster(for: member.id).count ?? 0
-                            Text("\(rosterCount) players")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.vertical, 4)
+                    standingMemberRow(member) {
+                        let count = viewModel.draftState?.roster(for: member.id).count ?? 0
+                        Text("\(count) players").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -379,6 +327,55 @@ struct BestBallStandingsView: View {
         .background(Color.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+    }
+
+    /// Avatar opens the social card; the name/score still opens the roster.
+    /// Keep these separate controls so a profile tap cannot also navigate away.
+    private func standingMemberRow<Score: View>(_ member: BestBallMember, rank: Int? = nil,
+                                                 @ViewBuilder score: () -> Score) -> some View {
+        let isMe = member.id == viewModel.myMemberID
+        let avatarURL = member.userID.flatMap { memberAvatars[$0.lowercased()] } ?? ""
+        return HStack(spacing: 6) {
+            if let rank { rankBadge(rank) }
+            if let target = PlayerProfileTarget.member(member, viewerID: auth.userID ?? viewModel.userID, avatarURL: avatarURL) {
+                Button {
+                    Haptics.light()
+                    previewedUser = target
+                } label: {
+                    memberAvatar(member, url: avatarURL, isMe: isMe)
+                        .frame(width: 40, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("View \(member.displayName)’s player card")
+                    .accessibilityIdentifier("standingsProfile-\(member.id)")
+            } else {
+                NavigationLink { BestBallRosterView(viewModel: viewModel, memberID: member.id) } label: {
+                    memberAvatar(member, url: avatarURL, isMe: isMe).frame(width: 40, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("View \(member.displayName)’s roster")
+            }
+            NavigationLink { BestBallRosterView(viewModel: viewModel, memberID: member.id) } label: {
+                HStack(spacing: 8) {
+                    Text(member.displayName).font(.subheadline.weight(isMe ? .bold : .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    score()
+                }.foregroundStyle(isMe ? brandPurple : .primary)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityIdentifier("standingsRoster-\(member.id)")
+        }
+        .padding(.horizontal, 6)
+        .background(isMe ? brandPurple.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, -6)
+    }
+
+    @ViewBuilder private func memberAvatar(_ member: BestBallMember, url: String, isMe: Bool) -> some View {
+        if member.isBot {
+            Image(systemName: "cpu").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                .frame(width: 28, height: 28).background(.orange.opacity(0.12), in: Circle())
+        } else if !url.isEmpty {
+            DuelAvatar(name: member.displayName, size: 28, url: URL(string: url))
+        } else {
+            teamAvatar(member.displayName, isMe: isMe)
+        }
     }
 
     // MARK: - Matchups Section

@@ -809,9 +809,8 @@ struct ChatRoomView: View {
     /// long-pressed, instead of always docking at the bottom of the
     /// screen — much less confusing when the bubble is high up.
     @State private var bubbleFrames: [String: CGRect] = [:]
-    /// When non-nil, presents a small profile preview sheet for this
-    /// (userId, username). Set by tapping a username in a chat bubble.
-    @State private var previewedUser: (userId: String, username: String)?
+    /// Tapping another sender’s avatar or name opens their shared player card.
+    @State private var previewedUser: PlayerProfileTarget?
     @State private var showGIFPicker = false
     @State private var photoItem: PhotosPickerItem?
     /// Photo tapped in a bubble → full-screen viewer.
@@ -918,20 +917,8 @@ struct ChatRoomView: View {
             }
             .onTapGesture { viewingMedia = nil }
         }
-        .sheet(isPresented: Binding(
-            get: { previewedUser != nil },
-            set: { if !$0 { previewedUser = nil } }
-        )) {
-            if let preview = previewedUser {
-                ChatProfilePreviewSheet(
-                    userId: preview.userId,
-                    fallbackUsername: preview.username,
-                    avatarURL: viewModel.avatarsByUserID[preview.userId] ?? ""
-                )
-                .environmentObject(auth)
-                .presentationDetents([.height(440)])
-                .presentationDragIndicator(.visible)
-            }
+        .sheet(item: $previewedUser) { target in
+            PlayerProfilePreviewSheet(target: target).environmentObject(auth)
         }
     }
 
@@ -957,10 +944,10 @@ struct ChatRoomView: View {
     private var messageGroups: [MessageGroup] {
         var groups: [MessageGroup] = []
         for message in viewModel.messages {
-            let isMe = message.userId == auth.userID
+            let isMe = message.userId.lowercased() == auth.userID?.lowercased()
             // Bunch into the previous group if same sender AND within 2 min.
             if let last = groups.last,
-               last.userId == message.userId,
+               last.userId.lowercased() == message.userId.lowercased(),
                Calendar.current.isDate(last.endTime, inSameDayAs: message.createdAt),
                message.createdAt.timeIntervalSince(last.endTime) < 120 {
                 let combined = last.messages + [message]
@@ -1014,17 +1001,22 @@ struct ChatRoomView: View {
     private func messageGroupView(_ group: MessageGroup) -> some View {
         let avatarURL = viewModel.avatarsByUserID[group.userId] ?? ""
         // GroupMe-style layout: every sender is left-aligned with their
-        // avatar and name. The current user's own bubbles get a faint
-        // purple tint instead of being moved to the right edge — keeps
-        // the visual rhythm consistent across the room.
+        // avatar and name. Your messages use solid logo purple and white text.
         return HStack(alignment: .top, spacing: 8) {
-            avatarView(for: group.username, urlString: avatarURL)
-                .contentShape(Circle())
-                .onTapGesture {
-                    guard !group.isMe, !group.userId.isEmpty else { return }
+            if group.isMe || group.userId.isEmpty {
+                avatarView(for: group.username, urlString: avatarURL)
+                    .frame(minWidth: 40, minHeight: 44).accessibilityHidden(true)
+            } else {
+                Button {
                     Haptics.light()
-                    previewedUser = (group.userId, group.username)
-                }
+                    previewedUser = PlayerProfileTarget(id: group.userId, name: group.username, avatarURL: avatarURL)
+                } label: {
+                    avatarView(for: group.username, urlString: avatarURL)
+                        .frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("View \(group.username)’s player card")
+                    .accessibilityIdentifier("chatProfile-\(group.userId)")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(group.isMe ? (group.username.isEmpty ? "You" : group.username) : group.username)
@@ -1037,7 +1029,7 @@ struct ChatRoomView: View {
                         .onTapGesture {
                             guard !group.isMe, !group.userId.isEmpty else { return }
                             Haptics.light()
-                            previewedUser = (group.userId, group.username)
+                            previewedUser = PlayerProfileTarget(id: group.userId, name: group.username, avatarURL: avatarURL)
                         }
                     Text((group.messages.first?.createdAt ?? Date()).formatted(date: .omitted, time: .shortened))
                         .font(.caption2)
@@ -1066,7 +1058,7 @@ struct ChatRoomView: View {
         // Always-left-aligned layout, so every bubble uses the "incoming"
         // corner shape regardless of sender.
         let shape = bubbleShape(for: position, isMe: false)
-        let bg: Color = isMe ? DuelStyle.purple.opacity(0.15) : Color.card
+        let bg: Color = isMe ? DuelStyle.logoPurple : Color.card
         let media = ChatMedia(body: message.body)
         return VStack(alignment: .leading, spacing: 0) {
             Group {
@@ -1078,7 +1070,7 @@ struct ChatRoomView: View {
                         .contentShape(shape)
                         .onTapGesture { viewingMedia = media }
                 } else {
-                    messageBody(message.body, isMe: false)
+                    messageBody(message.body, isMe: isMe)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(bg)
@@ -1424,320 +1416,4 @@ struct ChatRoomView: View {
     }
 
 
-}
-
-// MARK: - Chat Profile Preview Sheet
-
-/// Small bottom sheet shown when a user taps another user's name in a
-/// chat bubble. Fetches the tapped user's profile (RR, W-L) and current
-/// friendship state, then exposes an Add Friend / Added control.
-struct ChatProfilePreviewSheet: View {
-    let userId: String
-    let fallbackUsername: String
-    let avatarURL: String
-
-    @EnvironmentObject private var auth: AuthViewModel
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var profile: DFSProfileRecord?
-    @State private var friendshipID: String?
-    @State private var isLoading: Bool = true
-    @State private var isSendingRequest: Bool = false
-    @State private var didSendRequest: Bool = false
-    /// RR breakdown — fills in once the secondary fetch completes. nil
-    /// while loading; the section shows shimmer/placeholder until then.
-    @State private var pickemBreakdown: RRBreakdown?
-    @State private var dfsBreakdown: RRBreakdown?
-    @State private var isLoadingBreakdown: Bool = true
-
-    private struct RRBreakdown {
-        let gain: Int
-        let loss: Int
-        var net: Int { gain - loss }
-    }
-
-    private var brandPurple: Color {
-        DuelStyle.purple
-    }
-    private var greenGain: Color {
-        Color(red: 0.04, green: 0.55, blue: 0.35)
-    }
-    private var redLoss: Color {
-        Color(red: 0.78, green: 0.18, blue: 0.18)
-    }
-
-    private var displayName: String {
-        profile?.username ?? fallbackUsername
-    }
-
-    var body: some View {
-        VStack(spacing: 14) {
-            // Top padding pushed down so the sheet's drag indicator
-            // sits in its own breathing room instead of crowding the
-            // avatar.
-            avatarHeader
-                .padding(.top, 28)
-
-            Text(displayName)
-                .font(.title3.weight(.semibold))
-
-            if isLoading {
-                ProgressView()
-                    .padding(.vertical, 4)
-            } else {
-                HStack(spacing: 14) {
-                    statTile(title: "RR", value: "\(profile?.rrScore ?? 0)")
-                    statTile(
-                        title: "Record",
-                        value: "\(profile?.wins ?? 0)-\(profile?.losses ?? 0)"
-                    )
-                }
-            }
-
-            rrBreakdownSection
-
-            actionButton
-                .padding(.top, 4)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 20)
-        .task { await loadProfile() }
-        .task { await loadBreakdown() }
-    }
-
-    private var avatarHeader: some View {
-        Group {
-            if let url = URL(string: avatarURL), !avatarURL.isEmpty {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let img):
-                        img.resizable().scaledToFill()
-                    default:
-                        avatarFallback
-                    }
-                }
-                .frame(width: 64, height: 64)
-                .clipShape(Circle())
-            } else {
-                avatarFallback
-            }
-        }
-    }
-
-    private var avatarFallback: some View {
-        ZStack {
-            Circle().fill(brandPurple.opacity(0.85))
-            Text(String(displayName.prefix(1)).uppercased())
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
-        }
-        .frame(width: 64, height: 64)
-    }
-
-    private func statTile(title: String, value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.headline.monospacedDigit())
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-        }
-        .frame(minWidth: 90)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(.systemBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color(.systemGray5), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
-    }
-
-    @ViewBuilder
-    private var rrBreakdownSection: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                rrSourceCard(
-                    icon: "checkmark.circle.fill",
-                    iconColor: brandPurple,
-                    title: "Pick'em",
-                    breakdown: pickemBreakdown
-                )
-                rrSourceCard(
-                    icon: "trophy.fill",
-                    iconColor: Color(red: 0.95, green: 0.70, blue: 0.10),
-                    title: "DFS",
-                    breakdown: dfsBreakdown
-                )
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    private func rrSourceCard(icon: String, iconColor: Color, title: String, breakdown: RRBreakdown?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(iconColor)
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer()
-                if let net = breakdown?.net {
-                    Text(net >= 0 ? "+\(net)" : "\(net)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(net >= 0 ? greenGain : redLoss)
-                } else if isLoadingBreakdown {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            HStack(spacing: 12) {
-                deltaPair(
-                    label: "Gained",
-                    value: breakdown.map { "+\($0.gain)" },
-                    color: greenGain
-                )
-                Divider().frame(height: 22)
-                deltaPair(
-                    label: "Lost",
-                    value: breakdown.map { "-\($0.loss)" },
-                    color: redLoss
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(.systemBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color(.systemGray5), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
-    }
-
-    private func deltaPair(label: String, value: String?, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value ?? "—")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(value == nil ? Color.secondary : color)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var actionButton: some View {
-        if userId == auth.userID {
-            // Defensive — chat already gates the tap, but if somehow this
-            // sheet opens for the current user, don't offer a friend
-            // button for themselves.
-            Text("This is you")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-        } else if friendshipID != nil || didSendRequest {
-            Label("Added", systemImage: "checkmark")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 22)
-                .padding(.vertical, 10)
-                .background(Color(.systemGray5))
-                .foregroundStyle(.secondary)
-                .clipShape(Capsule())
-        } else {
-            Button {
-                Task { await sendRequest() }
-            } label: {
-                HStack(spacing: 6) {
-                    if isSendingRequest {
-                        ProgressView().tint(.white)
-                    } else {
-                        Image(systemName: "person.badge.plus")
-                    }
-                    Text(isSendingRequest ? "Sending..." : "Add Friend")
-                }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 22)
-                .padding(.vertical, 10)
-                .background(brandPurple)
-                .foregroundStyle(.white)
-                .clipShape(Capsule())
-            }
-            .disabled(isSendingRequest || isLoading)
-        }
-    }
-
-    private func loadProfile() async {
-        guard let token = auth.accessToken else {
-            isLoading = false
-            return
-        }
-        async let profilesTask = SupabaseService.shared.fetchProfiles(userIDs: [userId], accessToken: token)
-        let friendships: [FriendshipRecord]
-        if let uid = auth.userID {
-            friendships = (try? await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: token)) ?? []
-        } else {
-            friendships = []
-        }
-        let profiles = (try? await profilesTask) ?? []
-        profile = profiles.first
-        friendshipID = friendships.first(where: {
-            $0.requesterID == userId || $0.addresseeID == userId
-        })?.id
-        isLoading = false
-    }
-
-    /// Walk the user's settled Pickem picks and DFS tournament results,
-    /// summing positive rr_deltas as "gain" and absolute negative deltas
-    /// as "loss". Runs in parallel with the basic profile fetch so the
-    /// header doesn't have to wait for this larger pull.
-    private func loadBreakdown() async {
-        defer { isLoadingBreakdown = false }
-        guard let token = auth.accessToken else { return }
-        async let picksTask = SupabaseService.shared.fetchSettledPicks(
-            userID: userId, limit: 1000, offset: 0, accessToken: token
-        )
-        async let dfsTask = SupabaseService.shared.fetchUserDFSHistory(
-            userID: userId, limit: 1000, offset: 0, accessToken: token
-        )
-        let picks = (try? await picksTask) ?? []
-        let dfs = (try? await dfsTask) ?? []
-
-        var pGain = 0, pLoss = 0
-        for p in picks {
-            if p.rrDelta >= 0 { pGain += p.rrDelta } else { pLoss += -p.rrDelta }
-        }
-        var dGain = 0, dLoss = 0
-        for r in dfs {
-            if r.rrDelta >= 0 { dGain += r.rrDelta } else { dLoss += -r.rrDelta }
-        }
-        pickemBreakdown = RRBreakdown(gain: pGain, loss: pLoss)
-        dfsBreakdown = RRBreakdown(gain: dGain, loss: dLoss)
-    }
-
-    private func sendRequest() async {
-        guard let uid = auth.userID, let token = auth.accessToken else { return }
-        isSendingRequest = true
-        defer { isSendingRequest = false }
-        do {
-            try await SupabaseService.shared.sendFriendRequest(
-                fromUserID: uid, toUserID: userId, accessToken: token
-            )
-            didSendRequest = true
-            Haptics.medium()
-        } catch {
-            // Surface failure silently for now — user can retry by tapping
-            // the button again. Keeping this sheet lightweight on purpose.
-        }
-    }
 }

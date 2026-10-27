@@ -534,48 +534,10 @@ struct UserProfileView: View {
     /// by each user's own device and aren't all readable here, while every
     /// device pushes rr_score as baseline + pickem + dfs + fantasy.
     private func loadRRBreakdown() async {
-        let service = SupabaseService.shared
-        let pageSize = 200
-        var settled: [SettledPickRecord] = []
-        while true {
-            guard let page = try? await service.fetchSettledPicks(
-                userID: profile.id, limit: pageSize, offset: settled.count, accessToken: accessToken
-            ) else { return }
-            settled.append(contentsOf: page)
-            if page.count < pageSize { break }
-        }
-        var results: [DFSTournamentResultRecord] = []
-        while true {
-            guard let page = try? await service.fetchUserDFSHistory(
-                userID: profile.id, limit: pageSize, offset: results.count, accessToken: accessToken
-            ) else { return }
-            results.append(contentsOf: page)
-            if page.count < pageSize { break }
-        }
-
-        let pickem = settled.reduce(0) { $0 + $1.rrDelta }
-        let excluded = DFSViewModel.excludedTournamentIDs
-        var latestByKey: [String: DFSTournamentResultRecord] = [:]
-        for row in results {
-            let tid = row.tournamentID
-            let baseTid = tid.components(separatedBy: "#group-").first ?? tid
-            guard !DFSViewModel.isFantasyModeTid(baseTid), !tid.contains("#group-"),
-                  !excluded.contains(tid) else { continue }
-            let key = "\(tid)|\(Self.lineupOrdinal(row.entryName))"
-            if let existing = latestByKey[key],
-               (existing.createdAt ?? .distantPast) >= (row.createdAt ?? .distantPast) { continue }
-            latestByKey[key] = row
-        }
-        let dfs = latestByKey.values.reduce(0) { $0 + $1.rrDelta }
-        let fantasy = profile.rrScore - rrBaselineScore - pickem - dfs
-        rrBreakdown = (pickem, dfs, fantasy)
-    }
-
-    /// "Name #3" → 3; unnumbered → 1 (same as AllUserDFSResult).
-    private static func lineupOrdinal(_ entryName: String) -> Int {
-        guard let hash = entryName.range(of: "#", options: .backwards),
-              let n = Int(entryName[hash.upperBound...].trimmingCharacters(in: .whitespaces)) else { return 1 }
-        return n
+        guard let split = try? await SupabaseService.shared.fetchPlayerRRBreakdown(
+            userID: profile.id, totalRR: profile.rrScore, accessToken: accessToken
+        ) else { return }
+        rrBreakdown = (split.pickem, split.dfs, split.fantasy)
     }
 
     private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
