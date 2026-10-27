@@ -1069,6 +1069,20 @@ struct ChatRoomView: View {
                         .clipShape(shape)
                         .contentShape(shape)
                         .onTapGesture { viewingMedia = media }
+                } else if let link = ChatPreviewLink(body: message.body) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ChatLinkPreviewCard(link: link, isMe: isMe,
+                                            onDoubleTap: { reactWithThumbsUp(to: message.id) },
+                                            onLongPress: { showReactions(for: message.id) })
+                        if !link.caption.isEmpty {
+                            messageBody(link.caption, isMe: isMe)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(bg)
+                        }
+                    }
+                    .frame(maxWidth: 340, alignment: .leading)
+                    .clipShape(shape)
                 } else {
                     messageBody(message.body, isMe: isMe)
                         .padding(.horizontal, 12)
@@ -1092,25 +1106,28 @@ struct ChatRoomView: View {
                 // Double-tap is the well-known iMessage shortcut for
                 // "thumbs up." Fires before the long-press has a chance
                 // to engage (count: 2 has higher precedence).
-                .onTapGesture(count: 2) {
-                    Haptics.light()
-                    guard let userId = auth.userID,
-                          let token = auth.accessToken else { return }
-                    Task {
-                        await viewModel.toggleReaction(messageID: message.id, emoji: "👍", userID: userId, accessToken: token)
-                    }
-                }
-                .onLongPressGesture(minimumDuration: 0.35) {
-                    Haptics.medium()
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                        reactionTargetMessageID = message.id
-                    }
-                }
+                .onTapGesture(count: 2) { reactWithThumbsUp(to: message.id) }
+                .onLongPressGesture(minimumDuration: 0.35) { showReactions(for: message.id) }
             // Negative top offset pulls the chip rail up so the chips
             // overlap the bottom edge of the bubble — matches GroupMe.
             reactionChipRail(for: message)
                 .offset(y: -8)
                 .padding(.leading, 8)
+        }
+    }
+
+    private func reactWithThumbsUp(to messageID: String) {
+        Haptics.light()
+        guard let userID = auth.userID, let token = auth.accessToken else { return }
+        Task {
+            await viewModel.toggleReaction(messageID: messageID, emoji: "👍", userID: userID, accessToken: token)
+        }
+    }
+
+    private func showReactions(for messageID: String) {
+        Haptics.medium()
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+            reactionTargetMessageID = messageID
         }
     }
 
