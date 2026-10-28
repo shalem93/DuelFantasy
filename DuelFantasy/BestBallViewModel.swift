@@ -509,32 +509,50 @@ final class BestBallViewModel {
     private(set) var lastPickActivityAt = Date()
     private var lastObservedPickCount = -1
 
-    /// Solo league (one human + bots): give a returning user a fresh
-    /// clock instead of an instant auto-pick — nobody else is waiting.
-    /// Multi-human leagues keep the continuous clock.
-    private var soloClockRestartAt: Date?
-    func restartPickClockIfSolo() {
-        let humans = currentMembers.filter { !$0.isBot }
-        if humans.count <= 1 {
-            lastPickActivityAt = Date()
-            soloClockRestartAt = Date()
-        }
+    var isSubmittingPick = false
+    var isSavingDraftPreferences = false
+    private var isPreparingDraft = false
+    private var draftBoardLeagueID: String?
+    private var preferenceTask: Task<Void, Never>?
+
+    var isDraftAutoPick: Bool {
+        currentMembers.first(where: { $0.userID == userID })?.autoPick ?? false
     }
 
-    /// The instant the current pick's clock started. SERVER-derived:
-    /// every device computes it from the last pick's persisted
-    /// `picked_at` timestamp, so all screens in a multi-human draft run
-    /// the SAME countdown. (The old version stamped the moment each
-    /// device OBSERVED the pick land — 2s polling plus the failover
-    /// stagger made each drafter's clock differ by many seconds.)
-    /// Draft-open time wins before pick 1 (startDraft sets it to now+30s
-    /// for the shared pre-pick countdown); the solo restart wins for a
-    /// returning solo drafter.
     var pickClockStart: Date {
-        var start = draftState?.picks.map(\.pickedAt).max() ?? lastPickActivityAt
-        if let opens = currentLeague?.draftStartTime, opens > start { start = opens }
-        if let solo = soloClockRestartAt, solo > start { start = solo }
-        return start
+        let start = draftState?.picks.map(\.pickedAt).max() ?? currentLeague?.draftStartTime ?? lastPickActivityAt
+        return max(start, currentLeague?.draftStartTime ?? start)
+    }
+
+    func draftSecondsRemaining(at now: Date = Date()) -> Int {
+        let deadline = currentLeague?.draftPickDeadline ?? pickClockStart.addingTimeInterval(30)
+        return max(0, min(30, Int(ceil(deadline.timeIntervalSince(now)))))
+    }
+
+    func saveDraftPreferences(autoPick: Bool? = nil) async {
+        guard let league = currentLeague, league.status == "drafting", league.draftAutomationEnabled,
+              let token = accessToken, currentMembers.contains(where: { $0.userID == userID }) else { return }
+        let desiredAuto = autoPick
+        let queue = draftQueue
+        // Serialize requests so a queue update cannot undo a later Auto-pick toggle.
+        let previous = preferenceTask
+        let task = Task { @MainActor in
+            await previous?.value
+            isSavingDraftPreferences = true
+            defer { isSavingDraftPreferences = false }
+            do {
+                try await SupabaseService.shared.setBestBallDraftPreferences(leagueID: league.id,
+                    autoPick: desiredAuto, queue: queue, accessToken: token)
+                if let desiredAuto, currentLeague?.id == league.id,
+                   let index = currentMembers.firstIndex(where: { $0.userID == userID }) {
+                    currentMembers[index].autoPick = desiredAuto
+                }
+            } catch {
+                self.error = "Couldn't save draft preferences. Your 30-second clock still runs. \(error.localizedDescription)"
+            }
+        }
+        preferenceTask = task
+        await task.value
     }
 
     /// False while the in-draft pre-pick countdown is still running.
@@ -1389,13 +1407,20 @@ final class BestBallViewModel {
             let memberRecords = try await SupabaseService.shared.fetchLeagueMembers(leagueID: leagueID, accessToken: token)
             currentMembers = memberRecords.map { $0.toModel() }
 
+
             if currentLeague?.status == "drafting" || currentLeague?.status == "active" || currentLeague?.status == "completed" {
                 let pickRecords = try await SupabaseService.shared.fetchDraftPicks(leagueID: leagueID, accessToken: token)
                 let picks = pickRecords.map { $0.toModel() }
 
                 if currentLeague?.status == "drafting" {
-                    await loadNFLByeWeeksIfNeeded()
-                    await loadCFBByeWeeksIfNeeded()
+                    if let league = currentLeague, league.draftAutomationEnabled, draftBoardLeagueID != leagueID {
+                        let snapshot = try await SupabaseService.shared.fetchBestBallDraftSnapshot(leagueID: leagueID, accessToken: token)
+                        guard currentLeague?.id == leagueID else { return }
+                        availablePlayers = snapshot.players.map { $0.value.model(id: $0.key, sport: league.sport) }
+                        availablePlayersKey = "\(league.sport)|\(league.cfbPool ?? "all")"
+                        draftQueue = snapshot.queue
+                        draftBoardLeagueID = leagueID
+                    }
                     if let sport = currentLeague?.sport {
                         // Key the cached pool by sport + CFB scope so
                         // switching between leagues with different pools
@@ -1410,6 +1435,17 @@ final class BestBallViewModel {
                             availablePlayersKey = poolKey
                         }
                     }
+                    if let league = currentLeague, !league.draftAutomationEnabled,
+                       !isPreparingDraft, !availablePlayers.isEmpty {
+                        isPreparingDraft = true
+                        defer { isPreparingDraft = false }
+                        try await SupabaseService.shared.prepareBestBallDraft(leagueID: leagueID,
+                            board: BestBallDraftBoard(league: league, players: availablePlayers),
+                            order: league.draftOrder, accessToken: token)
+                        if let record = try await SupabaseService.shared.fetchLeague(id: leagueID, accessToken: token) {
+                            currentLeague = record.toModel()
+                        }
+                    }
                     let state = BestBallDraftState(
                         league: currentLeague!,
                         members: currentMembers,
@@ -1417,6 +1453,8 @@ final class BestBallViewModel {
                         availablePlayers: availablePlayers
                     )
                     draftState = state
+                    await loadNFLByeWeeksIfNeeded()
+                    await loadCFBByeWeeksIfNeeded()
 
                     if picks.count != lastObservedPickCount {
                         lastObservedPickCount = picks.count
@@ -1599,52 +1637,26 @@ final class BestBallViewModel {
         isStartingDraft = true
         defer { isStartingDraft = false }
         do {
-            // Fetch current members
-            let memberRecords = try await SupabaseService.shared.fetchLeagueMembers(leagueID: leagueID, accessToken: token)
-            var members = memberRecords.map { $0.toModel() }
-            let occupiedSlots = Set(members.map { $0.slotIndex })
-
-            // Fill empty slots with bots up to maxMembers
-            let maxSlots = currentLeague?.maxMembers ?? 12
-            for slot in 0..<maxSlots where !occupiedSlots.contains(slot) {
-                let botRecord = try await SupabaseService.shared.addBot(
-                    leagueID: leagueID,
-                    slotIndex: slot,
-                    displayName: BestBallBotDrafter.botName(at: slot),
-                    accessToken: token
-                )
-                members.append(botRecord.toModel())
+            guard let league = currentLeague, league.id == leagueID else { return }
+            var players = try await playerProvider.fetchPlayers(sport: league.sport, cfbPool: league.cfbPool)
+            if league.isDingersOnly { players.removeAll { BestBallLineupConfig.isPitcher($0.position) } }
+            let board = BestBallDraftBoard(league: league, players: players)
+            guard board.players.count >= league.maxMembers * league.rosterSize else {
+                self.error = "The player pool isn't ready yet. Please try again before starting the draft."
+                return
             }
-
-            // Randomize draft order (member IDs shuffled)
-            let shuffledIDs = members.map { $0.id }.shuffled()
-
-            // Arm the in-draft countdown BEFORE flipping status: when
-            // other devices see "drafting" and transition in, the shared
-            // 30s pre-pick clock is already set, so nobody loses pick
-            // time to the screen transition.
-            try? await SupabaseService.shared.updateLeagueDraftStartTime(
-                leagueID: leagueID, date: Date().addingTimeInterval(30), accessToken: token
-            )
-
-            // Update league to drafting
-            try await SupabaseService.shared.updateLeagueDraft(
-                leagueID: leagueID,
-                draftOrder: shuffledIDs,
-                currentPickNumber: 1,
-                status: "drafting",
-                accessToken: token
-            )
-
-            // Load players for draft
-            if let league = currentLeague {
-                var players = (try? await playerProvider.fetchPlayers(sport: league.sport, cfbPool: league.cfbPool)) ?? []
-                if league.isDingersOnly {
-                    players = players.filter { !BestBallLineupConfig.isPitcher($0.position) }
-                }
-                availablePlayers = players
-                availablePlayersKey = "\(league.sport)|\(league.cfbPool ?? "all")"
+            availablePlayers = players
+            availablePlayersKey = "\(league.sport)|\(league.cfbPool ?? "all")"
+            let records = try await SupabaseService.shared.fetchLeagueMembers(leagueID: leagueID, accessToken: token)
+            var members = records.map { $0.toModel() }
+            let occupiedSlots = Set(members.map(\.slotIndex))
+            for slot in 0..<league.maxMembers where !occupiedSlots.contains(slot) {
+                let bot = try await SupabaseService.shared.addBot(leagueID: leagueID, slotIndex: slot,
+                    displayName: BestBallBotDrafter.botName(at: slot), accessToken: token)
+                members.append(bot.toModel())
             }
+            try await SupabaseService.shared.prepareBestBallDraft(leagueID: leagueID, board: board,
+                order: members.map(\.id).shuffled(), accessToken: token)
 
             await loadLeagueDetail(leagueID: leagueID)
             startDraftPolling(leagueID: leagueID)
@@ -1718,9 +1730,7 @@ final class BestBallViewModel {
     }
 
     func makePick(player: BestBallPlayer) async {
-        // Drafted (by anyone) or drafting now — either way it leaves the queue.
-        draftQueue.removeAll { $0 == player.id }
-        guard let state = draftState, !state.isDraftComplete,
+        guard !isSubmittingPick, let state = draftState, !state.isDraftComplete,
               let token = accessToken, let uid = userID else { return }
         guard pickKeepsLineupFillable(player) else {
             self.error = "Can't draft another \(player.position) — your remaining picks are needed to fill your open starting slots."
@@ -1738,6 +1748,8 @@ final class BestBallViewModel {
             return
         }
 
+        isSubmittingPick = true
+        defer { isSubmittingPick = false }
         do {
             let pickNumber = state.currentPickNumber
             let round = state.currentRound
@@ -1750,11 +1762,11 @@ final class BestBallViewModel {
                 accessToken: token
             )
 
-            try await SupabaseService.shared.updateLeaguePickNumber(
-                leagueID: state.league.id, pickNumber: pickNumber + 1,
-                accessToken: token
-            )
-
+            if !state.league.draftAutomationEnabled {
+                try await SupabaseService.shared.updateLeaguePickNumber(
+                    leagueID: state.league.id, pickNumber: pickNumber + 1, accessToken: token)
+            }
+            draftQueue.removeAll { $0 == player.id }
             await loadLeagueDetail(leagueID: state.league.id)
             await executeBotPicksIfNeeded()
         } catch {
@@ -1763,7 +1775,7 @@ final class BestBallViewModel {
     }
 
     func executeBotPicksIfNeeded() async {
-        guard let state = draftState,
+        guard currentLeague?.draftAutomationEnabled != true, let state = draftState,
               let token = accessToken, let uid = userID else { return }
 
         // Any human's device can advance the draft, on a staggered failover

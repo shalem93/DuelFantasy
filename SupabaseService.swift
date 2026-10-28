@@ -351,6 +351,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
     let eplFlexStarters: Int?
     let cfbPool: String?
     let startsOn: String?
+    var draftAutomationEnabled: Bool? = nil
+    var draftPickDeadline: Date? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, sport, season, status, schedule
@@ -391,6 +393,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         case eplFlexStarters = "epl_flex_starters"
         case cfbPool = "cfb_pool"
         case startsOn = "starts_on"
+        case draftAutomationEnabled = "draft_automation_enabled"
+        case draftPickDeadline = "draft_pick_deadline"
     }
 
     func toModel() -> BestBallLeague {
@@ -431,6 +435,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         league.eplFlexStarters = eplFlexStarters
         league.cfbPool = cfbPool
         league.startsOn = startsOn
+        league.draftAutomationEnabled = draftAutomationEnabled ?? false
+        league.draftPickDeadline = draftPickDeadline
         return league
     }
 }
@@ -460,6 +466,7 @@ struct BestBallMemberRecord: Codable, Identifiable {
     let slotIndex: Int
     let displayName: String
     let isBot: Bool
+    var autoPick: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -468,12 +475,13 @@ struct BestBallMemberRecord: Codable, Identifiable {
         case slotIndex = "slot_index"
         case displayName = "display_name"
         case isBot = "is_bot"
+        case autoPick = "auto_pick"
     }
 
     func toModel() -> BestBallMember {
         BestBallMember(
             id: id, leagueID: leagueId, userID: userId,
-            slotIndex: slotIndex, displayName: displayName, isBot: isBot
+            slotIndex: slotIndex, displayName: displayName, isBot: isBot, autoPick: autoPick ?? false
         )
     }
 }
@@ -3240,6 +3248,34 @@ nonisolated final class SupabaseService {
     }
 
     // MARK: - Best Ball Draft Picks
+
+    func prepareBestBallDraft(leagueID: String, board: BestBallDraftBoard, order: [String], accessToken: String) async throws {
+        struct Payload: Encodable {
+            let p_league_id: String
+            let p_players: [String: BestBallDraftBoard.Player]
+            let p_slot_count: Int
+            let p_order: [String]
+        }
+        try await requestNoResponse(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/prepare_bestball_draft"), method: "POST",
+            body: Payload(p_league_id: leagueID, p_players: board.players, p_slot_count: board.slotCount, p_order: order), bearerToken: accessToken)
+    }
+
+    struct BestBallDraftSnapshot: Decodable {
+        let players: [String: BestBallDraftBoard.Player]
+        let queue: [String]
+    }
+
+    func fetchBestBallDraftSnapshot(leagueID: String, accessToken: String) async throws -> BestBallDraftSnapshot {
+        struct Payload: Encodable { let p_league_id: String }
+        return try await request(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/get_bestball_draft_board"), method: "POST",
+            body: Payload(p_league_id: leagueID), bearerToken: accessToken)
+    }
+
+    func setBestBallDraftPreferences(leagueID: String, autoPick: Bool?, queue: [String], accessToken: String) async throws {
+        struct Payload: Encodable { let p_league_id: String; let p_auto_pick: Bool?; let p_queue: [String] }
+        try await requestNoResponse(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/set_bestball_draft_preferences"), method: "POST",
+            body: Payload(p_league_id: leagueID, p_auto_pick: autoPick, p_queue: Array(queue.prefix(100))), bearerToken: accessToken)
+    }
 
     func fetchDraftPicks(leagueID: String, accessToken: String) async throws -> [BestBallPickRecord] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_picks"), resolvingAgainstBaseURL: false)

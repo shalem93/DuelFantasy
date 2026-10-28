@@ -36,7 +36,6 @@ struct BestBallBrowseView: View {
     @State private var newNhlFLEX: Int = 2
     /// CFB player pool: "all" FBS or "power" (P4 + Notre Dame).
     @State private var newCfbPool: String = "all"
-    @State private var newPickTimer: Int = 30
     // EPL positional lineup config (defaults to the classic XI).
     @State private var newEplGK: Int = 1
     @State private var newEplDEF: Int = 3
@@ -379,56 +378,18 @@ struct BestBallBrowseView: View {
     // MARK: - Hero Banner
 
     private var heroBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "trophy.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color(red: 0.98, green: 0.82, blue: 0.30))
-                Text("Season-Long Best Ball")
-                    .font(.title3.bold())
-                    .foregroundStyle(.white)
-                Spacer()
-                HStack(spacing: 6) {
-                    Image(systemName: "football.fill")
-                    Image(systemName: "figure.baseball")
-                }
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
-            }
-            Text("Draft once — your best lineup scores itself every week. Winner takes the pot.")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                ForEach(BestBallViewModel.entryFeeTiers, id: \.self) { fee in
-                    Text("\(fee)")
-                        .font(.system(size: 10, weight: .heavy).monospacedDigit())
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.white.opacity(0.18))
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                }
-                Text("RR ENTRIES")
-                    .font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(.white.opacity(0.6))
-                Spacer()
-            }
-            .padding(.top, 2)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.30, green: 0.12, blue: 0.70),
-                         Color(red: 0.48, green: 0.23, blue: 0.93),
-                         Color(red: 0.20, green: 0.35, blue: 0.85)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .shadow(color: brandPurple.opacity(0.35), radius: 10, y: 5)
+        VStack(alignment: .leading, spacing: 10) {
+            DuelEyebrow(text: "BUILD A CONTENDER", color: DuelStyle.lime)
+            Text("One draft. All season.").font(.system(size: 27, weight: .heavy)).foregroundStyle(.white)
+            Text("Pick your players. Your best lineup scores itself every week.")
+                .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+            HStack(spacing: 16) {
+                Label("30s picks", systemImage: "timer")
+                Label("Snake draft", systemImage: "arrow.left.arrow.right")
+                Label("Auto-pick", systemImage: "bolt.fill")
+            }.font(.caption2.weight(.bold)).foregroundStyle(DuelStyle.lime).padding(.top, 4)
+        }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
     private var emptyState: some View {
@@ -565,6 +526,13 @@ struct BestBallBrowseView: View {
                 }
             }
 
+            HStack(spacing: 12) {
+                Label("30s picks", systemImage: "timer")
+                Text("\(league.rosterSize) rounds")
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(DuelStyle.purple)
+            }.font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+
             // Fill bar: how close this league is to drafting
             VStack(alignment: .leading, spacing: 4) {
                 GeometryReader { geo in
@@ -601,6 +569,9 @@ struct BestBallBrowseView: View {
     private var createLeagueSheet: some View {
         NavigationStack {
             Form {
+                Section {
+                    heroBanner.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
                 Section("League Name") {
                     TextField("e.g. Hoops Masters", text: $newLeagueTitle)
                 }
@@ -680,17 +651,9 @@ struct BestBallBrowseView: View {
 
                 Section("League Settings") {
                     Stepper("League Size: \(newLeagueSize)", value: $newLeagueSize, in: 4...16, step: 2)
-                    HStack {
-                        Text("Pick Clock")
-                        Spacer()
-                        Picker("", selection: $newPickTimer) {
-                            Text("30s").tag(30)
-                            Text("45s").tag(45)
-                            Text("60s").tag(60)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 170)
-                    }
+                    LabeledContent("Pick clock", value: "30 seconds")
+                    Label("Auto-pick takes over if you leave or time runs out.", systemImage: "bolt.shield.fill")
+                        .font(.caption).foregroundStyle(.secondary)
                     if newScoringMode != .dingersOnly {
                         // Sport-aware minimum roster size — it can never
                         // be lower than the configured starting lineup
@@ -971,7 +934,7 @@ struct BestBallBrowseView: View {
                                 eplFWD: newLeagueSport == "EPL" ? newEplFWD : nil,
                                 eplFLEX: newLeagueSport == "EPL" ? newEplFLEX : nil,
                                 cfbPool: newLeagueSport == "CFB" ? newCfbPool : nil,
-                                pickTimerSeconds: newPickTimer
+                                pickTimerSeconds: 30
                             )
                             isCreatingLeague = false
                             // Failed create: keep the sheet open so the
@@ -997,7 +960,6 @@ struct BestBallBrowseView: View {
                             newEplFWD = 2
                             newEplFLEX = 1
                             newCfbPool = "all"
-                            newPickTimer = 30
                             // Land the creator inside their new league
                             // (shows the invite code for private ones).
                             // Small beat so the sheet dismissal animation

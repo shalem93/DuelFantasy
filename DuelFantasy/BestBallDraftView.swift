@@ -3,6 +3,7 @@ import SwiftUI
 struct BestBallDraftView: View {
     @Bindable var viewModel: BestBallViewModel
     @EnvironmentObject private var auth: AuthViewModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var searchText: String = ""
     @State private var selectedPosition: String? = nil
     @State private var selectedTeam: String? = nil
@@ -23,7 +24,6 @@ struct BestBallDraftView: View {
     @FocusState private var searchFocused: Bool
     @State private var pickTimer: Int = 30
     @State private var timerTask: Task<Void, Never>? = nil
-    @State private var isAutoPicking: Bool = false
     /// Set when the user taps a team pill in the recent-picks ticker —
     /// presents a sheet listing that member's drafted players so far.
     @State private var inspectMemberID: String? = nil
@@ -35,7 +35,7 @@ struct BestBallDraftView: View {
     @State private var inspectDetail: BBPlayerRef? = nil
 
     private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
+        DuelStyle.purple
     }
 
     private var state: BestBallDraftState? { viewModel.draftState }
@@ -48,9 +48,6 @@ struct BestBallDraftView: View {
                 // (Not on the whole screen: that would dismiss when tapping
                 // inside the search field itself.)
                 draftHeader(state)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if searchFocused { searchFocused = false }
-                    })
 
                 // Recent picks ticker
                 recentPicksTicker(state)
@@ -66,6 +63,7 @@ struct BestBallDraftView: View {
                 ProgressView("Loading draft...")
             }
         }
+        .tint(DuelStyle.purple)
         .sheet(isPresented: $showRoster) {
             rosterSheet
         }
@@ -93,9 +91,6 @@ struct BestBallDraftView: View {
             if let league = viewModel.currentLeague {
                 viewModel.startDraftPolling(leagueID: league.id)
             }
-            // Solo leagues get a fresh clock on re-entry; multi-human
-            // leagues keep the continuous clock from the VM.
-            viewModel.restartPickClockIfSolo()
             startTimer()
             // Open the board on the ranking column, not roster order.
             // NFL boards are built on market ADP; every other sport
@@ -107,7 +102,15 @@ struct BestBallDraftView: View {
             // the sport decides which column ranks it.
             presetSortIfNeeded()
         }
+        .onChange(of: viewModel.draftQueue) { _, _ in
+            Task { await viewModel.saveDraftPreferences() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Task { await viewModel.saveDraftPreferences(autoPick: true) } }
+            if phase == .active, let league = viewModel.currentLeague { viewModel.startDraftPolling(leagueID: league.id) }
+        }
         .onDisappear {
+            Task { await viewModel.saveDraftPreferences(autoPick: true) }
             viewModel.stopDraftPolling()
             timerTask?.cancel()
         }
@@ -116,431 +119,194 @@ struct BestBallDraftView: View {
     // MARK: - Draft Header
 
     private func draftHeader(_ state: BestBallDraftState) -> some View {
-        VStack(spacing: 8) {
-            // Pre-draft countdown INSIDE the draft screen: everyone
-            // transitions in first, then pick 1's clock starts — so
-            // nobody loses seconds to the lobby → draft transition.
-            if let opens = viewModel.currentLeague?.draftStartTime, opens > Date() {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let remaining = max(0, Int(opens.timeIntervalSince(context.date).rounded(.up)))
-                    HStack(spacing: 8) {
-                        Image(systemName: "hourglass")
-                            .font(.subheadline.weight(.bold))
-                        Text(remaining > 0 ? "DRAFT BEGINS IN \(remaining)s" : "HERE WE GO!")
-                            .font(.subheadline.weight(.heavy))
-                            .tracking(0.5)
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color.orange)
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    DuelEyebrow(text: "ROUND \(state.currentRound) / \(state.league.rosterSize) · PICK \(state.currentPickNumber)", color: DuelStyle.lime)
+                    Text(viewModel.isMyTurn ? "You're on the clock." : viewModel.memberName(for: state.onTheClockMemberID ?? ""))
+                        .font(.title3.weight(.heavy)).lineLimit(1)
+                    Text(!viewModel.draftHasOpened ? "Get ready. The draft starts shortly." :
+                            viewModel.isMyTurn ? "Find your next difference maker." :
+                            picksUntilMyTurn(state).map { "Your turn in \($0) \($0 == 1 ? "pick" : "picks")" } ?? "Draft in progress")
+                        .font(.caption).foregroundStyle(.white.opacity(0.65))
                 }
-            }
-            // Big gold "ON THE CLOCK" banner when it's the user's pick.
-            // The previous "YOUR PICK" caption was easy to miss when the
-            // draft was flying by at bot speed.
-            if viewModel.isMyTurn && !state.isDraftComplete {
-                HStack(spacing: 8) {
-                    Image(systemName: "target")
-                        .font(.subheadline.weight(.bold))
-                    Text("YOU'RE ON THE CLOCK")
-                        .font(.subheadline.weight(.heavy))
-                        .tracking(0.5)
+                Spacer(minLength: 0)
+                VStack(spacing: 1) {
+                    Text(String(format: "0:%02d", pickTimer))
+                        .font(.system(size: 32, weight: .black, design: .rounded).monospacedDigit())
+                    Text(!viewModel.draftHasOpened ? "STARTS IN" : pickTimer == 0 ? "PICKING…" : "SECONDS")
+                        .font(.system(size: 8, weight: .heavy)).tracking(1)
                 }
-                .foregroundStyle(Color.black)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 1.00, green: 0.84, blue: 0.20),
-                            Color(red: 0.98, green: 0.74, blue: 0.10)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
+                .foregroundStyle(pickTimer <= 5 && viewModel.draftHasOpened ? .orange : DuelStyle.lime)
+                .frame(width: 84, height: 66)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .accessibilityLabel("\(pickTimer) seconds remaining")
             }
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Round \(state.currentRound) • Pick \(state.currentPickNumber)/\(state.totalPicks)")
-                        .font(.subheadline.weight(.semibold))
-                    if let onClockID = state.onTheClockMemberID {
-                        let name = viewModel.memberName(for: onClockID)
-                        let isMe = viewModel.isMyTurn
-                        Text(isMe ? "YOUR PICK" : "\(name) is picking...")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(isMe ? brandPurple : .orange)
-                        // Countdown to the user's next turn so the snake
-                        // order isn't a mystery mid-round.
-                        if !isMe, let untilMe = picksUntilMyTurn(state) {
-                            Text(untilMe == 1 ? "You're up next!" : "You're up in \(untilMe) picks")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(untilMe <= 2 ? brandPurple : .secondary)
-                        }
-                    }
-                }
-
+                Button { searchFocused = false; showRoster = true } label: {
+                    Label("My team · \(viewModel.myMemberID.map { state.roster(for: $0).count } ?? 0)/\(state.league.rosterSize)", systemImage: "person.3.sequence.fill")
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityIdentifier("draft-my-roster")
                 Spacer()
-
-                // Timer
-                ZStack {
-                    Circle()
-                        .stroke(Color(.systemGray4), lineWidth: 3)
-                        .frame(width: 44, height: 44)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(pickTimer) / CGFloat(max(viewModel.currentLeague?.pickTimerSeconds ?? 30, 1)))
-                        .stroke(pickTimer <= 10 ? .red : brandPurple, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .frame(width: 44, height: 44)
-                        .rotationEffect(.degrees(-90))
-                    Text("\(pickTimer)")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(pickTimer <= 10 ? .red : .primary)
-                }
-
-                // My roster button
                 Button {
-                    Haptics.light()
-                    showRoster = true
+                    Task { await viewModel.saveDraftPreferences(autoPick: !viewModel.isDraftAutoPick) }
                 } label: {
-                    Image(systemName: "list.bullet.rectangle")
-                        .font(.title3)
-                        .padding(8)
-                        .background(Color.chip)
-                        .clipShape(Circle())
+                    Label(viewModel.isDraftAutoPick ? "Auto-pick ON" : "Auto-pick OFF", systemImage: viewModel.isDraftAutoPick ? "bolt.fill" : "bolt.slash")
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }
+                .disabled(viewModel.isSavingDraftPreferences)
+                .accessibilityIdentifier("draft-auto-pick")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(.systemBackground))
-
-            if state.isDraftComplete {
-                Text("Draft Complete!")
-                    .font(.headline)
-                    .foregroundStyle(brandPurple)
-                    .padding(.bottom, 8)
-            }
-
-            // Position requirement warning
-            if let myID = viewModel.myMemberID, !state.isDraftComplete {
-                let needed = viewModel.positionsNeeded(for: myID, sport: state.league.sport)
-                let myRoster = state.roster(for: myID)
-                let remainingPicks = state.league.rosterSize - myRoster.count
-                if !needed.isEmpty, remainingPicks <= needed.values.reduce(0, +) + 2 {
-                    let neededStr = needed.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                        Text("Need: \(neededStr) — \(remainingPicks) picks left")
-                            .font(.caption.weight(.medium))
-                    }
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.orange.opacity(0.12))
-                }
+            .font(.caption.weight(.bold)).foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .frame(minHeight: 30)
+            if viewModel.isDraftAutoPick {
+                Text("We'll draft from your queue, then the best healthy fit. Turn Auto-pick off to choose yourself.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .padding(16).foregroundStyle(.white).background(DuelHeroBackground().allowsHitTesting(false)).clipped()
     }
-
-    // MARK: - Recent Picks Ticker
 
     private func recentPicksTicker(_ state: BestBallDraftState) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            // Every pick of the draft, newest first. Plain HStack — a
-            // LazyHStack here greedily claims all proposed height and
-            // blew the ticker up to half the screen.
             HStack(spacing: 8) {
-                ForEach(Array(state.picks.reversed()), id: \.id) { pick in
-                    Button {
-                        Haptics.light()
-                        inspectMemberID = pick.memberID
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text("R\(pick.round)P\(pick.pickNumber)")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
-                            Text(tickerLastName(pick.playerName))
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                            Text(viewModel.memberName(for: pick.memberID))
-                                .font(.caption2)
-                                .foregroundStyle(pick.memberID == viewModel.myMemberID ? brandPurple : .secondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(Color.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
+                if state.picks.isEmpty {
+                    Label("30-second picks · Leaving turns on Auto-pick", systemImage: "bolt.shield.fill")
+                        .font(.caption2).foregroundStyle(.secondary).padding(.vertical, 10)
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-        }
+                ForEach(Array(state.picks.suffix(16).reversed())) { pick in
+                    Button { inspectMemberID = pick.memberID } label: {
+                        HStack(spacing: 7) {
+                            PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pick.playerName).font(.caption.weight(.bold)).lineLimit(1)
+                                Text("#\(pick.pickNumber) · \(viewModel.memberName(for: pick.memberID))")
+                                    .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .padding(7).background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 6)
+        }.background(DuelStyle.page)
     }
-
-    // MARK: - Player List
 
     private func playerList(_ state: BestBallDraftState) -> some View {
         VStack(spacing: 0) {
-            // Search + position filter
             HStack(spacing: 8) {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search players or teams", text: $searchText)
-                        .font(.subheadline)
-                        .focused($searchFocused)
-                }
-                .padding(8)
-                .background(Color.chip)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search players", text: $searchText).font(.subheadline).focused($searchFocused)
+                        .autocorrectionDisabled().accessibilityIdentifier("draft-player-search")
+                    if !searchText.isEmpty { Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) } }
+                }.padding(10).background(Color.chip, in: RoundedRectangle(cornerRadius: 12))
                 Menu {
-                    Button("All") { selectedPosition = nil }
-                    ForEach(positionsForSport, id: \.self) { pos in
-                        Button(pos) { selectedPosition = pos }
-                    }
+                    Button("All positions") { selectedPosition = nil }
+                    ForEach(positionsForSport, id: \.self) { position in Button(position) { selectedPosition = position } }
                 } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedPosition ?? "POS")
-                            .font(.caption.weight(.semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Color.chip)
-                    .clipShape(Capsule())
+                    Text(selectedPosition ?? "POS").font(.caption.weight(.bold))
+                        .frame(minWidth: 42, minHeight: 44).background(Color.chip, in: RoundedRectangle(cornerRadius: 12))
                 }
-
-                // Sheet, not Menu: the 2s draft-poll refresh re-rendered
-                // an open Menu and snapped its scroll back to the top —
-                // a 130-team list was unusable.
-                Button {
-                    Haptics.light()
-                    searchFocused = false
-                    showTeamPicker = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedTeam ?? "TEAM")
-                            .font(.caption.weight(.semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Color.chip)
-                    .clipShape(Capsule())
+                Button { searchFocused = false; showTeamPicker = true } label: {
+                    Text(selectedTeam ?? "TEAM").font(.caption.weight(.bold))
+                        .frame(minWidth: 48, minHeight: 44).background(Color.chip, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-
-            // Available / Drafted toggle — switching tabs resigns the keyboard
-            Picker("", selection: $listMode) {
-                Text("Available").tag(DraftListMode.available)
-                Text("Drafted (\(state.picks.count))").tag(DraftListMode.drafted)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
-            .simultaneousGesture(TapGesture().onEnded {
-                if searchFocused { searchFocused = false }
-            })
-
-            // Queue strip
-            let queue = queuedAvailablePlayers(state)
-            if !queue.isEmpty, listMode == .available {
-                queueStrip(queue)
-            }
-
-            // Column headers
+            }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
             HStack {
-                Text("PLAYER")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("POS")
-                    .frame(width: 36)
-                Text("TEAM")
-                    .frame(width: 40)
-                if viewModel.currentLeague?.sport == "NFL" {
-                    Text("BYE")
-                        .frame(width: 30)
-                }
-                if viewModel.currentLeague?.sport == "CFB" {
-                    Text("BYE")
-                        .frame(width: 40)
-                }
-                if viewModel.currentLeague?.isDingersOnly == true {
-                    Text("'25 HR")
-                        .frame(width: 48, alignment: .trailing)
-                } else {
-                    if viewModel.currentLeague?.sport == "NFL" {
-                        sortableHeader(isSuperflexLeague ? "ADP·2QB" : "ADP", column: .adp, width: 52)
-                    }
-                    if viewModel.currentLeague?.sport == "EPL" || viewModel.currentLeague?.sport == "CFB" {
-                        sortableHeader("AVG", column: .avg, width: 44)
-                    }
-                    sortableHeader("PROJ", column: .proj, width: 52)
-                }
+                Picker("Player list", selection: $listMode) {
+                    Text("Players").tag(DraftListMode.available)
+                    Text("Draft board").tag(DraftListMode.drafted)
+                }.pickerStyle(.segmented)
+                Menu {
+                    Button("Projected points") { sortColumn = .proj; sortAscending = false }
+                    if state.league.sport == "NFL" { Button("Average draft position") { sortColumn = .adp; sortAscending = true } }
+                    if ["EPL", "CFB"].contains(state.league.sport) { Button("Average per game") { sortColumn = .avg; sortAscending = false } }
+                    Button("Reverse order") { sortAscending.toggle() }
+                } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 32) }
+                .accessibilityLabel("Sort players")
+            }.padding(.horizontal, 12).padding(.bottom, 8)
+            let queue = queuedAvailablePlayers(state)
+            if !queue.isEmpty { queueStrip(queue) }
+            if let error = viewModel.error {
+                Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(.bottom, 6)
             }
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 16)
-            // Rows always reserve trailing queue-star (28) + quick-draft
-            // (34 + 6) slots; the header carries the same inset so the
-            // columns line up.
-            .padding(.trailing, 68)
-            .padding(.vertical, 6)
-
-            Divider()
-
-            // Players
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if listMode == .drafted {
                         draftedRows(state)
+                        if state.picks.isEmpty { ContentUnavailableView("First pick coming up", systemImage: "list.number", description: Text("Every selection will appear here.")) }
                     } else {
-                    ForEach(filteredPlayers(state)) { player in
-                        // Row tap opens the player card (game logs); the
-                        // trailing + is the one-tap draft when it's the
-                        // user's turn.
-                        HStack(spacing: 0) {
-                        Button {
-                            Haptics.light()
-                            listDetail = BBPlayerRef(
-                                playerID: player.id, name: player.name,
-                                team: player.team, position: player.position
-                            )
-                        } label: {
-                            HStack {
-                                Text(player.name)
-                                    .font(.subheadline)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.5)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(player.position)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 36)
-                                Text(player.team)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 40)
-                                if viewModel.currentLeague?.sport == "NFL" {
-                                    Text(viewModel.byeWeek(forTeam: player.team).map(String.init) ?? "–")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 30)
-                                }
-                                if viewModel.currentLeague?.sport == "CFB" {
-                                    // Can be multiple open weeks ("6,12").
-                                    Text(viewModel.byeLabel(forTeam: player.team) ?? "–")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .frame(width: 40)
-                                }
-                                if viewModel.currentLeague?.isDingersOnly == true {
-                                    Text(player.lastSeasonHR > 0 ? "\(player.lastSeasonHR)" : "-")
-                                        .font(.subheadline.weight(.medium).monospacedDigit())
-                                        .foregroundStyle(player.lastSeasonHR >= 30 ? .orange : .primary)
-                                        .frame(width: 48, alignment: .trailing)
-                                } else {
-                                    if viewModel.currentLeague?.sport == "NFL" {
-                                        // Market ADP — the league-format board
-                                        // (2QB when superflex). "-" = undrafted
-                                        // in public drafts.
-                                        let adp = player.adp(superflex: isSuperflexLeague)
-                                        Text(adp.map { String(format: "%.1f", $0) } ?? "–")
-                                            .font(.caption.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(adp != nil ? brandPurple : Color(.systemGray3))
-                                            .frame(width: 52, alignment: .trailing)
-                                    }
-                                    if viewModel.currentLeague?.sport == "EPL" || viewModel.currentLeague?.sport == "CFB" {
-                                        // Avg fantasy pts per game actually
-                                        // played last season — catches high-rate
-                                        // players the season-total projection
-                                        // dilutes.
-                                        let avg = player.avgPointsPerMatch
-                                        Text(avg.map { String(format: "%.1f", $0) } ?? "–")
-                                            .font(.caption.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(avg != nil ? brandPurple : Color(.systemGray3))
-                                            .frame(width: 44, alignment: .trailing)
-                                    }
-                                    // Display season-total projection.
-                                    // Internal `projectedPoints` is per-game so the
-                                    // bot drafter and scoring engine stay consistent;
-                                    // the draft board reads better in season-long
-                                    // totals because that's how Yahoo / ESPN /
-                                    // Sleeper rank the players.
-                                    Text(String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
-                                        .font(.subheadline.weight(.medium).monospacedDigit())
-                                        .frame(width: 52, alignment: .trailing)
-                                }
+                        let players = filteredPlayers(state)
+                        if players.isEmpty {
+                            ContentUnavailableView {
+                                Label("No matching players", systemImage: "magnifyingglass")
+                            } actions: {
+                                Button("Clear filters") { searchText = ""; selectedPosition = nil; selectedTeam = nil }
                             }
-                            .padding(.leading, 16)
-                            .padding(.vertical, 10)
                         }
-                        .buttonStyle(.plain)
+                        ForEach(players) { player in
+                            playerRow(player, state: state)
+                            Divider().padding(.leading, 66)
+                        }
+                    }
+                }.padding(.bottom, 12)
+            }.scrollDismissesKeyboard(.immediately)
+        }.background(DuelStyle.page)
+    }
 
-                        // Queue star — add to / remove from the auto-pick
-                        // queue (VM-held so it survives leaving the screen).
-                        let isQueued = viewModel.draftQueue.contains(player.id)
-                        Button {
-                            Haptics.light()
-                            if isQueued {
-                                viewModel.draftQueue.removeAll { $0 == player.id }
-                            } else {
-                                viewModel.draftQueue.append(player.id)
+    private func playerRow(_ player: BestBallPlayer, state: BestBallDraftState) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                searchFocused = false
+                listDetail = BBPlayerRef(playerID: player.id, name: player.name, team: player.team, position: player.position)
+            } label: {
+                HStack(spacing: 10) {
+                    PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(player.name).font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                        HStack(spacing: 4) {
+                            Text("\(player.position) · \(player.team)")
+                            if let bye = viewModel.byeLabel(forTeam: player.team) { Text("· BYE \(bye)") }
+                            if let injury = BestBallDraftAvailability.label(player.injuryStatus) {
+                                Text(injury).fontWeight(.heavy).foregroundStyle(.red)
                             }
-                        } label: {
-                            Image(systemName: isQueued ? "star.fill" : "star")
-                                .font(.subheadline)
-                                .foregroundStyle(isQueued ? .yellow : Color(.systemGray3))
-                                .padding(.vertical, 10)
+                        }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(state.league.isDingersOnly ? "\(player.lastSeasonHR)" : String(format: "%.0f", BestBallSeasonHelper.seasonProjection(player.projectedPoints, sport: player.sport)))
+                            .font(.system(size: 15, weight: .bold).monospacedDigit())
+                        Text(state.league.isDingersOnly ? "HR" : "PROJ")
+                            .font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                        if let adp = player.adp(superflex: isSuperflexLeague), player.sport == "NFL" {
+                            Text(String(format: "ADP %.1f", adp)).font(.system(size: 9)).foregroundStyle(DuelStyle.purple)
+                        } else if let avg = player.avgPointsPerMatch {
+                            Text(String(format: "%.1f AVG", avg)).font(.system(size: 9)).foregroundStyle(DuelStyle.purple)
                         }
-                        .buttonStyle(.plain)
-                        .frame(width: 28)
-
-                        // Quick-draft slot is ALWAYS reserved so the stat
-                        // columns never shift when the clock flips to the
-                        // user — the button just fades in. Greyed when
-                        // drafting this position would leave a starting
-                        // slot unfillable (position cap).
-                        let fillable = viewModel.pickKeepsLineupFillable(player)
-                        let canDraft = viewModel.isMyTurn && !state.isDraftComplete && viewModel.draftHasOpened && fillable
-                        Button {
-                            Haptics.medium()
-                            Task { await viewModel.makePick(player: player) }
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(brandPurple)
-                                .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.plain)
-                        .frame(width: 34)
-                        .padding(.trailing, 6)
-                        .opacity(canDraft ? 1 : 0)
-                        .disabled(!canDraft)
-                        }
-                        .background(Color(.systemBackground))
-
-                        Divider().padding(.leading, 16)
                     }
-                    }
-                }
-            }
-            .scrollDismissesKeyboard(.immediately)
-            .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
-        }
+                }.padding(.leading, 12).padding(.vertical, 10)
+            }.buttonStyle(.plain)
+            let queued = viewModel.draftQueue.contains(player.id)
+            Button {
+                Haptics.light()
+                if queued { viewModel.draftQueue.removeAll { $0 == player.id } }
+                else if viewModel.draftQueue.count < 100 { viewModel.draftQueue.append(player.id) }
+            } label: {
+                Image(systemName: queued ? "star.fill" : "star").foregroundStyle(queued ? .orange : .secondary)
+                    .frame(width: 40, height: 48)
+            }.buttonStyle(.plain).accessibilityLabel("\(queued ? "Remove" : "Queue") \(player.name)")
+            let canDraft = viewModel.isMyTurn && viewModel.draftHasOpened && !state.isDraftComplete && viewModel.pickKeepsLineupFillable(player) && !viewModel.isSubmittingPick
+            Button {
+                Haptics.medium()
+                Task { await viewModel.makePick(player: player) }
+            } label: {
+                Image(systemName: "plus").font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(canDraft ? .white : .secondary)
+                    .frame(width: 30, height: 30)
+                    .background(canDraft ? DuelStyle.logoPurple : Color.chip, in: RoundedRectangle(cornerRadius: 9))
+                    .frame(width: 40, height: 48)
+            }.buttonStyle(.plain).disabled(!canDraft).accessibilityLabel("Draft \(player.name)")
+        }.padding(.trailing, 6).background(Color.card)
     }
 
     /// Drafted picks run through the same search / POS / TEAM filters as
@@ -573,6 +339,7 @@ struct BestBallDraftView: View {
                 )
             } label: {
                 HStack(spacing: 8) {
+                    PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 32)
                     Text("R\(pick.round)")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
@@ -816,6 +583,7 @@ struct BestBallDraftView: View {
                 } else {
                     List(sorted) { pick in
                         HStack {
+                            PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(pick.playerName)
                                     .font(.subheadline.weight(.medium))
@@ -980,6 +748,7 @@ struct BestBallDraftView: View {
                 .background(pick == nil ? Color(.systemGray5) : brandPurple)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             if let pick {
+                PlayerPortrait(playerID: pick.playerID, name: pick.playerName, team: pick.playerTeam, position: pick.playerPosition, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pick.playerName)
                         .font(.subheadline.weight(.medium))
@@ -1162,9 +931,10 @@ struct BestBallDraftView: View {
     /// restart the countdown, and pick 1 gets its full clock after the
     /// in-draft countdown.
     private func remainingSeconds() -> Int {
-        let total = viewModel.currentLeague?.pickTimerSeconds ?? 30
-        let elapsed = Int(Date().timeIntervalSince(viewModel.pickClockStart))
-        return max(0, min(total, total - elapsed))
+        if let start = viewModel.currentLeague?.draftStartTime, start > Date() {
+            return max(0, Int(ceil(start.timeIntervalSinceNow)))
+        }
+        return viewModel.draftSecondsRemaining()
     }
 
     private func startTimer() {
@@ -1172,25 +942,9 @@ struct BestBallDraftView: View {
         timerTask?.cancel()
         timerTask = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(for: .seconds(0.25))
                 guard !Task.isCancelled else { break }
                 pickTimer = remainingSeconds()
-                if pickTimer <= 0, viewModel.isMyTurn, !isAutoPicking {
-                    isAutoPicking = true
-                    if let state {
-                        // Auto-pick honors the queue first, then falls
-                        // back to the best visible player — skipping any
-                        // player the position caps would reject.
-                        let queued = queuedAvailablePlayers(state)
-                            .first(where: { viewModel.pickKeepsLineupFillable($0) })
-                        let fallback = filteredPlayers(state)
-                            .first(where: { viewModel.pickKeepsLineupFillable($0) })
-                        if let pick = queued ?? fallback {
-                            await viewModel.makePick(player: pick)
-                        }
-                    }
-                    isAutoPicking = false
-                }
             }
         }
     }

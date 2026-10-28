@@ -42,6 +42,8 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     var scoringMode: BestBallScoringMode
     /// RR entry fee (10/20/50/100/250). 0 = free (grandfathered leagues).
     var entryFee: Int = 10
+    var draftAutomationEnabled: Bool = false
+    var draftPickDeadline: Date? = nil
 
     // NFL starting-lineup config (only relevant when sport == "NFL").
     // Defaults match the prior hardcoded lineup; can be edited by the
@@ -117,6 +119,7 @@ struct BestBallMember: Identifiable, Equatable, Hashable {
     let slotIndex: Int
     let displayName: String
     let isBot: Bool
+    var autoPick: Bool = false
 }
 
 struct BestBallPick: Identifiable, Equatable {
@@ -152,6 +155,8 @@ struct BestBallPlayer: Identifiable, Hashable {
     /// PROJ column's season-total ÷ scheduled-games which dilutes
     /// rotation players and short seasons).
     var avgPointsPerMatch: Double? = nil
+    var injuryStatus: String? = nil
+    var injuryRisk: Int { BestBallDraftAvailability.risk(injuryStatus) }
 
     /// The board-relevant ADP for a league's format.
     func adp(superflex: Bool) -> Double? {
@@ -492,11 +497,11 @@ struct BestBallDraftState: Equatable {
     var currentPickNumber: Int { picks.count + 1 }
 
     var currentRound: Int {
-        ((currentPickNumber - 1) / members.count) + 1
+        ((currentPickNumber - 1) / max(1, members.count)) + 1
     }
 
     var positionInRound: Int {
-        let indexInRound = (currentPickNumber - 1) % members.count
+        let indexInRound = (currentPickNumber - 1) % max(1, members.count)
         let isReverse = currentRound % 2 == 0
         return isReverse ? (members.count - 1 - indexInRound) : indexInRound
     }
@@ -1492,13 +1497,17 @@ nonisolated enum BestBallBotDrafter {
 
         let sorted: [BestBallPlayer]
         if scoringMode == .dingersOnly {
-            sorted = candidates.sorted { $0.lastSeasonHR > $1.lastSeasonHR }
+            sorted = candidates.sorted { a, b in
+                if a.injuryRisk != b.injuryRisk { return a.injuryRisk < b.injuryRisk }
+                return a.lastSeasonHR > b.lastSeasonHR
+            }
         } else {
             // Market ADP is a far truer board than raw projections (and the
             // 2QB board reorders QBs correctly for superflex leagues).
             // Players without ADP fall in behind, ordered by projections.
             let isSuperflex = nflSFLEX >= 1 || nflQB >= 2
             sorted = candidates.sorted { a, b in
+                if a.injuryRisk != b.injuryRisk { return a.injuryRisk < b.injuryRisk }
                 switch (a.adp(superflex: isSuperflex), b.adp(superflex: isSuperflex)) {
                 case let (x?, y?): return x < y
                 case (.some, .none): return true
@@ -2358,6 +2367,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
                 adjusted.adpPPR = p.adpPPR
                 adjusted.adp2QB = p.adp2QB
                 adjusted.avgPointsPerMatch = p.avgPointsPerMatch
+                adjusted.injuryStatus = p.injuryStatus
                 return adjusted
             }
         }
@@ -2387,6 +2397,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
                         projectedPoints: p.projectedPoints * 0.1,
                         sport: p.sport, lastSeasonHR: p.lastSeasonHR
                     )
+                    q.injuryStatus = p.injuryStatus
                     q.adpPPR = p.adpPPR
                     q.adp2QB = p.adp2QB
                     return q
@@ -2395,6 +2406,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
                     id: p.id, name: p.name, team: p.team, position: position,
                     projectedPoints: projected, sport: p.sport, lastSeasonHR: p.lastSeasonHR
                 )
+                q.injuryStatus = p.injuryStatus
                 q.avgPointsPerMatch = projected
                 return q
             }
@@ -2613,7 +2625,8 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
                 id: "\(sportName.lowercased())-\(id)",
                 name: fullName, team: teamAbbr,
                 position: positionAbbr, projectedPoints: projection,
-                sport: sportName, lastSeasonHR: hrCount
+                sport: sportName, lastSeasonHR: hrCount,
+                injuryStatus: BestBallDraftAvailability.status(athlete: athlete)
             ))
         }
         return players
@@ -3327,6 +3340,7 @@ nonisolated struct ESPNBestBallPlayerProvider: BestBallPlayerProvider {
                 projectedPoints: perGame ?? BestBallNCAAB.unprovenProjection,
                 sport: "NCAAB", lastSeasonHR: 0
             )
+            player.injuryStatus = p.injuryStatus
             player.avgPointsPerMatch = perGame
             return player
         }

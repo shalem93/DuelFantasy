@@ -11,9 +11,6 @@ struct BestBallLeagueDetailView: View {
     @State private var selectedMatchupMemberID: String?
     @State private var showAllMatchups = false
     @State private var settingsLeague: BestBallLeague? = nil  // non-nil triggers sheet
-    @State private var showJoinCodePrompt: Bool = false
-    @State private var showRankingsSheet: Bool = false
-    @State private var joinCodeInput: String = ""
 
     enum LeagueTab: String, CaseIterable {
         case standings = "Standings"
@@ -280,361 +277,7 @@ struct BestBallLeagueDetailView: View {
     }
 
     private func openLeagueContent(_ league: BestBallLeague) -> some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                // League info card
-                VStack(spacing: 12) {
-                    HStack {
-                        Label(league.sport, systemImage: sportIcon(league.sport))
-                            .font(.headline)
-                        if league.isDingersOnly {
-                            Text("DINGERS ONLY")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.orange.opacity(0.15))
-                                .foregroundStyle(.orange)
-                                .clipShape(Capsule())
-                        }
-                        Spacer()
-                        Text(league.season)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Divider()
-
-                    HStack {
-                        VStack(spacing: 4) {
-                            Text("\(viewModel.currentMembers.count)")
-                                .font(.title2.weight(.bold))
-                            Text("Joined")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Divider().frame(height: 40)
-
-                        VStack(spacing: 4) {
-                            Text("\(league.maxMembers - viewModel.currentMembers.count)")
-                                .font(.title2.weight(.bold))
-                            Text("Open Spots")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Divider().frame(height: 40)
-
-                        VStack(spacing: 4) {
-                            Text("\(league.rosterSize)")
-                                .font(.title2.weight(.bold))
-                            Text("Roster Size")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-
-                    // Scoring starters info
-                    Divider()
-                    HStack {
-                        if league.sport == "MLB" && !league.isDingersOnly {
-                            VStack(spacing: 4) {
-                                Text("\(league.pitcherSlots)")
-                                    .font(.title2.weight(.bold))
-                                Text("Pitchers")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            Divider().frame(height: 40)
-
-                            VStack(spacing: 4) {
-                                Text("\(league.batterSlots)")
-                                    .font(.title2.weight(.bold))
-                                Text("Batters")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            Divider().frame(height: 40)
-                        }
-
-                        VStack(spacing: 4) {
-                            // Derive from the league's actual lineup config —
-                            // reading pitcher+batter slots showed NFL/CFB
-                            // leagues a hardcoded 8 regardless of their
-                            // configured QB/RB/WR/TE/FLEX/SFLEX total.
-                            Text("\(BestBallLineupConfig.requirements(for: league).starters)")
-                                .font(.title2.weight(.bold))
-                                .foregroundStyle(brandPurple)
-                            Text(league.isDingersOnly ? "Batters" : "Starters")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-
-                    // Invite code for private leagues
-                    if league.isPrivate, let code = league.inviteCode {
-                        Divider()
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Invite Code")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(code)
-                                    .font(.title3.weight(.bold).monospaced())
-                            }
-                            Spacer()
-                            Button {
-                                Haptics.light()
-                                UIPasteboard.general.string = code
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                                    .font(.caption.weight(.medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(brandPurple)
-                            ShareLink(item: league.shareMessage(code: code)) {
-                                Label("Share", systemImage: "square.and.arrow.up")
-                                    .font(.caption.weight(.medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(brandPurple)
-                        }
-                    }
-                }
-                .padding(16)
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                // Members list
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Members")
-                        .font(.headline)
-
-                    ForEach(viewModel.currentMembers) { member in
-                        HStack {
-                            Image(systemName: member.isBot ? "cpu" : "person.fill")
-                                .font(.caption)
-                                .foregroundStyle(member.isBot ? .orange : brandPurple)
-                                .frame(width: 24)
-                            Text(member.displayName)
-                                .font(.subheadline)
-                            if member.userID == auth.userID {
-                                Text("(You)")
-                                    .font(.caption)
-                                    .foregroundStyle(brandPurple)
-                            }
-                            Spacer()
-                            Text("Slot \(member.slotIndex + 1)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 2)
-                    }
-
-                    // Empty slots
-                    let filledSlots = viewModel.currentMembers.count
-                    if filledSlots < league.maxMembers {
-                        ForEach(filledSlots..<league.maxMembers, id: \.self) { i in
-                            HStack {
-                                Image(systemName: "person.badge.plus")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 24)
-                                Text("Open Slot \(i + 1)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
-                .padding(16)
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                // Scheduled draft banner — live per-second countdown once
-                // the start is under 2 minutes away.
-                if let scheduled = league.draftStartTime {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let remaining = Int(scheduled.timeIntervalSince(context.date).rounded(.up))
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock.fill")
-                                .font(.subheadline)
-                            VStack(alignment: .leading, spacing: 2) {
-                                if remaining <= 0 {
-                                    Text("Draft is starting…")
-                                        .font(.subheadline.weight(.heavy))
-                                } else if remaining <= 120 {
-                                    Text("DRAFT STARTING IN")
-                                        .font(.caption2.weight(.bold))
-                                        .tracking(0.5)
-                                    Text("\(remaining)s")
-                                        .font(.title2.weight(.heavy).monospacedDigit())
-                                } else {
-                                    Text("Draft scheduled")
-                                        .font(.caption.weight(.bold))
-                                    Text(scheduled.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.subheadline.weight(.semibold))
-                                }
-                            }
-                            Spacer()
-                        }
-                        .foregroundStyle(remaining <= 120 ? Color.orange : brandPurple)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background((remaining <= 120 ? Color.orange : brandPurple).opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                }
-
-                // Player rankings preview — lets everyone waiting in the
-                // lobby study the same board the draft will use.
-                Button {
-                    Haptics.light()
-                    showRankingsSheet = true
-                } label: {
-                    HStack {
-                        Image(systemName: "list.number")
-                        Text("View Player Rankings")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(14)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
-                }
-                .buttonStyle(.plain)
-                .sheet(isPresented: $showRankingsSheet) {
-                    BestBallRankingsSheet(viewModel: viewModel)
-                }
-
-                // Action buttons
-                let isMember = viewModel.currentMembers.contains(where: { $0.userID == auth.userID })
-
-                if !isMember {
-                    Button {
-                        Haptics.medium()
-                        // Private leagues are visible in Browse (lock
-                        // badge) but joining one requires its invite code.
-                        if league.isPrivate, league.inviteCode != nil {
-                            joinCodeInput = ""
-                            showJoinCodePrompt = true
-                        } else {
-                            Task { _ = await viewModel.joinLeague(league) }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if league.isPrivate {
-                                Image(systemName: "lock.fill")
-                                    .font(.subheadline)
-                            }
-                            Text("Join League")
-                        }
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(brandPurple)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                    .alert("Private League", isPresented: $showJoinCodePrompt) {
-                        TextField("Invite code", text: $joinCodeInput)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                        Button("Join") {
-                            let entered = joinCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                            if entered == (league.inviteCode ?? "").uppercased() {
-                                Task { _ = await viewModel.joinLeague(league) }
-                            } else {
-                                viewModel.error = "Wrong invite code — ask the commissioner for the current one."
-                            }
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Enter the invite code to join \(league.title).")
-                    }
-                } else if viewModel.isHost {
-                    Button {
-                        Haptics.medium()
-                        Task { await viewModel.startDraft(leagueID: league.id) }
-                    } label: {
-                        VStack(spacing: 4) {
-                            if viewModel.isStartingDraft {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                        .tint(.white)
-                                    Text("Starting Draft…")
-                                        .font(.headline)
-                                }
-                                Text("Filling empty slots with bots and loading player pool")
-                                    .font(.caption)
-                                    .opacity(0.8)
-                            } else {
-                                Text("Start Draft")
-                                    .font(.headline)
-                                Text("Bots fill empty slots · 30s countdown before pick 1")
-                                    .font(.caption)
-                                    .opacity(0.8)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(brandPurple)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                    .disabled(viewModel.isStartingDraft)
-                } else {
-                    Text("Waiting for host to start draft...")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-
-                    // Allow leaving the league before the draft starts.
-                    if league.status == "open" {
-                        Button {
-                            Haptics.medium()
-                            Task {
-                                if await viewModel.leaveLeague(league) {
-                                    dismiss()
-                                }
-                            }
-                        } label: {
-                            Text("Leave League")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(.red)
-                                .background(Color.red.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                }
-
-                if let error = viewModel.error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            .padding(16)
-        }
+        BestBallDraftLobby(viewModel: viewModel, league: league)
     }
 
     private func sportIcon(_ sport: String) -> String {
@@ -698,7 +341,6 @@ private struct CommishSettingsSheet: View {
     @State private var editNhlG: Int
     @State private var editNhlFLEX: Int
     @State private var editEntryFee: Int
-    @State private var editPickTimer: Int
     @State private var editCfbPool: String
     @State private var isSavingSettings: Bool = false
     @State private var showDeleteConfirmation: Bool = false
@@ -761,7 +403,6 @@ private struct CommishSettingsSheet: View {
         _editNhlG = State(initialValue: league.sport == "NHL" && configured ? (league.nbaPfStarters ?? 1) : 1)
         _editNhlFLEX = State(initialValue: league.sport == "NHL" ? (configured ? (league.nbaFlexStarters ?? 2) : max(0, legacyStarters - 7)) : 2)
         _editEntryFee = State(initialValue: league.entryFee)
-        _editPickTimer = State(initialValue: league.pickTimerSeconds)
         _editCfbPool = State(initialValue: league.cfbPool ?? "all")
         _editScheduleDraft = State(initialValue: league.draftStartTime != nil)
         _editDraftDate = State(initialValue: league.draftStartTime ?? Date().addingTimeInterval(3600))
@@ -1146,34 +787,9 @@ private struct CommishSettingsSheet: View {
                     }
 
                     settingsCard(title: "Pick Clock") {
-                        // Editable only pre-draft — the clock is live once
-                        // the draft starts.
-                        let clockEditable = league.status == "open"
-                        HStack(spacing: 8) {
-                            ForEach([30, 45, 60], id: \.self) { secs in
-                                let isSelected = editPickTimer == secs
-                                Button {
-                                    guard clockEditable else { return }
-                                    Haptics.light()
-                                    editPickTimer = secs
-                                } label: {
-                                    Text("\(secs)s")
-                                        .font(.subheadline.weight(.bold))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 8)
-                                        .background(isSelected ? brandPurple : Color.chip)
-                                        .foregroundStyle(isSelected ? .white : .primary)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                }
-                                .buttonStyle(.plain)
-                                .opacity(clockEditable || isSelected ? 1 : 0.4)
-                            }
-                        }
-                        Text(clockEditable
-                             ? "Seconds each drafter has per pick."
-                             : "Pick clock is locked once the draft begins.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Label("30 seconds per pick", systemImage: "timer").font(.headline)
+                        Text("Auto-pick takes over when a drafter leaves or their time expires.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
 
                     settingsCard(title: "Scoring Model") {
@@ -1239,7 +855,7 @@ private struct CommishSettingsSheet: View {
                                     eplFWD: league.sport == "EPL" ? editEplFWD : nil,
                                     eplFLEX: league.sport == "EPL" ? editEplFLEX : nil,
                                     entryFee: league.status == "open" ? editEntryFee : nil,
-                                    pickTimerSeconds: league.status == "open" ? editPickTimer : nil,
+                                    pickTimerSeconds: league.status == "open" ? 30 : nil,
                                     cfbPool: (league.sport == "CFB" && league.status == "open") ? editCfbPool : nil
                                 )
                                 // Persist the draft schedule only when it changed.
@@ -1368,7 +984,7 @@ private struct CommishSettingsSheet: View {
 /// Top-200 player board for people waiting in the lobby. NFL and NBA rank
 /// by projected fantasy points for the games left this season (or by
 /// season average); other sports keep the draft room's projection order.
-private struct BestBallRankingsSheet: View {
+struct BestBallRankingsSheet: View {
     @Bindable var viewModel: BestBallViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -1541,7 +1157,8 @@ private struct BestBallRankingsSheet: View {
             Text("\(row.rank)")
                 .font(.caption.weight(.bold).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 30, alignment: .trailing)
+                .frame(width: 24, alignment: .trailing)
+            PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 38)
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.name)
                     .font(.subheadline.weight(.medium))
