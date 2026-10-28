@@ -89,12 +89,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Show the banner even while the app is in the foreground.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        // A foreground push must refresh the open session as well as show iOS's banner.
+        await MainActor.run { NotificationCenter.default.post(name: .socialInboxChanged, object: nil) }
+        return [.banner, .sound, .badge]
     }
 
     /// Tap → deep link (e.g. duelfantasy://contest?id=cfb-20260925-2000).
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
+        await MainActor.run { NotificationCenter.default.post(name: .socialInboxChanged, object: nil) }
         let info = response.notification.request.content.userInfo
         guard let raw = info["url"] as? String, let url = URL(string: raw) else { return }
         await MainActor.run { DeepLinkRouter.shared.handle(url) }

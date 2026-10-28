@@ -10,6 +10,7 @@ struct InviteFriendsSheet: View {
     let tournamentID: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var friends: [DFSProfileRecord] = []
     @State private var searchText = ""
     @State private var searchResults: [DFSProfileRecord] = []
@@ -135,7 +136,16 @@ struct InviteFriendsSheet: View {
             .navigationTitle("Invite players").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(isSending) } }
             .interactiveDismissDisabled(isSending)
-            .task { await loadData() }
+            .task(id: SocialInboxSession(userID: viewModel.userID, hasToken: viewModel.accessToken?.isEmpty == false,
+                                        isActive: scenePhase == .active)) {
+                guard scenePhase == .active else { return }
+                async let decorations: Void = loadDecorations()
+                while !Task.isCancelled {
+                    await refreshFriends()
+                    do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                }
+                _ = await decorations
+            }
             .task(id: trimmedQuery) { await runSearch(trimmedQuery) }
         }
     }
@@ -198,15 +208,9 @@ struct InviteFriendsSheet: View {
         }
     }
 
-    private func loadData() async {
-        guard let userID = viewModel.userID, let token = viewModel.accessToken else {
-            isLoading = false
-            loadError = "Sign in to invite players."
-            return
-        }
-        let tid = tournamentID
+    private func refreshFriends() async {
+        guard let userID = viewModel.userID, let token = viewModel.accessToken else { return }
         let service = SupabaseService.shared
-
         // Friends first — the list appears the moment they land.
         do {
             let friendships = try await withDeadline(12) { try await service.fetchFriendships(userID: userID, accessToken: token) }
@@ -215,13 +219,25 @@ struct InviteFriendsSheet: View {
                 .map { $0.requesterID == userID ? $0.addresseeID : $0.requesterID }
             if !acceptedFriendIDs.isEmpty {
                 let profiles = try await withDeadline(12) { try await service.fetchProfiles(userIDs: acceptedFriendIDs, accessToken: token) }
+                guard !Task.isCancelled else { return }
                 friends = profiles.sorted { $0.username.lowercased() < $1.username.lowercased() }
-            }
+            } else { friends = [] }
+            loadError = nil
         } catch {
             print("[DFS] InviteFriendsSheet friends load failed: \(error.localizedDescription)")
             loadError = "Couldn't load friends — search a username instead."
         }
         isLoading = false
+    }
+
+    private func loadDecorations() async {
+        guard let userID = viewModel.userID, let token = viewModel.accessToken else {
+            isLoading = false
+            loadError = "Sign in to invite players."
+            return
+        }
+        let tid = tournamentID
+        let service = SupabaseService.shared
 
         // Decorations: who's already invited / entered. Independent of the
         // list, so their failure just leaves rows undecorated.

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 import PhotosUI
 import SensitiveContentAnalysis
@@ -367,46 +368,65 @@ struct ContentView: View {
          ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel]
     }
 
-    /// Contest invites and incoming friend requests, refreshed at launch,
-    /// on foreground and every minute — friend requests used to load only
-    /// on a Profile tab visit, and invites only with each sport's slate.
+    private var inboxSession: SocialInboxSession {
+        SocialInboxSession(userID: auth.userID, hasToken: auth.accessToken?.isEmpty == false,
+                           isActive: scenePhase == .active)
+    }
+
     private func refreshInbox() async {
-        guard let userID = auth.userID, let token = auth.accessToken else { return }
-        async let invitesTask = SupabaseService.shared.fetchPendingInvites(userID: userID, accessToken: token)
-        async let shipsTask = SupabaseService.shared.fetchFriendships(userID: userID, accessToken: token)
-        if let invites = try? await invitesTask {
-            for vm in allDFSViewModels { await vm.applyPendingInvites(invites) }
-        }
-        if let ships = try? await shipsTask {
-            friendships = ships
-            let unknown = ships.filter { $0.status == "pending" && $0.addresseeID == userID && requesterNames[$0.requesterID] == nil }.map(\.requesterID)
-            if !unknown.isEmpty, let profiles = try? await SupabaseService.shared.fetchProfiles(userIDs: unknown, accessToken: token) {
-                for p in profiles { requesterNames[p.id] = p.username }
+        guard inboxSession.canRefresh, let userID = auth.userID, let token = auth.accessToken else { return }
+        socialInbox.prepare(userID: userID)
+        async let friends: Void = socialInbox.refreshFriends(userID: userID, token: token)
+        async let invites: Void = socialInbox.refreshInvites(userID: userID, token: token, receive: applyInboxInvites)
+        _ = await (friends, invites)
+    }
+
+    private func applyInboxInvites(_ invites: [DFSTournamentInviteRecord]) async {
+        guard socialInbox.userID == auth.userID else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for vm in allDFSViewModels {
+                group.addTask { @MainActor in
+                    guard socialInbox.userID == auth.userID, socialInbox.invites == invites else { return }
+                    await vm.applyPendingInvites(invites)
+                }
             }
         }
-        showNextInboxPrompt()
+        if !Task.isCancelled { showNextInboxPrompt() }
+    }
+
+    private func acknowledgeInboxPrompt() {
+        guard let prompt = inboxPrompt, let userID = auth.userID else { return }
+        let key = "\(userID):\(prompt.id)"
+        var seen = inboxSeenIDsRaw.split(separator: ",").map(String.init).filter { $0 != key }
+        seen.append(key)
+        inboxSeenIDsRaw = seen.suffix(200).joined(separator: ",")
+        inboxPrompt = nil
     }
 
     /// Pop up the first invite / friend request not shown before.
     private func showNextInboxPrompt() {
-        guard inboxPrompt == nil else { return }
-        var seen = Set(inboxSeenIDsRaw.split(separator: ",").map(String.init))
+        guard inboxPrompt == nil, scenePhase == .active, !showAddFriend, let userID = auth.userID else { return }
+        // A root SwiftUI alert cannot present over an existing sheet. Keep it
+        // unread and retry after dismissal instead of consuming an unseen alert.
+        let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+        guard let root, root.viewIfLoaded?.window != nil, root.presentedViewController == nil else { return }
+        let seen = Set(inboxSeenIDsRaw.split(separator: ",").map(String.init))
         var seenInvites = Set<String>()
         let invites = allDFSViewModels.flatMap { vm in vm.pendingInvites.map { (vm, $0) } }
             .filter { seenInvites.insert($0.1.id).inserted }
         let next: InboxPrompt? = {
-            if let (vm, invite) = invites.first(where: { !seen.contains("invite-\($0.1.id)") }) { return .invite(vm, invite) }
-            if let request = pendingRequests.first(where: { !seen.contains("friend-\($0.id)") }) { return .friend(request) }
+            if let (vm, invite) = invites.first(where: { !seen.contains("\(userID):invite-\($0.1.id)") }) { return .invite(vm, invite) }
+            if let request = pendingRequests.first(where: { !seen.contains("\(userID):friend-\($0.id)") }) { return .friend(request) }
             return nil
         }()
         guard let next else { return }
-        seen.insert(next.id)
-        inboxSeenIDsRaw = seen.suffix(200).joined(separator: ",")
         inboxPrompt = next
     }
 
     private func requesterName(_ request: FriendshipRecord) -> String {
-        friendProfiles[request.requesterID]?.username ?? requesterNames[request.requesterID] ?? "Someone"
+        socialInbox.profiles[request.requesterID.lowercased()]?.username ?? friendProfiles[request.requesterID]?.username ?? "Someone"
     }
 
     private func refreshChatUnread() async {
@@ -500,14 +520,12 @@ struct ContentView: View {
 
     // Friends & Leaderboard
     @State private var leaderboardProfiles: [LeaderboardProfile] = []
-    @State private var friendships: [FriendshipRecord] = []
+    @State private var socialInbox = SocialInboxStore()
+    private var friendships: [FriendshipRecord] { socialInbox.friendships }
     /// Profile tab Fantasy Results: Best Ball leagues + Survivor pools.
     @State private var myBestBallRows: [BestBallProfileRow] = []
     @State private var mySurvivorRows: [SurvivorProfileRow] = []
     @State private var friendProfiles: [String: LeaderboardProfile] = [:]
-    /// Usernames of people with a pending request to us (friendProfiles
-    /// drops profiles without RR stats).
-    @State private var requesterNames: [String: String] = [:]
     /// One-time pop-up for a new contest invite or friend request.
     @State private var inboxPrompt: InboxPrompt?
     @AppStorage("inbox_seen_ids") private var inboxSeenIDsRaw: String = ""
@@ -840,7 +858,7 @@ struct ContentView: View {
             } ?? "",
             isPresented: Binding(
                 get: { inboxPrompt != nil },
-                set: { if !$0 { inboxPrompt = nil; Task { @MainActor in showNextInboxPrompt() } } }
+                set: { if !$0 { acknowledgeInboxPrompt() } }
             ),
             presenting: inboxPrompt
         ) { prompt in
@@ -865,6 +883,29 @@ struct ContentView: View {
             case .friend(let request):
                 Text("\(requesterName(request)) wants to be friends.")
             }
+        }
+        // A first login and every foreground entry start immediately. This
+        // listener is independent of chat, leaderboard, history and slate work.
+        .task(id: inboxSession) {
+            guard inboxSession.canRefresh, let userID = auth.userID else { return }
+            syncAuthToViewModel()
+            if socialInbox.userID != userID { DFSViewModel.acceptedFriendIDs = [] }
+            async let listener: Void = socialInbox.run(userID: userID, token: { auth.accessToken }, receiveInvites: applyInboxInvites)
+            while !Task.isCancelled {
+                showNextInboxPrompt()
+                do { try await Task.sleep(for: .seconds(1)) } catch { break }
+            }
+            _ = await listener
+        }
+        .onChange(of: socialInbox.friendships) { _, ships in
+            guard let uid = auth.userID else { return }
+            DFSViewModel.acceptedFriendIDs = Set(ships.filter { $0.status == "accepted" }.map {
+                ($0.requesterID.lowercased() == uid.lowercased() ? $0.addresseeID : $0.requesterID).lowercased()
+            })
+            showNextInboxPrompt()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .socialInboxChanged).receive(on: DispatchQueue.main)) { _ in
+            Task { await refreshInbox() }
         }
         // Dedicated cross-sport history sync that fires whenever the access
         // token resolves (including the initial mount when it's already
@@ -1085,7 +1126,6 @@ struct ContentView: View {
             while !Task.isCancelled {
                 if scenePhase == .active {
                     await refreshChatUnread()
-                    await refreshInbox()
                 }
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
@@ -1252,7 +1292,6 @@ struct ContentView: View {
             guard newPhase == .active else { return }
             Task {
                 await refreshChatUnread()
-                await refreshInbox()
             }
             // Returning to the foreground: re-check the App Store version so a
             // build that ships while the app sits suspended for days still
@@ -2146,6 +2185,10 @@ struct ContentView: View {
                                         .clipShape(Capsule())
                                     }
                                     .padding(.vertical, 2)
+                                    .disabled(socialInbox.workingIDs.contains(request.requesterID))
+                                    if let error = socialInbox.errors[request.requesterID] {
+                                        Text(error).font(.caption).foregroundStyle(.red)
+                                    }
                                 }
                             }
                             .padding(.bottom, 4)
@@ -2592,6 +2635,8 @@ struct ContentView: View {
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .onSubmit { Task { await searchFriends() } }
 
                     Button("Search") {
                         Haptics.light()
@@ -2632,26 +2677,7 @@ struct ContentView: View {
                             }
                             Spacer()
 
-                            if friendshipID(with: profile.id) != nil {
-                                Text("Added")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Button("Add") {
-                                    Haptics.medium()
-                                    Task {
-                                        guard let uid = auth.userID, let token = auth.accessToken else { return }
-                                        try? await SupabaseService.shared.sendFriendRequest(fromUserID: uid, toUserID: profile.id, accessToken: token)
-                                        await loadLeaderboardAndFriends()
-                                    }
-                                }
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(brandPurple)
-                                .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                            }
+                            FriendRequestButton(store: socialInbox, userID: profile.id, token: auth.accessToken)
                         }
                     }
                     .listStyle(.plain)
@@ -5197,12 +5223,11 @@ struct ContentView: View {
         }
 
         async let topProfiles = SupabaseService.shared.fetchTopProfiles(limit: 100, accessToken: token)
-        async let userFriendships = SupabaseService.shared.fetchFriendships(userID: userID, accessToken: token)
 
         do {
-            let (profiles, ships) = try await (topProfiles, userFriendships)
+            let profiles = try await topProfiles
+            let ships = socialInbox.friendships
             leaderboardProfiles = profiles
-            friendships = ships
 
             // Always sync profileName from server to stay current with the logged-in user
             if let myProfile = profiles.first(where: { $0.id == userID }),
@@ -5234,7 +5259,11 @@ struct ContentView: View {
             .filter { $0.status == "accepted" }
             .compactMap { ship in
                 let friendID = ship.requesterID == userID ? ship.addresseeID : ship.requesterID
-                return friendProfiles[friendID]
+                if let profile = friendProfiles[friendID] { return profile }
+                guard let p = socialInbox.profiles[friendID.lowercased()], let rr = p.rrScore,
+                      let wins = p.wins, let losses = p.losses else { return nil }
+                return LeaderboardProfile(id: p.id, username: p.username, rrScore: rr,
+                                          wins: wins, losses: losses, avatarUrl: p.avatarUrl)
             }
             .sorted { $0.rrScore > $1.rrScore }
     }
@@ -5244,47 +5273,12 @@ struct ContentView: View {
         return friendships.filter { $0.status == "pending" && $0.addresseeID == userID }
     }
 
-    /// Accept/Decline land on screen the instant they're tapped; the write
-    /// runs behind them. Waiting on loadLeaderboardAndFriends (settled picks,
-    /// top 100, every friend profile) first held the request row ~12s.
     private func respondToFriendRequest(_ request: FriendshipRecord, accept: Bool) {
-        guard let userID = auth.userID, let token = auth.accessToken else { return }
-        if accept {
-            friendships = friendships.map {
-                $0.id == request.id
-                    ? FriendshipRecord(id: $0.id, requesterID: $0.requesterID, addresseeID: $0.addresseeID,
-                                       status: "accepted", createdAt: $0.createdAt)
-                    : $0
-            }
-        } else {
-            friendships.removeAll { $0.id == request.id }
-        }
+        guard let token = auth.accessToken else { return }
         Task {
-            do {
-                if accept {
-                    try await SupabaseService.shared.acceptFriendRequest(friendshipID: request.id, accessToken: token)
-                    // The friend row needs their RR / W-L, which the inbox
-                    // refresh doesn't load (it only keeps requester names).
-                    if friendProfiles[request.requesterID] == nil,
-                       let p = try? await SupabaseService.shared.fetchProfiles(userIDs: [request.requesterID], accessToken: token).first,
-                       let rr = p.rrScore, let w = p.wins, let l = p.losses {
-                        friendProfiles[p.id] = LeaderboardProfile(id: p.id, username: p.username, rrScore: rr, wins: w, losses: l, avatarUrl: p.avatarUrl)
-                    }
-                } else {
-                    try await SupabaseService.shared.removeFriend(friendshipID: request.id, accessToken: token)
-                }
-            } catch {
-                // Write failed: put the server's truth back on screen.
-                print("[Social] friend request \(accept ? "accept" : "decline") failed: \(error.localizedDescription)")
-                if let ships = try? await SupabaseService.shared.fetchFriendships(userID: userID, accessToken: token) {
-                    friendships = ships
-                }
-            }
+            if accept { await socialInbox.addOrAccept(otherID: request.requesterID, token: token) }
+            else { await socialInbox.decline(request, token: token) }
         }
-    }
-
-    private func friendshipID(with otherUserID: String) -> String? {
-        friendships.first(where: { ($0.requesterID == otherUserID || $0.addresseeID == otherUserID) })?.id
     }
 
     private func searchFriends() async {
@@ -5317,7 +5311,8 @@ struct ContentView: View {
         pickDetailsData = Data()
         lastUserID = ""
         leaderboardProfiles = []
-        friendships = []
+        socialInbox.reset()
+        inboxPrompt = nil
         friendProfiles = [:]
         picksByMatch = [:]
         resolvedMatches = []

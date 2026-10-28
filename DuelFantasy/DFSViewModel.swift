@@ -477,23 +477,9 @@ final class DFSViewModel {
         await task.value
         if inviteResponseSyncID == syncID { inviteResponseSyncTask = nil }
     }
-    /// Accepted friends' user ids (lowercased). Powers the standings
-    /// "Friends" filter. Loaded once per session; static so all 13 sport
-    /// view models share it without 13 fetches.
+    /// Updated by the root social inbox, including first-session acceptances.
+    /// Shared by sport standings' Friends filters.
     @ObservationIgnored nonisolated(unsafe) static var acceptedFriendIDs: Set<String> = []
-    @ObservationIgnored nonisolated(unsafe) static var acceptedFriendIDsLoadedAt: Date = .distantPast
-    func loadAcceptedFriendIDsIfNeeded() async {
-        guard let uid = userID, let token = accessToken,
-              Date().timeIntervalSince(Self.acceptedFriendIDsLoadedAt) > 300 else { return }
-        Self.acceptedFriendIDsLoadedAt = Date()
-        let rows = (try? await SupabaseService.shared.fetchFriendships(userID: uid, accessToken: token)) ?? []
-        var ids = Set<String>()
-        for f in rows where f.status == "accepted" {
-            let other = f.requesterID.lowercased() == uid.lowercased() ? f.addresseeID : f.requesterID
-            ids.insert(other.lowercased())
-        }
-        Self.acceptedFriendIDs = ids
-    }
     var showInviteFriends: Bool = false
     var inviteTournamentID: String? = nil
 
@@ -7666,8 +7652,12 @@ final class DFSViewModel {
 
     func loadPendingInvites() async {
         guard let userID, let token = accessToken else { return }
+        let startingGeneration = inviteApplyGeneration
         do {
             let invites = try await SupabaseService.shared.fetchPendingInvites(userID: userID, accessToken: token)
+            // The foreground inbox may have delivered a newer snapshot while
+            // this slate's older request was still in flight.
+            guard self.userID == userID, inviteApplyGeneration == startingGeneration, !Task.isCancelled else { return }
             await applyPendingInvites(invites)
         } catch {
             print("[DFS] Failed to load pending invites: \(error.localizedDescription)")
@@ -7679,9 +7669,12 @@ final class DFSViewModel {
     /// badge counted one invite once per loaded sport and the invite lists
     /// showed an NBA invite under NFL). ContentView fetches once and hands
     /// the same list to every sport.
+    @ObservationIgnored private var inviteApplyGeneration = UUID()
+
     func applyPendingInvites(_ invites: [DFSTournamentInviteRecord]) async {
         guard let token = accessToken, let startingUserID = userID else { return }
-        await loadAcceptedFriendIDsIfNeeded()
+        let applyID = UUID()
+        inviteApplyGeneration = applyID
         let prefix = sport.lowercased() + "-"
         let mine = invites.filter { $0.tournamentID.hasPrefix(prefix) }
         // Invites usually arrive before this sport's slate is loaded: read
@@ -7691,10 +7684,11 @@ final class DFSViewModel {
         }
         if !unknownTids.isEmpty,
            let records = try? await SupabaseService.shared.fetchTournaments(ids: Array(unknownTids), accessToken: token) {
+            guard inviteApplyGeneration == applyID, userID == startingUserID, !Task.isCancelled else { return }
             for r in records { inviteTournamentRecords[r.id] = r }
         }
         do {
-            guard userID == startingUserID else { return }
+            guard inviteApplyGeneration == applyID, userID == startingUserID, !Task.isCancelled else { return }
             // Filter out invites for tournaments that have already locked
             let now = Date()
             pendingInvites = mine.filter { invite in
@@ -7713,6 +7707,7 @@ final class DFSViewModel {
             let unknownIDs = inviterIDs.filter { remoteProfileNames[$0] == nil }
             if !unknownIDs.isEmpty {
                 let profiles = try await SupabaseService.shared.fetchProfiles(userIDs: Array(unknownIDs), accessToken: token)
+                guard inviteApplyGeneration == applyID, userID == startingUserID, !Task.isCancelled else { return }
                 for p in profiles {
                     remoteProfileNames[p.id] = p.username
                 }

@@ -126,7 +126,7 @@ struct DFSContestParticipant: Codable {
     }
 }
 
-struct FriendshipRecord: Codable, Identifiable {
+struct FriendshipRecord: Codable, Identifiable, Equatable {
     let id: String
     let requesterID: String
     let addresseeID: String
@@ -142,7 +142,7 @@ struct FriendshipRecord: Codable, Identifiable {
     }
 }
 
-struct DFSTournamentInviteRecord: Codable, Identifiable {
+struct DFSTournamentInviteRecord: Codable, Identifiable, Equatable {
     let id: String
     let tournamentID: String
     let inviterID: String
@@ -2193,6 +2193,7 @@ nonisolated final class SupabaseService {
             }
         }
         try await requestNoResponse(url: url, method: "POST", body: [Payload(requesterID: fromUserID, addresseeID: toUserID)], bearerToken: accessToken)
+        NotificationCenter.default.post(name: .socialInboxChanged, object: nil)
     }
 
     func acceptFriendRequest(friendshipID: String, accessToken: String) async throws {
@@ -2201,6 +2202,7 @@ nonisolated final class SupabaseService {
         guard let url = components?.url else { throw URLError(.badURL) }
         struct Payload: Codable { let status: String }
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(status: "accepted"), bearerToken: accessToken)
+        NotificationCenter.default.post(name: .socialInboxChanged, object: nil)
     }
 
     func removeFriend(friendshipID: String, accessToken: String) async throws {
@@ -2208,6 +2210,7 @@ nonisolated final class SupabaseService {
         components?.queryItems = [URLQueryItem(name: "id", value: "eq.\(friendshipID)")]
         guard let url = components?.url else { throw URLError(.badURL) }
         try await requestNoResponse(url: url, method: "DELETE", body: Optional<String>.none, bearerToken: accessToken)
+        NotificationCenter.default.post(name: .socialInboxChanged, object: nil)
     }
 
     func fetchFriendships(userID: String, accessToken: String) async throws -> [FriendshipRecord] {
@@ -2237,6 +2240,7 @@ nonisolated final class SupabaseService {
             }
         }
         try await requestNoResponse(url: url, method: "POST", body: [Payload(tournamentID: tournamentID, inviterID: inviterID, inviteeID: inviteeID)], bearerToken: accessToken, preferUpsert: true)
+        NotificationCenter.default.post(name: .socialInboxChanged, object: nil)
     }
 
     func respondToTournamentInvite(inviteID: String, status: String, accessToken: String) async throws {
@@ -2245,6 +2249,7 @@ nonisolated final class SupabaseService {
         guard let url = components?.url else { throw URLError(.badURL) }
         struct Payload: Codable { let status: String }
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(status: status), bearerToken: accessToken)
+        NotificationCenter.default.post(name: .socialInboxChanged, object: nil)
     }
 
     /// Older builds marked an invite accepted as soon as its builder opened.
