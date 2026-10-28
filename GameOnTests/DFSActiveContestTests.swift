@@ -110,4 +110,36 @@ struct DFSActiveContestTests {
         #expect(snapshot.players.count == 1 && snapshot.score == 15)
         #expect(snapshot.payout?.rank == 2)
     }
+    @Test func rawPlayerUpdatesDoNotEraseTheLastCompletePayoutComparison() {
+        let (vm, tournament, _, _) = setup()
+        vm.livePlayerPoints["nba-1"] = 12
+        let snapshot = vm.activeContestSnapshot(tournament: tournament, lineupNumber: 1)
+        #expect(snapshot.score == 18)
+        #expect(snapshot.payout?.score == 15)
+        #expect(snapshot.payout?.cutoffScore == 30)
+    }
+
+    @Test func graphRetainsLastPositionDuringRefreshButNeverAcrossEntries() throws {
+        let position = try #require(DFSContestPayoutPosition(score: 10, fieldScores: [10, 5], entryCount: 2))
+        var cache = DFSContestPayoutCache()
+        cache.update(identity: "me:today:entry1", position: position)
+        cache.update(identity: "me:today:entry1", position: nil)
+        #expect(cache.value(for: "me:today:entry1") == position)
+        for other in ["me:today:entry2", "me:tomorrow:entry1", "friend:today:entry1"] {
+            #expect(cache.value(for: other) == nil)
+        }
+        cache.update(identity: "me:tomorrow:entry1", position: nil)
+        #expect(cache.value(for: "me:today:entry1") == nil)
+    }
+
+    @Test func slateLabelsNeverIncludeOptionalDescription() {
+        let (vm, single, _, _) = setup()
+        #expect(vm.activeContestSnapshot(tournament: single, lineupNumber: 1).format == "H2H · Single game")
+        for type in [DFSTournamentType.main, .evening] {
+            let tournament = DFSTournament(id: "nba-20261027-main-2000", title: "Main", league: "NBA", entryCount: 2000,
+                lineupSize: 8, salaryCap: 50000, tournamentType: type)
+            #expect(vm.activeContestSnapshot(tournament: tournament, lineupNumber: 1).format == "2K · Main slate")
+        }
+    }
+
 }

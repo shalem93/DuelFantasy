@@ -1,13 +1,46 @@
 import SwiftUI
 
-/// Shared active-entry cell for Today and My Contests. Its parent owns navigation.
+/// Separate contest navigation from the friend button so neither steals the other tap.
 struct DFSActiveContestCard: View {
     let snapshot: DFSActiveContestSnapshot
     var viewModel: DFSViewModel? = nil
     var tournamentID: String? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var payoutCache = DFSContestPayoutCache()
+    private var payout: DFSContestPayoutPosition? { snapshot.payout ?? payoutCache.value(for: snapshot.identity) }
+    private struct PayoutUpdate: Equatable {
+        let identity: String
+        let position: DFSContestPayoutPosition?
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let viewModel, let tournamentID {
+                NavigationLink {
+                    DFSLiveContestView(viewModel: viewModel, expectedTournamentID: tournamentID, expectedLineupNumber: snapshot.lineupNumber)
+                        .task {
+                            viewModel.selectTournament(tournamentID, lineupNumber: snapshot.lineupNumber)
+                            if viewModel.leaderboardEntries.isEmpty { await viewModel.refreshLive() }
+                        }
+                } label: { contestSummary }
+                .buttonStyle(.plain)
+                DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournamentID])
+            } else {
+                contestSummary
+            }
+        }
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(payout?.isPlacing == true ? DuelStyle.purple.opacity(0.3) : DuelStyle.border))
+        .onChange(of: PayoutUpdate(identity: snapshot.identity, position: snapshot.payout), initial: true) { _, update in
+            payoutCache.update(identity: update.identity, position: update.position)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dfs-active-contest-\(snapshot.lineupNumber)")
+    }
+
+    private var contestSummary: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -47,25 +80,20 @@ struct DFSActiveContestCard: View {
                 }
                 .accessibilityLabel("Lineup players and fantasy points")
             }
-            if let payout = snapshot.payout {
+            if let payout {
                 DFSPayoutTrack(position: payout)
             } else {
-                HStack(spacing: 7) {
-                    Image(systemName: "chart.line.uptrend.xyaxis")
-                    Text("Payout line updating").font(.caption2.weight(.medium))
-                    Spacer()
+                VStack(alignment: .leading, spacing: 7) {
+                    Label("Payout line", systemImage: "chart.line.uptrend.xyaxis").font(.caption2.weight(.bold))
+                    Capsule().fill(Color.secondary.opacity(0.18)).frame(height: 5).padding(.vertical, 10)
+                    Text("You — · Line —").font(.caption2.monospacedDigit())
                 }
-                .foregroundStyle(.secondary).padding(10)
+                .foregroundStyle(.secondary).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.chip.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-            }
-            if let viewModel, let tournamentID {
-                DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournamentID])
+                .accessibilityLabel("Payout line. Scores not available yet.")
             }
         }
-        .padding(14)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(snapshot.payout?.isPlacing == true ? DuelStyle.purple.opacity(0.3) : DuelStyle.border))
-        .accessibilityIdentifier("dfs-active-contest-\(snapshot.lineupNumber)")
+        .contentShape(Rectangle())
     }
 
     private var rankLabel: some View {
@@ -118,7 +146,7 @@ struct DFSPayoutTrack: View {
                 Image(systemName: position.isPlacing ? "trophy.fill" : "scope").font(.caption2)
                 Text(status).font(.caption2.weight(.bold))
                 Spacer(minLength: 4)
-                Text("\(position.rrDelta > 0 ? "+" : "")\(position.rrDelta) RR now")
+                Text("\(position.rrDelta > 0 ? "+" : "")\(position.rrDelta) RR")
                     .font(.caption2.weight(.bold).monospacedDigit())
             }
             .foregroundStyle(position.isPlacing ? winningColor : DuelStyle.purple)
@@ -152,7 +180,8 @@ struct DFSPayoutTrack: View {
         }
         .padding(10)
         .background(Color.chip.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityIdentifier("dfs-payout-track")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(status). \(detail). Payout line \(String(format: "%.1f", position.cutoffScore)) points, rank \(position.cutoffRank). Current net change \(position.rrDelta) RR, subject to final results.")
+        .accessibilityLabel("\(status). \(detail). Payout line \(String(format: "%.1f", position.cutoffScore)) points, rank \(position.cutoffRank). Latest standings net change \(position.rrDelta) RR, subject to final results.")
     }
 }

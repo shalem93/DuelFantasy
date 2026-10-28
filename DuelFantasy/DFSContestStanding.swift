@@ -1,7 +1,7 @@
 import Foundation
 
 /// A point-in-time comparison to the actual payout table, not a projection.
-struct DFSContestPayoutPosition {
+struct DFSContestPayoutPosition: Equatable {
     let score: Double
     let rank: Int
     let cutoffRank: Int
@@ -59,6 +59,7 @@ struct DFSActiveContestSnapshot {
     let rank: Int?
     let players: [DFSContestPlayerPreview]
     let payout: DFSContestPayoutPosition?
+    var identity: String = ""
 
     var liveCount: Int { players.filter { $0.state == .live }.count }
     var upcomingCount: Int { players.filter { $0.state == .upcoming }.count }
@@ -93,22 +94,38 @@ extension DFSViewModel {
         let liveTotal = !previews.isEmpty && previews.allSatisfy { $0.points != nil }
             ? previews.reduce(0) { $0 + ($1.points ?? 0) } : nil
         let score = liveTotal ?? rows?.own?.points ?? entry?.lineupTotalPoints
-        let consistentScore = score.flatMap { total -> Double? in
-            guard let rows, let own = rows.own, abs(own.points - total) < 0.001,
-                  Self.rankIsMeaningful(rows.field, userTotal: total, entryCount: tournament.entryCount) else { return nil }
-            // A zero from an unfinished player-score fetch is not evidence
-            // that this lineup trails a field whose scores already arrived.
-            if total == 0, liveTotal == nil, rows.field.contains(where: { $0.points > 0 }) { return nil }
-            return own.points
+        // Compare scores from the same complete field snapshot. Player updates
+        // can arrive first; that must not erase the last valid payout position.
+        let payout = rows.flatMap { rows -> DFSContestPayoutPosition? in
+            guard let own = rows.own,
+                  Self.rankIsMeaningful(rows.field, userTotal: own.points, entryCount: tournament.entryCount) else { return nil }
+            if own.points == 0, liveTotal == nil, rows.field.contains(where: { $0.points > 0 }) { return nil }
+            return DFSContestPayoutPosition(score: own.points, fieldScores: rows.field.map(\.points), entryCount: tournament.entryCount)
         }
-        let payout = consistentScore.flatMap { DFSContestPayoutPosition(score: $0,
-            fieldScores: rows?.field.map(\.points) ?? [], entryCount: tournament.entryCount) }
         let fieldUnscored = rows?.field.isEmpty == false && rows?.field.allSatisfy { $0.points == 0 } == true
         let rank = fieldUnscored ? nil : payout?.rank ?? cachedLiveRanks["\(tournament.id)-\(lineupNumber)"]
         let size: String = tournament.entryCount == 2 ? "H2H" : tournament.entryCount == 2000 ? "2K" : "\(tournament.entryCount)-Man"
         let slate = tournament.isSingleGame ? "Single game" : tournament.tournamentType == .evening
-            ? DFSTournamentType.windowLabel(for: tournament.id) : "Main slate"
+            ? (DFSTournamentType.windowLabel(for: tournament.id) ?? "Main slate") : "Main slate"
         return DFSActiveContestSnapshot(title: tournament.title, format: "\(size) · \(slate)", lineupNumber: lineupNumber,
-            entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout)
+            entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
+            identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))")
+    }
+}
+
+/// Retain a complete field comparison through partial refreshes, scoped to one
+/// account, contest, and entry. Never borrow another lineup's payout position.
+struct DFSContestPayoutCache {
+    private var identity: String?
+    private var position: DFSContestPayoutPosition?
+
+    func value(for identity: String) -> DFSContestPayoutPosition? {
+        self.identity == identity ? position : nil
+    }
+
+    mutating func update(identity: String, position: DFSContestPayoutPosition?) {
+        if self.identity != identity { self.position = nil }
+        self.identity = identity
+        if let position { self.position = position }
     }
 }

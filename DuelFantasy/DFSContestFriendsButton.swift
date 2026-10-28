@@ -8,6 +8,7 @@ struct DFSContestFriendsButton: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showFriends = false
     @State private var refreshError: String?
+    @AppStorage("dfs.showFriendLineups") private var showLineups = true
 
     private var friends: [DFSContestFriend] { viewModel.contestFriends.friends(in: tournamentIDs) }
     private var loadKey: String {
@@ -51,7 +52,7 @@ struct DFSContestFriendsButton: View {
                     .background(onDark ? .white.opacity(0.12) : DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(title). \(subtitle). View friends.")
+                .accessibilityLabel("\(title). \(subtitle). View friend lineups.")
                 .accessibilityIdentifier("dfs-contest-friends")
             }
         }
@@ -80,20 +81,18 @@ struct DFSContestFriendsButton: View {
                             ContentUnavailableView("No friends entered", systemImage: "person.2",
                                 description: Text("Friends appear here once they've saved a lineup."))
                         }
-                        ForEach(friends) { friend in
-                            HStack(spacing: 12) {
-                                DuelAvatar(name: friend.name, url: friend.avatarURL)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(friend.name).font(.subheadline.weight(.bold))
-                                    Text("\(friend.entries) \(friend.entries == 1 ? "lineup" : "lineups") entered")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(DuelStyle.purple)
+                        if !friends.isEmpty {
+                            Toggle(isOn: $showLineups) {
+                                Label("Show friend lineups", systemImage: showLineups ? "eye" : "eye.slash")
+                                    .font(.subheadline.weight(.semibold))
                             }
-                            .padding(14)
-                            .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+                            .tint(DuelStyle.purple)
+                            .accessibilityIdentifier("dfs-show-friend-lineups")
                         }
+                        ForEach(friends) { friend in
+                            DFSFriendLineupsPanel(viewModel: viewModel, friend: friend, tournamentIDs: tournamentIDs, showLineups: showLineups)
+                        }
+
                     }.padding(16)
                 }
                 .background(DuelStyle.page)
@@ -103,7 +102,7 @@ struct DFSContestFriendsButton: View {
                 .task { await refresh(force: true) }
                 .refreshable { await refresh(force: true) }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         }
     }
 

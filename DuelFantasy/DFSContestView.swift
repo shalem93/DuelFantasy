@@ -1971,26 +1971,7 @@ struct DFSContestView: View {
                         .padding(.top, 8)
 
                         ForEach(allEntries) { item in
-                            NavigationLink {
-                                DFSLiveContestView(viewModel: vm,
-                                                   expectedTournamentID: item.tournament.id,
-                                                   expectedLineupNumber: item.lineupNumber)
-                                    .task {
-                                        vm.selectTournament(item.tournament.id, lineupNumber: item.lineupNumber)
-                                        if vm.leaderboardEntries.isEmpty {
-                                            await vm.refreshLive()
-                                        }
-                                    }
-                            } label: {
-                                Group {
-                                    if vm.isTournamentReady(item.tournament.id) {
-                                        lockedContestCard(tournament: item.tournament, lineupNumber: item.lineupNumber, viewModel: vm)
-                                    } else {
-                                        activeContestShimmer
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
+                            lockedContestCard(tournament: item.tournament, lineupNumber: item.lineupNumber, viewModel: vm)
                         }
 
                         ForEach(activePrivateContests) { contest in
@@ -2163,20 +2144,7 @@ struct DFSContestView: View {
                         .padding(.horizontal, 16)
 
                         ForEach(lockedEntryItems) { item in
-                            NavigationLink {
-                                DFSLiveContestView(viewModel: vm,
-                                                   expectedTournamentID: item.tournament.id,
-                                                   expectedLineupNumber: item.lineupNumber)
-                                    .task {
-                                        vm.selectTournament(item.tournament.id, lineupNumber: item.lineupNumber)
-                                        if vm.leaderboardEntries.isEmpty {
-                                            await vm.refreshLive()
-                                        }
-                                    }
-                            } label: {
-                                lockedContestCard(tournament: item.tournament, lineupNumber: item.lineupNumber, viewModel: vm)
-                            }
-                            .buttonStyle(.plain)
+                            lockedContestCard(tournament: item.tournament, lineupNumber: item.lineupNumber, viewModel: vm)
                         }
 
                         ForEach(partialActivePrivateContests) { contest in
@@ -3797,30 +3765,7 @@ struct DFSContestView: View {
             return nil
         }()
 
-        // Pre-lock cards aren't tappable — tapping in only reveals bots
-        // and a meaningless leaderboard before games start. After lock,
-        // the card becomes a NavigationLink to the live contest.
-        @ViewBuilder
-        func cardWrapper<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-            if upcoming {
-                content()
-            } else {
-                NavigationLink {
-                    DFSLiveContestView(viewModel: vm)
-                        .task {
-                            vm.selectTournament(entry.tournamentID, lineupNumber: lineupNumber)
-                            // Ensure field is rebuilt if cache didn't exist for this tournament
-                            if vm.leaderboardEntries.isEmpty {
-                                await vm.refreshLive()
-                            }
-                        }
-                } label: {
-                    content()
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        return cardWrapper {
+        return Group {
         if !upcoming {
             let tournament = vm.tournaments.first { $0.id == entry.tournamentID }
                 ?? DFSTournament(id: entry.tournamentID, title: fullTitle, league: vm.sport,

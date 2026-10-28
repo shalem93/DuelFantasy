@@ -17,6 +17,9 @@ final class DFSContestFriendsStore {
         var invites: ([String], String, String) async throws -> [DFSTournamentInviteRecord]
         var participants: ([String], [String], String) async throws -> [DFSContestParticipant]
         var profiles: ([String], String) async throws -> [DFSProfileRecord]
+        var lineups: ([String], String, String) async throws -> [DFSEntryRecord] = {
+            try await SupabaseService.shared.fetchFriendContestEntries(tournamentIDs: $0, userID: $1, accessToken: $2)
+        }
 
         static let live = Client(
             friendships: { try await SupabaseService.shared.fetchFriendships(userID: $0, accessToken: $1) },
@@ -57,6 +60,19 @@ final class DFSContestFriendsStore {
         Self.roster(participants: tournamentIDs.flatMap { participants[$0] ?? [] },
                     profiles: profiles, friendIDs: friendIDs, currentUserID: ownerID ?? "",
                     tournamentIDs: Set(tournamentIDs), invites: invites)
+    }
+
+    func lineups(in tournamentIDs: [String], friendID: String, accessToken: String) async throws -> [DFSEntryRecord] {
+        let enteredIDs = tournamentIDs.filter { tid in
+            friends(in: [tid]).contains { $0.id.lowercased() == friendID.lowercased() }
+        }
+        guard !enteredIDs.isEmpty else { return [] }
+        let currentGeneration = generation
+        let entries = try await client.lineups(enteredIDs, friendID, accessToken)
+        guard currentGeneration == generation, !Task.isCancelled else { throw CancellationError() }
+        return entries.filter {
+            $0.userID.lowercased() == friendID.lowercased() && enteredIDs.contains($0.tournamentID) && !$0.lineupPlayerIDs.isEmpty
+        }.sorted { ($0.tournamentID, $0.lineupNumber ?? 1, $0.id) < ($1.tournamentID, $1.lineupNumber ?? 1, $1.id) }
     }
 
     /// Challenge relationships are scoped to their exact contest and work in

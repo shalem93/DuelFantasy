@@ -1746,6 +1746,35 @@ nonisolated final class SupabaseService {
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
     }
 
+    /// Read one friend's submitted lineups in the exact contests being viewed.
+    /// Avoid downloading the entire public field for a small social preview.
+    func fetchFriendContestEntries(tournamentIDs: [String], userID: String, accessToken: String) async throws -> [DFSEntryRecord] {
+        var entries: [DFSEntryRecord] = []
+        let ids = Array(Set(tournamentIDs)).sorted()
+        for start in stride(from: 0, to: ids.count, by: 40) {
+            let chunk = ids[start..<min(start + 40, ids.count)]
+            var offset = 0
+            while true {
+                var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_entries"), resolvingAgainstBaseURL: false)
+                components?.queryItems = [
+                    URLQueryItem(name: "tournament_id", value: "in.(\(chunk.joined(separator: ",")))"),
+                    URLQueryItem(name: "user_id", value: "eq.\(userID)"),
+                    URLQueryItem(name: "lineup_player_ids", value: "not.eq.{}"),
+                    URLQueryItem(name: "select", value: "id,tournament_id,user_id,lineup_player_ids,submitted_at,lineup_total_points,display_name,lineup_player_salaries,lineup_player_names,lineup_number"),
+                    URLQueryItem(name: "order", value: "tournament_id.asc,lineup_number.asc,id.asc"),
+                    URLQueryItem(name: "limit", value: "1000"),
+                    URLQueryItem(name: "offset", value: "\(offset)")
+                ]
+                guard let url = components?.url else { throw URLError(.badURL) }
+                let page: [DFSEntryRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+                entries += page
+                guard page.count == 1000 else { break }
+                offset += page.count
+            }
+        }
+        return entries
+    }
+
     func fetchContestParticipants(tournamentIDs: [String], userIDs: [String], accessToken: String) async throws -> [DFSContestParticipant] {
         guard !tournamentIDs.isEmpty, !userIDs.isEmpty else { return [] }
         var participants: [DFSContestParticipant] = []
