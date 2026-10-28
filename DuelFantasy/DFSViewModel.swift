@@ -588,6 +588,26 @@ final class DFSViewModel {
         liveContestCache[tournamentID]?.leaderboard
     }
 
+    /// Resolve a specific saved lineup against its own field. Never use the
+    /// first current-user row: one person can have five different lineups.
+    func standingRows(for tournamentID: String, entry: DFSEntryRecord) -> (field: [DFSLeaderboardEntry], own: DFSLeaderboardEntry?) {
+        let field: [DFSFieldEntry]
+        let leaderboard: [DFSLeaderboardEntry]
+        if activeTournamentID == tournamentID, fieldMatchesActiveTournament {
+            field = fieldEntries
+            leaderboard = leaderboardEntries
+        } else {
+            field = liveContestCache[tournamentID]?.fieldEntries ?? []
+            leaderboard = liveContestCache[tournamentID]?.leaderboard ?? []
+        }
+        let exactID = UUID(uuidString: entry.id)
+        let matching = field.first { $0.id == exactID }
+            ?? field.first { ($0.isCurrentUser || $0.realUserID?.lowercased() == entry.userID.lowercased())
+                && $0.playerIDs == entry.lineupPlayerIDs }
+        let own = leaderboard.first { $0.id == (matching?.id ?? exactID) }
+        return (leaderboard, own)
+    }
+
     /// Single source of truth for "is this tournament ready to render."
     /// Returns true only when:
     ///   1. The tournament exists in the slate.

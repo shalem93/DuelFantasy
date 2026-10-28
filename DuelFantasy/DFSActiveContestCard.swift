@@ -1,0 +1,158 @@
+import SwiftUI
+
+/// Shared active-entry cell for Today and My Contests. Its parent owns navigation.
+struct DFSActiveContestCard: View {
+    let snapshot: DFSActiveContestSnapshot
+    var viewModel: DFSViewModel? = nil
+    var tournamentID: String? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        Circle().fill(snapshot.liveCount > 0 ? Color.red : DuelStyle.purple).frame(width: 5, height: 5)
+                        Text(snapshot.status).font(.system(size: 9, weight: .heavy)).tracking(0.6)
+                        Text("· \(snapshot.format) · #\(snapshot.lineupNumber)")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    }.lineLimit(1).minimumScaleFactor(0.8)
+                    Text(snapshot.title).font(.subheadline.weight(.bold)).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(snapshot.score.map { String(format: "%.1f", $0) } ?? "—")
+                        .font(.title2.weight(.heavy).monospacedDigit())
+                    Text("FPTS").font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary).padding(.top, 13)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    rankLabel
+                    Spacer(minLength: 6)
+                    Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    rankLabel
+                    Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            if !snapshot.players.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(snapshot.players) { player in playerTile(player) }
+                    }
+                    .padding(.vertical, 3)
+                }
+                .accessibilityLabel("Lineup players and fantasy points")
+            }
+            if let payout = snapshot.payout {
+                DFSPayoutTrack(position: payout)
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                    Text("Payout line updating").font(.caption2.weight(.medium))
+                    Spacer()
+                }
+                .foregroundStyle(.secondary).padding(10)
+                .background(Color.chip.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            }
+            if let viewModel, let tournamentID {
+                DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournamentID])
+            }
+        }
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(snapshot.payout?.isPlacing == true ? DuelStyle.purple.opacity(0.3) : DuelStyle.border))
+        .accessibilityIdentifier("dfs-active-contest-\(snapshot.lineupNumber)")
+    }
+
+    private var rankLabel: some View {
+        HStack(spacing: 4) {
+            Text(snapshot.rank.map { "#\($0.formatted())" } ?? "Rank —")
+                .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(DuelStyle.purple)
+            Text("of \(snapshot.entryCount.formatted())").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private func playerTile(_ player: DFSContestPlayerPreview) -> some View {
+        VStack(spacing: 3) {
+            PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 30)
+                .overlay(alignment: .topTrailing) {
+                    if player.isMVP {
+                        Image(systemName: "crown.fill").font(.system(size: 7, weight: .black))
+                            .foregroundStyle(.black).padding(3).background(DuelStyle.lime, in: Circle()).offset(x: 5, y: -3)
+                    } else if player.state == .live {
+                        Circle().fill(.red).frame(width: 6, height: 6).overlay(Circle().stroke(Color.card, lineWidth: 1.5)).offset(x: 2, y: -1)
+                    }
+                }
+            Text(DFSLobbyView.chipSurname(player.name))
+                .font(dynamicTypeSize.isAccessibilitySize ? .caption2 : .system(size: 9, weight: .medium)).lineLimit(1)
+            Text(player.points.map { String(format: "%.1f", $0) } ?? "—")
+                .font(.caption2.weight(.bold).monospacedDigit()).foregroundStyle(player.isMVP ? DuelStyle.purple : .primary)
+                .lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(width: dynamicTypeSize.isAccessibilitySize ? 74 : 50)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(player.name), \(player.isMVP ? "MVP, score includes one point five times multiplier, " : "")\(player.points.map { String(format: "%.1f fantasy points", $0) } ?? "score updating")")
+    }
+}
+
+struct DFSPayoutTrack: View {
+    let position: DFSContestPayoutPosition
+    @Environment(\.colorScheme) private var colorScheme
+    private var winningColor: Color { colorScheme == .dark ? DuelStyle.lime : Color(red: 0.12, green: 0.44, blue: 0.23) }
+    private var status: String {
+        position.isTiedAtLine ? "Tied at payout line" : position.isPlacing ? "In the payouts" : "Chasing the line"
+    }
+    private var detail: String {
+        if position.isTiedAtLine { return "\(position.tieCount) entries split RR" }
+        if abs(position.margin) < 0.05 { return "At the payout line" }
+        return String(format: "%.1f pts %@ line", abs(position.margin), position.margin > 0 ? "above" : "to")
+    }
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: position.isPlacing ? "trophy.fill" : "scope").font(.caption2)
+                Text(status).font(.caption2.weight(.bold))
+                Spacer(minLength: 4)
+                Text("\(position.rrDelta > 0 ? "+" : "")\(position.rrDelta) RR now")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+            }
+            .foregroundStyle(position.isPlacing ? winningColor : DuelStyle.purple)
+            GeometryReader { geometry in
+                let width = max(0, geometry.size.width - 12)
+                let mine = 6 + width * position.scoreFraction
+                let cutoff = 6 + width * position.cutoffFraction
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(Color.secondary.opacity(0.18)).frame(height: 5).offset(y: 17)
+                    Capsule().fill(winningColor.opacity(0.3)).frame(width: max(5, geometry.size.width - cutoff), height: 5)
+                        .offset(x: cutoff, y: 17)
+                    Rectangle().fill(winningColor).frame(width: 2, height: 13).offset(x: cutoff - 1, y: 13)
+                    Circle().fill(DuelStyle.purple).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.card, lineWidth: 2)).offset(x: mine - 5, y: 14)
+                    Text("YOU").font(.system(size: 8, weight: .black)).foregroundStyle(DuelStyle.purple)
+                        .frame(width: 28).offset(x: min(max(0, mine - 14), max(0, geometry.size.width - 28)))
+                }
+            }.frame(height: 25).accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(detail)
+                    Spacer(minLength: 4)
+                    Text(String(format: "Line %.1f", position.cutoffScore))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(detail)
+                    Text(String(format: "Payout line %.1f", position.cutoffScore))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background(Color.chip.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(status). \(detail). Payout line \(String(format: "%.1f", position.cutoffScore)) points, rank \(position.cutoffRank). Current net change \(position.rrDelta) RR, subject to final results.")
+    }
+}

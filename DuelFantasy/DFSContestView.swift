@@ -1962,11 +1962,13 @@ struct DFSContestView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
-                        Text("Active Contests")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
+                        HStack {
+                            Text("Active Contests").font(.headline)
+                            Spacer()
+                            Text("\(totalItems) entries").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
 
                         ForEach(allEntries) { item in
                             NavigationLink {
@@ -2008,18 +2010,7 @@ struct DFSContestView: View {
                     }
                     .padding(.bottom, 24)
                 }
-                .background(
-                    LinearGradient(
-                        colors: [
-                            Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                            Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                            Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .ignoresSafeArea()
-                )
+                .background(DuelStyle.page.ignoresSafeArea())
             }
         }
     }
@@ -2246,26 +2237,26 @@ struct DFSContestView: View {
     /// data is still loading. Matches the layout of `lockedContestCard` so the
     /// row doesn't jump when the real data lands.
     private var activeContestShimmer: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    shimmerBox(width: 60, height: 18)
-                    shimmerBox(width: 30, height: 14)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 7) {
+                    shimmerBox(width: 145, height: 10)
+                    shimmerBox(width: 170, height: 18)
                 }
-                shimmerBox(width: 140, height: 16)
-                shimmerBox(width: 100, height: 12)
+                Spacer()
+                shimmerBox(width: 55, height: 27)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
-                shimmerBox(width: 50, height: 18)
-                shimmerBox(width: 36, height: 14)
+            shimmerBox(width: 125, height: 12)
+            HStack(spacing: 8) {
+                ForEach(0..<6) { _ in
+                    RoundedRectangle(cornerRadius: 6).fill(Color.chip)
+                        .frame(maxWidth: .infinity).frame(height: 55).shimmering()
+                }
             }
+            RoundedRectangle(cornerRadius: 10).fill(Color.chip).frame(height: 71).shimmering()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DuelStyle.border))
         .padding(.horizontal, 16)
     }
 
@@ -2424,125 +2415,9 @@ struct DFSContestView: View {
     }
 
     private func lockedContestCard(tournament: DFSTournament, lineupNumber: Int = 1, viewModel vm: DFSViewModel) -> some View {
-        let typeLabel: String = {
-            let prefix: String
-            switch tournament.tournamentType {
-            case .main: prefix = ""
-            case .singleGame: prefix = "SG "
-            case .evening:
-                switch DFSTournamentType.windowLabel(for: tournament.id) {
-                case "Afternoon Only": prefix = "Aft "
-                case "Night Only": prefix = "Night "
-                default: prefix = "Eve "
-                }
-            }
-            switch tournament.entryCount {
-            case 2: return "\(prefix)H2H"
-            case 3: return "\(prefix)3-Man"
-            case 5: return "\(prefix)5-Man WTA"
-            case 10: return "\(prefix)10-Man"
-            default: return "\(prefix)\(tournament.entryCount)-Entry"
-            }
-        }()
-
-        // Compute live score for this lineup from entry records + live points
-        let lineupScore: Double = {
-            guard let entry = vm.entryRecord(for: tournament.id, lineupNumber: lineupNumber) else { return 0 }
-            let isSG = tournament.isSingleGame
-            var total = 0.0
-            for (i, pid) in entry.lineupPlayerIDs.enumerated() {
-                let pts = vm.livePlayerPoints[pid] ?? 0
-                total += (isSG && i == 0) ? pts * 1.5 : pts
-            }
-            return total
-        }()
-
-        // Get rank: prefer cached live rank, then live leaderboard, then history
-        let lineupRank: Int? = {
-            // Check cached live ranks (computed when any tournament's leaderboard is built)
-            let cacheKey = "\(tournament.id)-\(lineupNumber)"
-            if let cached = vm.cachedLiveRanks[cacheKey] {
-                return cached
-            }
-            // Half-loaded scoring: the field carries points but the user's own
-            // player points haven't arrived, so lineupScore is a bogus 0 and
-            // "entries above me" is the whole field (#2,000 flashing before it
-            // corrects). Skip the live-computed fallbacks in that state and
-            // let the history/last-known rank stand.
-            let userScoringLoaded = !vm.livePlayerPoints.isEmpty || lineupScore > 0
-            // If this tournament's leaderboard is loaded, compute rank from live scores
-            if vm.activeTournamentID == tournament.id, !vm.leaderboardEntries.isEmpty,
-               userScoringLoaded || !vm.leaderboardEntries.contains(where: { $0.points > 0 }),
-               DFSViewModel.rankIsMeaningful(vm.leaderboardEntries, userTotal: lineupScore, entryCount: tournament.entryCount) {
-                let higherCount = vm.leaderboardEntries.filter { $0.points > lineupScore }.count
-                return higherCount + 1
-            }
-            // Fall back to the per-tournament cache (built by pre-cache or by a
-            // previous live-view session). Lets the card show a rank for any
-            // entered contest whose field has been generated, not just the
-            // currently-selected one.
-            if let cachedLB = vm.cachedLeaderboard(for: tournament.id), !cachedLB.isEmpty,
-               userScoringLoaded || !cachedLB.contains(where: { $0.points > 0 }),
-               DFSViewModel.rankIsMeaningful(cachedLB, userTotal: lineupScore, entryCount: tournament.entryCount) {
-                let higherCount = cachedLB.filter { $0.points > lineupScore }.count
-                return higherCount + 1
-            }
-            // Fall back to saved history result for this specific lineup
-            let match = vm.dfsHistory.first(where: {
-                $0.tournamentId == tournament.id && ($0.lineupNumber ?? 1) == lineupNumber
-            })
-            return match?.rank
-        }()
-
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(typeLabel)
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(brandPurple)
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                    Text("#\(lineupNumber)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Text(tournament.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                }
-                HStack(spacing: 8) {
-                    Text("\(tournament.entryCount) entries")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("$\(vm.formatSalary(tournament.salaryCap)) cap")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                if let rank = lineupRank {
-                    Text("#\(rank)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(brandPurple)
-                }
-                Text(String(format: "%.1f", lineupScore))
-                    .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                Text("FPTS")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(14)
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
-        .padding(.horizontal, 16)
+        DFSActiveContestCard(snapshot: vm.activeContestSnapshot(tournament: tournament, lineupNumber: lineupNumber),
+                             viewModel: vm, tournamentID: tournament.id)
+            .padding(.horizontal, 16)
     }
 
     // MARK: - Unified My Contests (all sports combined)
@@ -3946,6 +3821,22 @@ struct DFSContestView: View {
             }
         }
         return cardWrapper {
+        if !upcoming {
+            let tournament = vm.tournaments.first { $0.id == entry.tournamentID }
+                ?? DFSTournament(id: entry.tournamentID, title: fullTitle, league: vm.sport,
+                    entryCount: entryCount, lineupSize: entry.lineupPlayerIDs.count, salaryCap: 50000,
+                    isSingleGame: entry.tournamentID.contains("-sg-"),
+                    tournamentType: DFSTournamentType.from(tournamentID: entry.tournamentID))
+            DFSActiveContestCard(snapshot: vm.activeContestSnapshot(tournament: tournament, lineupNumber: lineupNumber, savedEntry: entry),
+                                 viewModel: vm, tournamentID: entry.tournamentID)
+                .contextMenu {
+                    if isAdmin {
+                        Button("Remove Stuck Contest (admin)", systemImage: "trash", role: .destructive) {
+                            vm.adminRemoveStuckContest(tournamentID: entry.tournamentID)
+                        }
+                    }
+                }
+        } else {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 HStack(spacing: 6) {
@@ -4125,6 +4016,7 @@ struct DFSContestView: View {
                     Label("Remove Stuck Contest (admin)", systemImage: "trash")
                 }
             }
+        }
         }
         }
     }
