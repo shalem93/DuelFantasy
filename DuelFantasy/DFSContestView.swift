@@ -2676,7 +2676,7 @@ struct DFSContestView: View {
             return ["All"] + sports.union(persisted).sorted()
         }()
         return ZStack {
-            nbaGradientBackground
+            DuelStyle.page.ignoresSafeArea()
             if allHistory.isEmpty && allPrivates.isEmpty && !hasAnyActiveEntry && pendingInvitesAll.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "trophy")
@@ -2721,28 +2721,8 @@ struct DFSContestView: View {
                             inProgressContestCard(entry)
                         }
 
-                        // Sport filter pills
                         if availableSports.count > 2 {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(availableSports, id: \.self) { sport in
-                                        Button {
-                                            Haptics.light()
-                                            withAnimation(.easeInOut(duration: 0.15)) {
-                                                statsSportFilter = sport
-                                            }
-                                        } label: {
-                                            Text(displaySportLabel(sport))
-                                                .font(.subheadline.weight(.semibold))
-                                                .padding(.horizontal, 14)
-                                                .padding(.vertical, 7)
-                                                .background(statsSportFilter == sport ? brandPurple : Color.chip)
-                                                .foregroundStyle(statsSportFilter == sport ? .white : .primary)
-                                                .clipShape(Capsule())
-                                        }
-                                    }
-                                }
-                            }
+                            DFSHistorySportFilters(sports: availableSports, selection: $statsSportFilter)
                         }
 
                         // Combined stats (filtered by sport)
@@ -2762,9 +2742,14 @@ struct DFSContestView: View {
                         }()
 
                         if !mergedRows.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Past Results")
-                                    .font(.headline)
+                            LazyVStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text("Past results").font(.title3.weight(.heavy))
+                                    Spacer()
+                                    Text(mergedRows.count.formatted()).font(.caption.weight(.bold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 4)
 
                                 ForEach(mergedRows) { row in
                                     switch row {
@@ -2802,10 +2787,6 @@ struct DFSContestView: View {
                                     }
                                 }
                             }
-                            .padding(16)
-                            .background(Color.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2917,73 +2898,16 @@ struct DFSContestView: View {
     }
 
     private func resultRowWithSport(_ result: DFSResult) -> some View {
-        HStack(spacing: 12) {
-            // Rank badge with field context
-            VStack(spacing: 1) {
-                Text("#\(result.rank)")
-                    .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                if result.totalEntries > 0 {
-                    Text("of \(result.totalEntries)")
-                        .font(.system(size: 8, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .frame(minWidth: 44, minHeight: 40)
-            .padding(.horizontal, 4)
-            .background(result.rank <= 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : Color(.systemGray4))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(result.tournamentTitle)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    if let lineupNum = result.lineupNumber {
-                        Text("#\(lineupNum)")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color(.systemGray5))
-                            .clipShape(Capsule())
-                    }
-                    Text(displaySportLabel(sportLabel(for: result)))
-                        .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(sportColor(for: result))
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                }
-                Text("\(result.totalEntries) entries • \(String(format: "%.1f", result.lineupPoints)) pts")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(result.loggedAt.formatted(date: .abbreviated, time: .omitted))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Spacer()
-
-            let rr = recalculatedRR(result)
-            Text("\(rr >= 0 ? "+" : "")\(rr)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(rr >= 0 ? Color.green : .red)
-
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.vertical, 6)
+        DFSContestHistoryCard(title: result.tournamentTitle,
+            sport: sportLabel(for: result), rank: result.rank,
+            totalEntries: result.totalEntries, points: result.lineupPoints,
+            dateLabel: result.loggedAt.formatted(date: .abbreviated, time: .omitted),
+            lineupNumber: result.lineupNumber, rrChange: recalculatedRR(result))
     }
 
     /// Row for a past private contest in the unified Past Results list.
-    /// Mirrors `resultRowWithSport` layout (rank badge + title + meta + score)
-    /// but reads rank/score from the private contest's own entries instead of
+    /// Shares the public result card, but reads rank/score from the private
+    /// contest's own entries instead of
     /// the public `dfsHistory` payload.
     private func pastPrivateRow(entry: PrivatePastEntry) -> some View {
         let vm = entry.viewModel
@@ -3020,87 +2944,13 @@ struct DFSContestView: View {
             let prefix = contest.parentTournamentID.split(separator: "-").first.map(String.init) ?? ""
             return prefix.uppercased()
         }()
-        return HStack(spacing: 12) {
-            VStack(spacing: 1) {
-                if let rank = myRank {
-                    Text("#\(rank)")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    if totalMembers > 0 {
-                        Text("of \(totalMembers)")
-                            .font(.system(size: 8, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.7))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                } else {
-                    Text("—")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                }
-            }
-            .frame(minWidth: 44, minHeight: 40)
-            .padding(.horizontal, 4)
-            .background((myRank ?? 99) <= 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : Color(.systemGray4))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(contest.name)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    Text("PRIVATE")
-                        .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(brandPurple)
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                    if !sportLabel.isEmpty {
-                        Text(sportLabel)
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color(.systemGray2))
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                    }
-                }
-                if myEntry != nil {
-                    // For past contests, prefer the box-score-derived final
-                    // score over the live leaderboard's row. The live row
-                    // can be cached at 0 points if the leaderboard was
-                    // computed before `pastTournamentPlayerStats` was
-                    // loaded — and a stored 0 would beat a real final
-                    // score in the old fallback chain.
-                    let displayScore = myFinalScore
-                        ?? myLiveRow?.points
-                        ?? myEntry?.lineupTotalPoints
-                        ?? 0
-                    Text("\(totalMembers) members • \(String(format: "%.1f", displayScore)) pts")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("\(totalMembers) members")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if !dateLabel.isEmpty {
-                    Text(dateLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.vertical, 6)
+        let displayScore: Double? = myEntry == nil ? nil : (myFinalScore
+            ?? myLiveRow?.points
+            ?? myEntry?.lineupTotalPoints
+            ?? 0)
+        return DFSContestHistoryCard(title: contest.name, sport: sportLabel,
+            rank: myRank, totalEntries: totalMembers, points: displayScore,
+            dateLabel: dateLabel, isPrivate: true)
     }
 
     private func unifiedContestStatsCard(_ history: [DFSResult]) -> some View {
@@ -3109,12 +2959,8 @@ struct DFSContestView: View {
         let bestRank = history.map { $0.rank }.min() ?? 0
         let avgPts = history.isEmpty ? 0.0 : history.reduce(0.0) { $0 + $1.lineupPoints } / Double(history.count)
 
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            contestStatBox(title: "Played", value: "\(totalPlayed)", icon: "gamecontroller.fill", color: .blue)
-            contestStatBox(title: "Net RR", value: "\(totalRR >= 0 ? "+" : "")\(totalRR)", icon: "arrow.up.arrow.down", color: totalRR >= 0 ? .green : .red)
-            contestStatBox(title: "Best Rank", value: bestRank > 0 ? "#\(bestRank)" : "-", icon: "star.fill", color: .yellow)
-            contestStatBox(title: "Avg Score", value: String(format: "%.1f", avgPts), icon: "chart.line.uptrend.xyaxis", color: .purple)
-        }
+        return DFSContestRecordCard(played: totalPlayed, netRR: totalRR,
+            bestRank: bestRank, averagePoints: avgPts, sport: statsSportFilter)
     }
 
     // MARK: - My Contests Content (NBA-specific, kept for reference)
@@ -3747,215 +3593,75 @@ struct DFSContestView: View {
         let upcoming = isEntryUpcoming(entry)
         let entryCount = DFSViewModel.entryCountFromTournamentID(entry.tournamentID)
         let (typeLabel, fullTitle) = typeAndTitleForTournament(entry.tournamentID)
-        let liveScore = liveScoreForEntry(entry)
         let vm = viewModelForTournament(entry.tournamentID) ?? viewModel
         let lineupNumber = entry.lineupNumber ?? 1
 
-        // Try to get rank from cached live ranks
-        let rank: Int? = {
-            let cacheKey = "\(entry.tournamentID)-\(lineupNumber)"
-            if let cached = vm.cachedLiveRanks[cacheKey] { return cached }
-            return nil
-        }()
-
         return Group {
-        if !upcoming {
-            let tournament = vm.tournaments.first { $0.id == entry.tournamentID }
-                ?? DFSTournament(id: entry.tournamentID, title: fullTitle, league: vm.sport,
-                    entryCount: entryCount, lineupSize: entry.lineupPlayerIDs.count, salaryCap: 50000,
-                    isSingleGame: entry.tournamentID.contains("-sg-"),
-                    tournamentType: DFSTournamentType.from(tournamentID: entry.tournamentID))
-            DFSActiveContestCard(snapshot: vm.activeContestSnapshot(tournament: tournament, lineupNumber: lineupNumber, savedEntry: entry),
-                                 viewModel: vm, tournamentID: entry.tournamentID)
-                .contextMenu {
-                    if isAdmin {
-                        Button("Remove Stuck Contest (admin)", systemImage: "trash", role: .destructive) {
-                            vm.adminRemoveStuckContest(tournamentID: entry.tournamentID)
-                        }
-                    }
-                }
-        } else {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 6) {
-                    if upcoming {
-                        Image(systemName: "clock.fill")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text("UPCOMING")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                    } else {
-                        Circle()
-                            .fill(.red)
-                            .frame(width: 8, height: 8)
-                        Text("LIVE")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    Text(typeLabel)
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(.white.opacity(0.2))
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-
-                    Text(displaySportLabel(sportLabelForTournament(entry.tournamentID)))
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(sportColorForTournament(entry.tournamentID))
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                }
-            }
-
-            // Distinguish multi-entry lineups in the same tournament
-            let siblingCount = (vm.userEntryRecords[entry.tournamentID] ?? []).count
-            Text(siblingCount > 1 ? "\(fullTitle) · Lineup #\(lineupNumber)" : fullTitle)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
-
-            HStack(spacing: 20) {
-                if upcoming {
-                    // Pre-lock: hide rank/score against pre-generated bots —
-                    // the leaderboard isn't real yet. Show when the contest
-                    // locks so the user has a useful signal instead.
-                    let lockLabel: String = {
-                        let tid = entry.tournamentID
-                        let allVMs: [DFSViewModel] = [viewModel, nhlViewModel, mlbViewModel, pgaViewModel, eplViewModel, uclViewModel, wcViewModel, ufcViewModel, nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel, nascarViewModel]
-                        for vm in allVMs {
-                            if let t = vm.tournaments.first(where: { $0.id == tid }) {
-                                let lt = vm.lockTimeForTournament(t)
-                                let formatter = DateFormatter()
-                                formatter.dateFormat = "h:mm a"
-                                return formatter.string(from: lt)
+            if !upcoming {
+                let tournament = vm.tournaments.first { $0.id == entry.tournamentID }
+                    ?? DFSTournament(id: entry.tournamentID, title: fullTitle, league: vm.sport,
+                        entryCount: entryCount, lineupSize: entry.lineupPlayerIDs.count, salaryCap: 50000,
+                        isSingleGame: entry.tournamentID.contains("-sg-"),
+                        tournamentType: DFSTournamentType.from(tournamentID: entry.tournamentID))
+                DFSActiveContestCard(snapshot: vm.activeContestSnapshot(tournament: tournament, lineupNumber: lineupNumber, savedEntry: entry),
+                                     viewModel: vm, tournamentID: entry.tournamentID)
+                    .contextMenu {
+                        if isAdmin {
+                            Button("Remove Stuck Contest (admin)", systemImage: "trash", role: .destructive) {
+                                vm.adminRemoveStuckContest(tournamentID: entry.tournamentID)
                             }
                         }
-                        return ""
-                    }()
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(lockLabel.isEmpty ? "LOCKS SOON" : "LOCKS AT")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(lockLabel)
-                            .font(.title2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
                     }
-                    VStack(spacing: 2) {
-                        Text("FIELD")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("\(entryCount)")
-                            .font(.title2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    Spacer()
-                    // Pre-lock only: back out of the contest entirely
-                    // (confirmation → entry fee refunded).
-                    Button {
-                        Haptics.light()
-                        pendingWithdrawal = entry
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: "trash")
-                                .font(.subheadline)
-                            Text("WITHDRAW")
-                                .font(.system(size: 8, weight: .bold))
+            } else {
+                let tournament = vm.tournaments.first { $0.id == entry.tournamentID }
+                let lockTime = tournament.map { vm.lockTimeForTournament($0) }
+                let preview = tournament.map {
+                    vm.activeContestSnapshot(tournament: $0, lineupNumber: lineupNumber, savedEntry: entry)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    DFSUpcomingContestSummary(title: fullTitle,
+                        sport: displaySportLabel(sportLabelForTournament(entry.tournamentID)),
+                        format: preview?.format ?? typeLabel, lineupNumber: lineupNumber,
+                        lockTime: lockTime, entryCount: entryCount, players: preview?.players ?? []) {
+                            Haptics.light()
+                            pendingWithdrawal = entry
                         }
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.white.opacity(0.15))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    DFSContestFriendsButton(viewModel: vm, tournamentIDs: [entry.tournamentID])
+                    DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
+                                              includeInstances: false)
+                }
+                .padding(14)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.purple.opacity(0.18)))
+                .confirmationDialog(
+                    "Withdraw this lineup?",
+                    isPresented: Binding(
+                        get: { pendingWithdrawal?.tournamentID == entry.tournamentID
+                            && (pendingWithdrawal?.lineupNumber ?? 1) == lineupNumber },
+                        set: { if !$0 { pendingWithdrawal = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button("Withdraw & Refund Entry", role: .destructive) {
+                        pendingWithdrawal = nil
+                        Haptics.medium()
+                        Task { await vm.unregisterEntry(tournamentID: entry.tournamentID, lineupNumber: lineupNumber) }
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    if let rank {
-                        VStack(spacing: 2) {
-                            Text("RANK")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.6))
-                            Text("#\(rank)")
-                                .font(.title2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .fixedSize()
+                    Button("Cancel", role: .cancel) { pendingWithdrawal = nil }
+                } message: {
+                    Text("Removes this lineup from the contest and refunds your entry fee. You can re-enter any time before lock.")
+                }
+                .contextMenu {
+                    if isAdmin {
+                        Button(role: .destructive) {
+                            vm.adminRemoveStuckContest(tournamentID: entry.tournamentID)
+                            Haptics.light()
+                        } label: {
+                            Label("Remove Stuck Contest (admin)", systemImage: "trash")
                         }
                     }
-                    VStack(spacing: 2) {
-                        Text("SCORE")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(String(format: "%.1f", liveScore))
-                            .font(.title2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    VStack(spacing: 2) {
-                        Text("FIELD")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("\(entryCount)")
-                            .font(.title2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    Spacer()
                 }
             }
-
-            DFSContestFriendsButton(viewModel: vm, tournamentIDs: [entry.tournamentID], onDark: true)
-            if upcoming {
-                DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
-                                          includeInstances: false, onDark: true)
-            }
-        }
-        .padding(20)
-        .background(gradientForTournament(entry.tournamentID))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
-        .confirmationDialog(
-            "Withdraw this lineup?",
-            isPresented: Binding(
-                get: { pendingWithdrawal?.tournamentID == entry.tournamentID
-                    && (pendingWithdrawal?.lineupNumber ?? 1) == lineupNumber },
-                set: { if !$0 { pendingWithdrawal = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Withdraw & Refund Entry", role: .destructive) {
-                pendingWithdrawal = nil
-                Haptics.medium()
-                Task { await vm.unregisterEntry(tournamentID: entry.tournamentID, lineupNumber: lineupNumber) }
-            }
-            Button("Cancel", role: .cancel) { pendingWithdrawal = nil }
-        } message: {
-            Text("Removes this lineup from the contest and refunds your entry fee. You can re-enter any time before lock.")
-        }
-        .contextMenu {
-            if isAdmin {
-                Button(role: .destructive) {
-                    vm.adminRemoveStuckContest(tournamentID: entry.tournamentID)
-                    Haptics.light()
-                } label: {
-                    Label("Remove Stuck Contest (admin)", systemImage: "trash")
-                }
-            }
-        }
-        }
         }
     }
 
