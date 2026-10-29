@@ -19,10 +19,6 @@ struct DFSActiveContestCard: View {
             if let viewModel, let tournamentID {
                 NavigationLink {
                     DFSLiveContestView(viewModel: viewModel, expectedTournamentID: tournamentID, expectedLineupNumber: snapshot.lineupNumber)
-                        .task {
-                            viewModel.selectTournament(tournamentID, lineupNumber: snapshot.lineupNumber)
-                            if viewModel.leaderboardEntries.isEmpty { await viewModel.refreshLive() }
-                        }
                 } label: { contestSummary }
                 .buttonStyle(.plain)
                 DFSContestFriendsButton(viewModel: viewModel, tournamentIDs: [tournamentID])

@@ -111,6 +111,16 @@ struct DFSLiveContestView: View {
                     }
                 } else {
                     shimmerPlaceholder
+                    if let error = viewModel.error {
+                        errorBanner(error)
+                        Button("Try again") {
+                            Task {
+                                await viewModel.openContest(tournamentID: expectedTournamentID, lineupNumber: expectedLineupNumber)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DuelStyle.purple)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -135,9 +145,8 @@ struct DFSLiveContestView: View {
         // empty pool (e.g. a synthetic/instance tournament after a cold start
         // where the fetch never completed) would otherwise sit in shimmer with
         // nothing triggering a load.
-        .task {
-            await viewModel.loadSlateIfNeeded()
-            await viewModel.refreshLive()
+        .task(id: "\(expectedTournamentID ?? "active")|\(expectedLineupNumber ?? 1)") {
+            await viewModel.openContest(tournamentID: expectedTournamentID, lineupNumber: expectedLineupNumber)
         }
         .sheet(item: $inspectedPlayer) { player in
             DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false) {}

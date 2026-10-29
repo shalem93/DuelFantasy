@@ -2365,7 +2365,10 @@ final class DFSViewModel {
     var currentUserEntry: DFSEntryRecord? {
         guard let userID else { return nil }
         // First check remoteEntries (loaded for the active tournament)
-        if let entry = remoteEntries.first(where: { $0.userID == userID }) {
+        if let tid = activeTournamentID,
+           let entry = remoteEntries.first(where: {
+               $0.userID == userID && $0.tournamentID == tid && ($0.lineupNumber ?? 1) == activeLineupNumber
+           }) {
             return entry
         }
         // Fall back to cached userEntryRecords (pre-loaded at slate load time)
@@ -4229,7 +4232,8 @@ final class DFSViewModel {
         let workers = ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM_SERIAL"] == "1"
             ? 1 : max(1, min(6, ProcessInfo.processInfo.activeProcessorCount))
         while produced < count {
-            let n = min(batchSize * workers, count - produced)
+            // Render one screen before drafting the rest of a large field.
+            let n = min(produced == 0 ? min(25, batchSize) : batchSize * workers, count - produced)
             let seenSnapshot = seenKeys
             let per = (n + workers - 1) / workers
             let chunks: [[[String]]] = await withTaskGroup(of: [[String]].self, returning: [[[String]]].self) { group in
@@ -4281,6 +4285,7 @@ final class DFSViewModel {
             all += batch
             produced += batch.count
             onBatch(batch)
+            await Task.yield()
             if batch.count < n { break } // a draft failed — retry when the pool is ready, never publish empty bots
         }
         return all
@@ -4624,7 +4629,22 @@ final class DFSViewModel {
         }
     }
 
+    func openContest(tournamentID: String?, lineupNumber: Int?) async {
+        if let tournamentID { selectTournament(tournamentID, lineupNumber: lineupNumber ?? 1) }
+        await loadSlateIfNeeded()
+        guard !Task.isCancelled else { return }
+        if let tournamentID { selectTournament(tournamentID, lineupNumber: lineupNumber ?? 1) }
+        await refreshLive()
+    }
+
     func refreshLive() async {
+        // A lobby prefetch can still be running when its card is tapped. Join
+        // that field build rather than launching another one over its batches.
+        if let tid = activeTournamentID, let preparation = contestPreparationTasks[tid], preparation.viewerID == userID {
+            let viewer = userID
+            await preparation.task.value
+            guard activeTournamentID == tid, userID == viewer, !Task.isCancelled else { return }
+        }
         PerfBreadcrumb.set("dfs.refreshLive \(sport)")
         let dbgOpen = ProcessInfo.processInfo.environment["DF_DEBUG_OPENTIME"] == "1"
         let dbgStart = Date()
@@ -4928,6 +4948,13 @@ final class DFSViewModel {
             }
         }
 
+        // The frozen field is independent of entries/profile metadata. Start
+        // its read now so a cold foreground open does not pay another network
+        // round trip after those requests. Cached scoring passes do no extra I/O.
+        let initialFieldToken = fieldGenerated ? nil : accessToken
+        let initialFieldTID = tournament.id
+        async let initialFieldRecord = fetchInitialContestField(initialFieldTID, token: initialFieldToken)
+
         // Always refresh remote entries to pick up the user's lineup.
         // The function handles both first-load (builds field) and subsequent loads
         // (updates user's entry in existing field).
@@ -4955,6 +4982,10 @@ final class DFSViewModel {
                 enteredTournamentIDs.insert(tournament.id)
             }
         }
+
+        // Prefer the submitted entry IDs and all saved lineups over a
+        // temporary row synthesized from the selected builder players.
+        publishInitialContestBatch(tournamentID: tournament.id)
 
         // If no remote entries but user has a local lineup, create a
         // local-only field entry — BUT ONLY if the user has actually
@@ -5035,7 +5066,14 @@ final class DFSViewModel {
             var needsResave = false
             let tournamentIsLocked = isTournamentLocked
             if let token = accessToken {
-                let serverTournament = await fetchTournamentRecordCached(tournament.id, token: token).record
+                let serverTournament: DFSTournamentRecord?
+                if initialFieldToken != nil {
+                    serverTournament = await initialFieldRecord
+                } else {
+                    // A cached field can be re-armed by the existing structural
+                    // checks below the entry refresh; keep its normal read path.
+                    serverTournament = await fetchTournamentRecordCached(tournament.id, token: token).record
+                }
                 adoptServerWindow(serverTournament, tournamentID: tournament.id)
                 if let sals = serverTournament?.playerSalaries, !sals.isEmpty {
                     if let fresh = freshCanonicalSalaries(for: tournament.id, server: sals) {
@@ -5564,6 +5602,7 @@ final class DFSViewModel {
                             freshBots.append(DFSFieldEntry(id: UUID(), name: "\(baseName) #\(index + 1)", playerIDs: newIDs, isCurrentUser: false))
                         }
                         fieldEntries = realEntries + freshBots
+                        publishInitialContestBatch(tournamentID: tournament.id)
                     }
                     needsResave = true
                     botFieldRegeneratedThisSession.insert(tournament.id)
@@ -5578,6 +5617,7 @@ final class DFSViewModel {
                             freshBots.append(DFSFieldEntry(id: UUID(), name: "\(baseName) #\(index + 1)", playerIDs: newIDs, isCurrentUser: false))
                         }
                         fieldEntries = realEntries + freshBots
+                        publishInitialContestBatch(tournamentID: tournament.id)
                     }
                     needsResave = true
                     botFieldRegeneratedThisSession.insert(tournament.id)
@@ -5676,6 +5716,7 @@ final class DFSViewModel {
                             padded += 1
                         }
                         fieldEntries = appended
+                        publishInitialContestBatch(tournamentID: tournament.id)
                     }
                     needsResave = true
                 }
@@ -5708,8 +5749,10 @@ final class DFSViewModel {
                         ))
                     }
                     fieldEntries = accumulated
+                    publishInitialContestBatch(tournamentID: tournament.id)
                 }
                 fieldEntries = accumulated
+                publishInitialContestBatch(tournamentID: tournament.id)
                 if tournamentIsLocked { needsResave = true }
                 print("[DFS-\(sport)] Generated \(count) bots from scratch (locked=\(tournamentIsLocked)), \(emptyCount) have empty lineups, players=\(activePlayers.count), rosterSlots=\(tournament.rosterSlots?.description ?? "nil")")
             } else if fieldEntries.count < tournament.entryCount && !activePlayers.isEmpty
@@ -5756,6 +5799,7 @@ final class DFSViewModel {
                             )
                         }
                         fieldEntries = existingRealEntries + botEntries
+                        publishInitialContestBatch(tournamentID: tournament.id)
                     }
                     fieldEntries = existingRealEntries + botEntries
                     if allowPostLockPad { needsResave = true }
@@ -6640,11 +6684,8 @@ final class DFSViewModel {
     /// Pre-builds fields and leaderboards for all entered tournaments that aren't cached yet,
     /// so the user sees results instantly when tapping any Active Contests card.
     ///
-    /// Per-tournament work runs concurrently via TaskGroup so the network awaits
-    /// (fetchEntries / fetchProfiles / fetchTournament — 3 round-trips each)
-    /// interleave instead of serializing. The CPU-bound bot generation still
-    /// runs on the main actor between awaits, but with N tournaments we now
-    /// pay ~1× network latency instead of ~N×.
+    /// Independent contest reads overlap, bot generation runs off the main
+    /// actor, and repeated prefetches share one preparation task per contest.
     func preCacheAllEnteredTournaments() async {
         guard let token = accessToken, let userID else { return }
         // Need the slate's player pool to be loaded before we can generate bot
@@ -6669,10 +6710,26 @@ final class DFSViewModel {
         }
     }
 
-    /// Body of one tournament's pre-cache pass. Extracted from
-    /// preCacheAllEnteredTournaments so the loop can run as a TaskGroup.
-    /// All `continue` statements in the original loop became `return` here.
+    /// A foreground open joins an existing lobby preparation instead of
+    /// competing with it for the same field.
+    @ObservationIgnored private var contestPreparationTasks: [String: (viewerID: String, id: UUID, task: Task<Void, Never>)] = [:]
+
     private func preCacheSingleTournament(tid: String, token: String, userID: String) async {
+        if let existing = contestPreparationTasks[tid], existing.viewerID == userID {
+            await existing.task.value
+            return
+        }
+        let id = UUID()
+        let task = Task { [weak self] in
+            guard let self, self.userID == userID else { return }
+            await self.buildPreCachedContest(tid: tid, token: token, userID: userID)
+        }
+        contestPreparationTasks[tid] = (userID, id, task)
+        await task.value
+        if contestPreparationTasks[tid]?.id == id { contestPreparationTasks[tid] = nil }
+    }
+
+    private func buildPreCachedContest(tid: String, token: String, userID: String) async {
         guard let tObj = tournaments.first(where: { $0.id == tid }) else {
             print("[DFS-\(sport)] Pre-cache SKIP \(tid): tournament not in current `tournaments` array (\(tournaments.count) loaded)")
             return
@@ -6689,21 +6746,28 @@ final class DFSViewModel {
             print("[DFS-\(sport)] Pre-cache: cache for \(tid) has only \(cached.fieldEntries.count)/\(expected) entries — regenerating")
         }
 
-        // Fetch remote entries for this tournament
+        // Independent reads overlap instead of adding another round trip
+        // after entries and profile names have finished.
+        async let fieldRecord = fetchTournamentRecordCached(tid, token: token)
         let entries: [DFSEntryRecord]
         do {
             entries = try await SupabaseService.shared.fetchEntries(tournamentID: tid, accessToken: token)
         } catch { return }
 
             let uniqueUserIDs = Array(Set(entries.map { $0.userID }))
-            let profiles = (try? await SupabaseService.shared.fetchProfiles(userIDs: uniqueUserIDs, accessToken: token)) ?? []
-            let profileMap = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.username) })
+            async let profileRequest = try? SupabaseService.shared.fetchProfiles(userIDs: uniqueUserIDs, accessToken: token)
+            let profileMap = [userID: profileName.isEmpty ? "You" : profileName]
 
             // Keep every submitted lineup, including this user's lineup 2+.
-            var field = Self.preCachedFieldEntries(entries, userID: userID, profileNames: profileMap)
+            let remoteIDs = Set(entries.map { $0.id.lowercased() })
+            let submitted = enteredTournamentIDs.contains(tid)
+                ? (userEntryRecords[tid] ?? []).filter { $0.userID == userID && $0.tournamentID == tid && !remoteIDs.contains($0.id.lowercased()) }
+                : []
+            var field = Self.preCachedFieldEntries(entries + submitted, userID: userID, profileNames: profileMap)
 
             // Load saved bots from server (disk-cached once locked)
-            let fetched = await fetchTournamentRecordCached(tid, token: token)
+            let fetched = await fieldRecord
+            guard self.userID == userID else { return }
             if fetched.failed, isTournamentLocked(tObj) {
                 // Unknown server state on a locked contest: generating here
                 // would freeze a brand-new field over the real one and rank
@@ -6886,6 +6950,7 @@ final class DFSViewModel {
                 var publishedReady = false
                 var generatedCount = 0
                 _ = await generateBotLineupsOffMain(count: botsNeeded, from: poolForBots, salaryCap: tObj.salaryCap, lineupSize: tObj.lineupSize, rosterSlots: tObj.rosterSlots, isSingleGame: tObj.isSingleGame) { batch in
+                    guard self.userID == userID else { return }
                     for botIDs in batch {
                         let i = generatedCount
                         generatedCount += 1
@@ -6896,28 +6961,27 @@ final class DFSViewModel {
                     // partial cache so the lobby card paints. fieldGenerated
                     // stays false on the cache so a tap-in lets refreshLive
                     // pad the rest (it has its own chunked padding loop).
-                    if !publishedReady && field.count >= readyThreshold && !players.isEmpty {
+                    if !publishedReady && field.count >= readyThreshold && !earlyPlayersByID.isEmpty {
                         let partialLB = DFSEngine.computeLeaderboard(
                             fieldEntries: field, playersByID: earlyPlayersByID,
                             scoreSnapshot: earlySnapshot, isSingleGame: tObj.isSingleGame
                         )
-                        liveContestCache[tid] = LiveContestCache(
-                            fieldEntries: field, leaderboard: partialLB,
-                            remoteEntries: entries, profileNames: profileMap,
-                            fieldGenerated: false
-                        )
+                        publishPreparedContest(tournamentID: tid, viewerID: userID,
+                            field: field, leaderboard: partialLB, entries: entries,
+                            profileNames: profileMap, complete: false)
                         publishedReady = true
                         print("[DFS-\(sport)] Pre-cache: published partial cache for \(tid) at \(field.count)/\(expectedEntries) bots — lobby card unlocked")
                     }
                 }
             }
 
+            guard self.userID == userID else { return }
             guard !field.isEmpty else {
                 print("[DFS-\(sport)] Pre-cache SKIP \(tid): field ended up empty after bot generation")
                 return
             }
-            guard !players.isEmpty else {
-                print("[DFS-\(sport)] Pre-cache SKIP \(tid): main players pool empty")
+            guard !computePool(for: tObj).isEmpty else {
+                print("[DFS-\(sport)] Pre-cache SKIP \(tid): contest player pool empty")
                 return
             }
 
@@ -6947,11 +7011,9 @@ final class DFSViewModel {
             let fieldComplete = sport == "MLB" && tObj.isSingleGame
                 ? hasCompleteBotField(field, for: tObj)
                 : (expectedEntries <= 10 ? field.count >= expectedEntries : field.count >= max(2, expectedEntries / 2))
-            liveContestCache[tid] = LiveContestCache(
-                fieldEntries: field, leaderboard: lb,
-                remoteEntries: entries, profileNames: profileMap,
-                fieldGenerated: fieldComplete
-            )
+            publishPreparedContest(tournamentID: tid, viewerID: userID,
+                field: field, leaderboard: lb, entries: entries,
+                profileNames: profileMap, complete: fieldComplete)
             if !fieldComplete {
                 print("[DFS-\(sport)] Pre-cache: cache for \(tid) partial (\(field.count)/\(expectedEntries)) — refreshLive will retry generation")
             }
@@ -7017,6 +7079,19 @@ final class DFSViewModel {
                     }
                     publishLiveRank(key: "\(tid)-\(ln)", userTotal: total, leaderboard: lb, entryCount: tObj.entryCount)
                 }
+            }
+            // Profile names refine an already visible field. A slow metadata
+            // request must not hold bot generation or the first screen behind it.
+            if let profiles = await profileRequest, self.userID == userID {
+                var names = profileMap
+                names.merge(Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.username) })) { _, new in new }
+                let namedField = Self.preCachedFieldEntries(entries + submitted, userID: userID, profileNames: names)
+                    + field.filter { !$0.isCurrentUser && !$0.isRealUser }
+                let namedLeaderboard = DFSEngine.computeLeaderboard(fieldEntries: namedField,
+                    playersByID: playersByID, scoreSnapshot: snapshot, isSingleGame: tObj.isSingleGame)
+                publishPreparedContest(tournamentID: tid, viewerID: userID,
+                    field: namedField, leaderboard: namedLeaderboard, entries: entries,
+                    profileNames: names, complete: fieldComplete)
             }
             print("[DFS-\(sport)] Pre-cached field for \(tid): \(field.count) entries, \(lb.count) leaderboard rows")
     }
@@ -7984,6 +8059,49 @@ final class DFSViewModel {
             return true
         }.count
         return Double(validCount) / Double(botsOnly.count) >= 0.5
+    }
+
+    private func fetchInitialContestField(_ tid: String, token: String?) async -> DFSTournamentRecord? {
+        guard let token else { return nil }
+        return await fetchTournamentRecordCached(tid, token: token).record
+    }
+
+    private func publishInitialContestBatch(tournamentID tid: String) {
+        guard let tournament, tournament.id == tid else { return }
+        // An eventually consistent or failed entries read must not keep the
+        // submitted lineup hidden until the entire bot field has been drafted.
+        if let userID, enteredTournamentIDs.contains(tid) {
+            let existing = Set(fieldEntries.map { $0.id.uuidString.lowercased() })
+            let missing = (userEntryRecords[tid] ?? []).filter {
+                $0.userID == userID && $0.tournamentID == tid && !existing.contains($0.id.lowercased())
+            }
+            let own = Self.preCachedFieldEntries(missing, userID: userID,
+                profileNames: [userID: profileName.isEmpty ? "You" : profileName])
+            fieldEntries = Self.fieldWithinCapacity(own + fieldEntries, capacity: tournament.entryCount)
+        }
+        guard leaderboardEntries.isEmpty, fieldEntries.count >= min(25, tournament.entryCount) else { return }
+        let byID = Dictionary(computePool(for: tournament).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let snapshot = DFSScoreSnapshot(
+            playerFantasyPoints: livePointsBelongToSlate(ofParentTournamentID: tid) ? livePlayerPoints : [:],
+            playerLiveStats: [:], gameLiveInfo: liveGameInfo, allGamesFinal: false)
+        leaderboardEntries = DFSEngine.computeLeaderboard(fieldEntries: fieldEntries,
+            playersByID: byID, scoreSnapshot: snapshot, isSingleGame: tournament.isSingleGame)
+    }
+
+    /// The user can open a contest while the lobby prepares it. Update the
+    /// observed field as well as its cache so the first visit finishes in place.
+    func publishPreparedContest(tournamentID tid: String, viewerID: String,
+        field: [DFSFieldEntry], leaderboard: [DFSLeaderboardEntry],
+        entries: [DFSEntryRecord], profileNames: [String: String], complete: Bool) {
+        guard userID == viewerID, botsMatchTournament(field, tournamentID: tid) else { return }
+        liveContestCache[tid] = LiveContestCache(fieldEntries: field, leaderboard: leaderboard,
+            remoteEntries: entries, profileNames: profileNames, fieldGenerated: complete)
+        guard activeTournamentID == tid else { return }
+        fieldEntries = field
+        leaderboardEntries = leaderboard
+        remoteEntries = entries
+        remoteProfileNames = profileNames
+        fieldGenerated = complete
     }
 
     /// Cache for live contest field + leaderboard so switching lineups or re-entering is instant.

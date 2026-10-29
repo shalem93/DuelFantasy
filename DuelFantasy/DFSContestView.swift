@@ -1952,13 +1952,6 @@ struct DFSContestView: View {
                 DFSLiveContestView(viewModel: vm,
                                    expectedTournamentID: allEntries[0].tournament.id,
                                    expectedLineupNumber: allEntries[0].lineupNumber)
-                    .task {
-                        let item = allEntries[0]
-                        vm.selectTournament(item.tournament.id, lineupNumber: item.lineupNumber)
-                        if vm.leaderboardEntries.isEmpty {
-                            await vm.refreshLive()
-                        }
-                    }
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
