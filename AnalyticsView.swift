@@ -19,18 +19,6 @@ struct AnalyticsView: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    private var appBackground: some View {
-        LinearGradient(
-            colors: [
-                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
     // MARK: - Sport Inference
 
     private func pickemSport(matchId: String, matchName: String) -> String {
@@ -185,12 +173,7 @@ struct AnalyticsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Category", selection: $selectedTab) {
-                Text("Pick'em").tag(0)
-                Text("DFS").tag(1)
-                Text("Fantasy").tag(2)
-            }
-            .pickerStyle(.segmented)
+            DuelSegmentedControl(options: [0, 1, 2], selection: $selectedTab) { ["Pick'em", "DFS", "Fantasy"][$0] }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
@@ -206,7 +189,7 @@ struct AnalyticsView: View {
                 fantasyContent
             }
         }
-        .background(appBackground.ignoresSafeArea())
+        .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle("Analytics")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -250,63 +233,22 @@ struct AnalyticsView: View {
                 summaryStatView(title: "RR", value: "\(rrDelta >= 0 ? "+" : "")\(rrDelta)", valueColor: rrDelta >= 0 ? .green : .red)
             }
         }
-        .padding(.vertical, 20)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.vertical, 4)
+        .profileSurface()
     }
 
     private var pickemResultsList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Recent Picks")
-                .font(.headline)
-
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ProfileSectionTitle(title: "Recent picks", icon: "checkmark.seal.fill", count: filteredPicks.count)
+                .padding(.bottom, 8)
             ForEach(filteredPicks) { pick in
-                HStack {
-                    Image(systemName: pick.result == "win" ? "checkmark.circle.fill" : (pick.result == "expired" ? "clock.fill" : "xmark.circle.fill"))
-                        .font(.caption)
-                        .foregroundStyle(pick.result == "win" ? .green : (pick.result == "expired" ? .secondary : .red))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(pick.matchName)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                        HStack(spacing: 4) {
-                            Text("Picked \(pick.pickedTeam)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            if let date = pick.createdAt ?? pick.settledAt {
-                                Text("•")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                Text(date.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            if selectedPickemSport == "All" {
-                                let sport = pickemSport(matchId: pick.matchId, matchName: pick.matchName)
-                                Text(sport)
-                                    .font(.system(size: 9, weight: .bold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(sportColor(sport).opacity(0.15))
-                                    .foregroundStyle(sportColor(sport))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                    Spacer()
-                    Text("\(pick.rrDelta >= 0 ? "+" : "")\(pick.rrDelta)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(pick.rrDelta >= 0 ? .green : .red)
-                }
-                .padding(.vertical, 2)
+                ProfilePickHistoryRow(title: pick.matchName, pick: pick.pickedTeam,
+                    date: (pick.createdAt ?? pick.settledAt)?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "",
+                    status: pick.result == "win" ? .won : pick.result == "loss" ? .lost : .settled, rrChange: pick.rrDelta,
+                    category: selectedPickemSport == "All" ? pickemSport(matchId: pick.matchId, matchName: pick.matchName) : nil)
+                if pick.id != filteredPicks.last?.id { Divider() }
             }
-        }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        }.profileSurface()
     }
 
     // MARK: - DFS Content
@@ -351,84 +293,29 @@ struct AnalyticsView: View {
                 summaryStatView(title: "RR", value: "\(rrDelta >= 0 ? "+" : "")\(rrDelta)", valueColor: rrDelta >= 0 ? .green : .red)
             }
         }
-        .padding(.vertical, 20)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.vertical, 4)
+        .profileSurface()
     }
 
     private var dfsResultsList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Recent Contests")
-                .font(.headline)
-
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ProfileSectionTitle(title: "Contest history", icon: "person.3.fill", count: filteredDFS.count)
+                .padding(.bottom, 8)
             ForEach(filteredDFS) { result in
                 let sport = dfsResultSport(result.tournamentID)
                 let tournament = dfsTournaments[result.tournamentID]
                 let totalEntries = tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID)
-                let title = tournament?.title
-                // Lock time is the contest's day; created_at moves on a regrade.
-                let date = tournament?.lockTime ?? result.createdAt
-
                 NavigationLink {
                     DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName)
                 } label: {
-                HStack {
-                    Image(systemName: dfsResultIcon(sport))
-                        .font(.caption)
-                        .foregroundStyle(sportColor(sport))
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            if selectedDFSSport == "All" {
-                                Text(sport)
-                                    .font(.system(size: 9, weight: .bold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(sportColor(sport).opacity(0.15))
-                                    .foregroundStyle(sportColor(sport))
-                                    .clipShape(Capsule())
-                            }
-                            if let title {
-                                Text(title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            Text("#\(result.rank)/\(totalEntries)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                            Text("\u{2022}")
-                                .foregroundStyle(.tertiary)
-                            Text(String(format: "%.1f pts", result.totalPoints))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let date {
-                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                    let rr = recalculatedDFSRR(result)
-                    Text("\(rr >= 0 ? "+" : "")\(rr)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(rr >= 0 ? brandPurple : .red)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                    ProfileContestHistoryRow(title: tournament?.title ?? "\(sport) contest", category: sport,
+                        rank: result.rank, total: totalEntries, points: result.totalPoints,
+                        date: tournament?.lockTime ?? result.createdAt,
+                        rrChange: recalculatedDFSRR(result), showsChevron: true)
+                }.buttonStyle(.plain)
+                if result.id != filteredDFS.last?.id { Divider() }
             }
-        }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        }.profileSurface()
     }
 
     // MARK: - Fantasy Content
@@ -467,76 +354,23 @@ struct AnalyticsView: View {
             dividerLine
             summaryStatView(title: "RR", value: "\(rr >= 0 ? "+" : "")\(rr)", valueColor: rr >= 0 ? .green : .red)
         }
-        .padding(.vertical, 20)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.vertical, 4)
+        .profileSurface()
     }
 
     private var fantasyResultsList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Leagues & Contests")
-                .font(.headline)
-
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ProfileSectionTitle(title: "Leagues & contests", icon: "star.circle.fill").padding(.bottom, 8)
             ProfileFantasyLeagueRows(bestBall: bestBallRows, survivor: survivorRows)
-
             ForEach(tiersResults) { result in
                 let tournament = dfsTournaments[result.tournamentID]
-                let date = tournament?.lockTime ?? result.createdAt
-                HStack {
-                    Image(systemName: fantasyModeIcon(result.tournamentID))
-                        .font(.caption)
-                        .foregroundStyle(brandPurple)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(fantasyModeLabel(result.tournamentID))
-                                .font(.system(size: 9, weight: .bold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(brandPurple.opacity(0.15))
-                                .foregroundStyle(brandPurple)
-                                .clipShape(Capsule())
-                            if let title = tournament?.title {
-                                Text(title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            if let total = tournament?.totalEntries, total > 0 {
-                                Text("#\(result.rank) of \(total)")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                            } else {
-                                Text("#\(result.rank)")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                            }
-                            if result.totalPoints > 0 {
-                                Text("\u{2022}")
-                                    .foregroundStyle(.tertiary)
-                                Text(String(format: "%.1f pts", result.totalPoints))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        if let date {
-                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
-                }
-                .padding(.vertical, 2)
+                ProfileContestHistoryRow(title: tournament?.title ?? fantasyModeLabel(result.tournamentID),
+                    category: fantasyModeLabel(result.tournamentID), rank: result.rank,
+                    total: tournament?.totalEntries ?? 0, points: result.totalPoints,
+                    date: tournament?.lockTime ?? result.createdAt, rrChange: result.rrDelta)
+                if result.id != tiersResults.last?.id { Divider() }
             }
-        }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        }.profileSurface()
     }
 
     private func fantasyModeLabel(_ tid: String) -> String {
@@ -546,16 +380,6 @@ struct AnalyticsView: View {
         if tid.contains("-atp-") || tid.contains("-wta-") { return "TENNIS BRACKET" }
         return "GOLF TIERS"
     }
-
-    private func fantasyModeIcon(_ tid: String) -> String {
-        if tid.hasPrefix("nba-playoffs-") { return "basketball.fill" }
-        if tid.hasPrefix("mlb-postseason-") { return "baseball.fill" }
-        if tid.hasPrefix("world-cup-") { return "soccerball" }
-        if tid.contains("-atp-") || tid.contains("-wta-") { return "tennisball.fill" }
-        return "figure.golf"
-    }
-
-    // MARK: - Shared Components
 
     private func sportPillSelector(sports: [String], selected: Binding<String>) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -625,18 +449,6 @@ struct AnalyticsView: View {
         case "EPL", "UCL": return .purple
         case "Tennis": return .mint
         default: return brandPurple
-        }
-    }
-
-    private func dfsResultIcon(_ sport: String) -> String {
-        switch sport {
-        case "NBA", "NCAAM", "WNBA": return "basketball.fill"
-        case "MLB": return "baseball.fill"
-        case "PGA": return "figure.golf"
-        case "NFL", "NCAAF": return "football.fill"
-        case "NHL": return "hockey.puck.fill"
-        case "EPL", "UCL", "WC": return "soccerball"
-        default: return "trophy.fill"
         }
     }
 

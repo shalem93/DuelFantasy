@@ -558,6 +558,10 @@ struct ContentView: View {
     // settled-picks fetch — or indefinitely during a server outage.
     @AppStorage("serverPickemRRDelta") private var serverPickemRRDelta: Int = 0
 
+    @State private var profilePage: ProfilePage = .overview
+    @State private var profileHistoryCategory: ProfileHistoryCategory = .all
+    @State private var showAllActiveProfilePicks = false
+
     // Time-filtered leaderboard
     enum LeaderboardTimeFrame: String, CaseIterable {
         case weekly = "Weekly"
@@ -1689,812 +1693,644 @@ struct ContentView: View {
 
     private var profileTab: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    DuelProfileHero(name: profileName.isEmpty ? "Player" : profileName,
-                                    subtitle: auth.userEmail, rr: shownRR,
-                                    breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)]) {
-                        PhotosPicker(selection: $avatarPickerItem, matching: .images) {
-                            ZStack {
-                                if let url = avatarStore.url(for: auth.userID) {
-                                    AsyncImage(url: url) { phase in
-                                        switch phase {
-                                        case .success(let image):
-                                            image.resizable().scaledToFill()
-                                        default:
-                                            Circle().fill(brandPurple)
-                                            Text(String((profileName.isEmpty ? auth.userEmail : profileName).prefix(1)).uppercased())
-                                                .font(.title.weight(.bold))
-                                                .foregroundStyle(.white)
-                                        }
-                                    }
-                                    .frame(width: 72, height: 72)
-                                    .clipShape(Circle())
-                                } else {
-                                    Circle()
-                                        .fill(brandPurple)
-                                        .frame(width: 72, height: 72)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 16) {
+                        Color.clear.frame(height: 0).id("profile-top")
+                        switch profilePage {
+                        case .overview:
+                            profileOverview
+                            HStack(spacing: 12) {
+                                Button { profilePage = .history } label: {
+                                    ProfileJumpCard(title: "History", subtitle: "Picks & contest results", icon: "clock.arrow.circlepath")
+                                }
+                                Button { profilePage = .rankings } label: {
+                                    ProfileJumpCard(title: "Rankings", subtitle: "Friends & Top 100", icon: "chart.bar.xaxis")
+                                }
+                            }.buttonStyle(.plain)
+                            profileSettings
+                        case .history:
+                            DuelSectionHeading(title: "Your history", subtitle: "Picks, contests and league finishes.")
+                            DuelSegmentedControl(options: ProfileHistoryCategory.allCases, selection: $profileHistoryCategory) { $0.rawValue }
+                                .accessibilityElement(children: .contain).accessibilityIdentifier("profile-history-categories")
+                            if profileHistoryCategory == .all || profileHistoryCategory == .pickem { profilePickemHistory }
+                            if profileHistoryCategory == .all || profileHistoryCategory == .dfs { profileDFSHistory }
+                            if profileHistoryCategory == .all || profileHistoryCategory == .fantasy { profileFantasyHistory }
+                        case .rankings:
+                            profileRankings
+                        }
+
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ProfilePageTabs(selection: $profilePage).padding(.horizontal, 16).background(DuelStyle.page)
+                }
+                .onChange(of: profilePage) { _, _ in scroll.scrollTo("profile-top", anchor: .top) }
+                .onChange(of: profileHistoryCategory) { _, _ in scroll.scrollTo("profile-top", anchor: .top) }
+                .background(DuelStyle.page.ignoresSafeArea())
+                .navigationTitle("Profile")
+                .navigationBarTitleDisplayMode(.inline)
+                .alert("Delete Account?", isPresented: $showDeleteAccountConfirm) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Delete", role: .destructive) {
+                        Task {
+                            isDeletingAccount = true
+                            let ok = await auth.deleteAccount()
+                            isDeletingAccount = false
+                            if ok {
+                                clearLocalUserData()
+                            } else {
+                                deleteAccountError = auth.errorMessage ?? "Couldn't delete account. Please try again."
+                            }
+                        }
+                    }
+                } message: {
+                    Text("This permanently removes your account, profile, picks, DFS entries, and stats. This cannot be undone.")
+                }
+                .alert("Couldn't Delete Account", isPresented: Binding(
+                    get: { deleteAccountError != nil },
+                    set: { if !$0 { deleteAccountError = nil } }
+                )) {
+                    Button("OK", role: .cancel) { deleteAccountError = nil }
+                } message: {
+                    Text(deleteAccountError ?? "")
+                }
+                .task(id: auth.userID) {
+                    guard let userID = auth.userID, let token = auth.accessToken else { return }
+                    await avatarStore.refresh(userID: userID, token: token)
+                }
+                .task {
+                    if let userID = auth.userID, let token = auth.accessToken {
+                        Task {
+                            async let bestBall = ProfileFantasyLeagues.loadBestBall(userID: userID, accessToken: token)
+                            async let survivor = ProfileFantasyLeagues.loadSurvivor(userID: userID, accessToken: token)
+                            if let rows = await bestBall { myBestBallRows = rows }
+                            if let rows = await survivor { mySurvivorRows = rows }
+                        }
+                    }
+                    await loadLeaderboardAndFriends()
+                    // This .task refires on EVERY Profile tab visit; the heavy
+                    // work below (stale-probe + full 13-sport history fetch +
+                    // settlement) was re-running each time — server load plus
+                    // minutes of visible RR/history churn after tab-hopping.
+                    // In-memory state is already current between passes, so
+                    // once per 3 minutes is plenty.
+                    guard Date().timeIntervalSince(lastProfileHeavySync) >= 180 else { return }
+                    lastProfileHeavySync = Date()
+                    // Quick check: if this user has zero server DFS results but local
+                    // history has entries, wipe the stale data (from a previous account).
+                    await cleanStaleLocalDFSHistory()
+                    // Refresh the fantasy ledger + Tiers/Bracket result rows so
+                    // the Fantasy Results card and the Fantasy RR bucket are
+                    // current even if the user never opened the Fantasy tab.
+                    await bestBallViewModel.loadMyLeagues()
+                    // Sync DFS history from server for EVERY sport. Run in
+                    // parallel so the user sees one update instead of the RR
+                    // number ratcheting through 10 intermediate states. Each
+                    // VM only fetches results matching its own sport prefix
+                    // and writes to its own `dfsHistoryData` — the unified
+                    // RR + Contests page already merge across VMs via the
+                    // canonical-owner filter, so we don't need to fan the
+                    // updated blob back to every other VM during the sync.
+                    // Include ncaam + wnba: this merge writes the FileBlob via
+                    // syncHistoryData, so it must carry the WNBA/NCAAM VMs or it
+                    // can never capture their freshly-settled rows into the shared
+                    // blob (and the contest cards keep flashing in/out).
+                    let allDFSVMs: [DFSViewModel] = [
+                        dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
+                        eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
+                        ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
+                        ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
+                    ]
+                    if let userID = auth.userID, let token = auth.accessToken {
+                        await DFSViewModel.syncAllSportsHistoryFromServer(
+                            vms: allDFSVMs, userID: userID, accessToken: token,
+                            onMergedHistory: { blob in
+                                syncHistoryData(blob)
+                            }
+                        )
+                    }
+                    // Also run settlement so stale active picks get resolved
+                    if Date().timeIntervalSince(lastGlobalSettlement) >= 60 {
+                        await reconcileAllPicks()
+                        lastGlobalSettlement = Date()
+                    }
+                }
+                .sheet(isPresented: $showAddFriend) {
+                    addFriendSheet
+                }
+                .sheet(item: $selectedDFSResult) { result in
+                    dfsResultDetailSheet(result)
+                }
+            }
+        }
+    }
+
+
+    // Profile sections share history and ranking components with the full history screens.
+    private var profileOverview: some View {
+        VStack(spacing: 16) {
+            DuelProfileHero(name: profileName.isEmpty ? "Player" : profileName,
+                            subtitle: auth.userEmail, rr: shownRR,
+                            breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)]) {
+                PhotosPicker(selection: $avatarPickerItem, matching: .images) {
+                    ZStack {
+                        if let url = avatarStore.url(for: auth.userID) {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case .success(let image):
+                                    image.resizable().scaledToFill()
+                                default:
+                                    Circle().fill(brandPurple)
                                     Text(String((profileName.isEmpty ? auth.userEmail : profileName).prefix(1)).uppercased())
                                         .font(.title.weight(.bold))
                                         .foregroundStyle(.white)
                                 }
-                                if avatarStore.isUploading {
-                                    Circle()
-                                        .fill(.black.opacity(0.4))
-                                        .frame(width: 72, height: 72)
-                                    ProgressView().tint(.white)
-                                }
-                                // Camera badge in the corner to signal it's editable.
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.white)
-                                    .padding(6)
-                                    .background(brandPurple)
-                                    .clipShape(Circle())
-                                    .overlay(Circle().stroke(.white, lineWidth: 2))
-                                    .offset(x: 26, y: 26)
                             }
-                        }
-                        .id(auth.userID)
-                        .accessibilityLabel("Change profile photo")
-                        .onChange(of: avatarPickerItem) { _, newItem in
-                            guard let newItem, let token = auth.accessToken,
-                                  let operation = avatarStore.beginUpload(for: auth.userID) else { return }
-                            Task { await handleAvatarSelection(newItem, operation: operation, token: token) }
-                        }
-                        .alert("Profile Photo", isPresented: Binding(
-                            get: { avatarStore.uploadError != nil },
-                            set: { if !$0 { avatarStore.clearUploadError() } }
-                        ), actions: {
-                            Button("OK", role: .cancel) {}
-                        }, message: {
-                            Text(avatarStore.uploadError ?? "")
-                        })
-                    }
-
-                    // Stats grid
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        profileStatCard(title: "Record", value: "\(wins)-\(losses)", icon: "chart.bar.fill", color: .blue)
-                        profileStatCard(title: "Win Rate", value: "\(winRate)%", icon: "percent", color: .purple)
-                        profileStatCard(title: "DFS Played", value: "\(dfsViewModel.dfsHistory.count)", icon: "person.3.fill", color: .orange)
-                        profileStatCard(
-                            title: "Best Rank",
-                            value: dfsViewModel.dfsHistory.map { $0.rank }.min().map { "#\($0)" } ?? "-",
-                            icon: "star.fill",
-                            color: .yellow
-                        )
-                    }
-
-                    Button { Haptics.light(); showAddFriend = true } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "person.2.fill")
-                            Text("Find friends. Start a rivalry.")
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.right")
-                        }.padding(.horizontal, 16)
-                    }.buttonStyle(DuelPrimaryButtonStyle())
-
-                    // Analytics
-                    NavigationLink {
-                        AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
-                    } label: {
-                        HStack {
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                                .foregroundStyle(brandPurple)
-                            Text("Analytics")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(16)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-
-                    // Pick'em Activity
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Pick'em")
-                            .font(.headline)
-
-                        // Live picks — filter out resolved picks, then deduplicate by display name
-                        // (same real-world match can have different IDs: espn- vs odds-)
-                        let rawActivePicks = picksByMatch.filter { !resolvedMatches.contains($0.key) }
-                        var seenActiveNames = Set<String>()
-                        // Build set of recently settled display names so we can suppress
-                        // duplicate IDs for the same game that weren't marked resolved.
-                        // Only use the 20 most recent to avoid suppressing rematches.
-                        let recentResultNames = Set(predictionHistory.prefix(20).map(\.matchName))
-                        let activePicks: [(id: String, team: String, displayName: String, isLive: Bool, dateLabel: String, rrLabel: String)] = rawActivePicks
-                            .sorted(by: { $0.key < $1.key }) // espn- sorts before odds-
-                            .compactMap { matchID, team in
-                                let match = knownMatchesByID[matchID]
-                                let rawDisplayName = match.map { matchDisplayName(for: $0) }
-                                    ?? pickDetails[matchID]?.matchName
-                                    ?? matchID
-                                // If we can't resolve the match to a real display name,
-                                // use the picked team name as a fallback so it stays visible.
-                                let displayName: String
-                                if rawDisplayName.hasPrefix("odds-") || rawDisplayName.hasPrefix("espn-") {
-                                    displayName = team
-                                } else {
-                                    displayName = rawDisplayName
-                                }
-                                // Skip if this game was recently settled under a different ID
-                                // (duplicate from odds-/espn- dedup that wasn't cleaned up).
-                                // Only suppress if we can confirm the match is actually finished
-                                // (state == "post"). Default to keeping the pick visible if we
-                                // can't verify — avoids hiding valid picks for same-name rematches
-                                // or when the match data isn't in knownMatchesByID.
-                                if recentResultNames.contains(displayName) {
-                                    let isConfirmedFinished = match?.state == "post"
-                                    if isConfirmedFinished {
-                                        return nil
-                                    }
-                                }
-                                // Skip duplicates (same game, different ID)
-                                guard seenActiveNames.insert(displayName).inserted else { return nil }
-                                let isLive = match?.state == "in"
-                                // Format date label (e.g. "4/19")
-                                let dateLabel: String = {
-                                    let startDate = match?.startsAt ?? pickDetails[matchID]?.startsAt
-                                    guard let startDate else { return "" }
-                                    let cal = Calendar.current
-                                    let month = cal.component(.month, from: startDate)
-                                    let day = cal.component(.day, from: startDate)
-                                    return "\(month)/\(day)"
-                                }()
-                                // What's at stake: from the live match option if
-                                // present, else the persisted pick detail.
-                                let option = match?.options.first(where: { $0.team == team })
-                                let gainRR = option?.gainRR ?? pickDetails[matchID]?.gainRR
-                                let lossRR = option?.lossRR ?? pickDetails[matchID]?.lossRR
-                                let rrLabel: String = {
-                                    guard let gainRR, let lossRR else { return "" }
-                                    return "+\(gainRR) / -\(lossRR)"
-                                }()
-                                return (id: matchID, team: team, displayName: displayName, isLive: isLive, dateLabel: dateLabel, rrLabel: rrLabel)
-                            }
-                        if !activePicks.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("ACTIVE PICKS")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.orange)
-
-                                ForEach(activePicks, id: \.id) { pick in
-                                    HStack(spacing: 8) {
-                                        Circle()
-                                            .fill(pick.isLive ? .red : .orange)
-                                            .frame(width: 6, height: 6)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(pick.displayName)
-                                                .font(.subheadline)
-                                            if !pick.dateLabel.isEmpty {
-                                                Text(pick.dateLabel)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        Spacer()
-                                        VStack(alignment: .trailing, spacing: 2) {
-                                            Text(friendlyPickLabel(pick.team))
-                                                .font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 8)
-                                                .padding(.vertical, 3)
-                                                .background(brandPurple.opacity(0.15))
-                                                .foregroundStyle(brandPurple)
-                                                .clipShape(Capsule())
-                                            if !pick.rrLabel.isEmpty {
-                                                Text(pick.rrLabel)
-                                                    .font(.caption2.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                            .padding(.bottom, 4)
-                        }
-
-                        // Recent results
-                        if !predictionHistory.isEmpty {
-                            if !activePicks.isEmpty {
-                                Divider()
-                            }
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("RECENT RESULTS")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.secondary)
-
-                                ForEach(predictionHistory.prefix(10)) { record in
-                                    HStack {
-                                        Image(systemName: record.rrDelta > 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(record.rrDelta > 0 ? .green : .red)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(record.matchName)
-                                                .font(.subheadline)
-                                            HStack(spacing: 4) {
-                                                Text("Picked \(friendlyPickLabel(record.pickedTeam))")
-                                                Text("•")
-                                                Text(record.loggedAt.formatted(.dateTime.month(.defaultDigits).day()))
-                                            }
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Text("\(record.rrDelta >= 0 ? "+" : "")\(record.rrDelta)")
-                                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(record.rrDelta >= 0 ? .green : .red)
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-
-                                if predictionHistory.count > 3 {
-                                    NavigationLink {
-                                        AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
-                                    } label: {
-                                        Text("See All Picks")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(brandPurple)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                    }
-                                }
-                            }
-                        }
-
-                        if activePicks.isEmpty && predictionHistory.isEmpty {
-                            VStack(spacing: 6) {
-                                Image(systemName: "sportscourt")
-                                    .font(.title3)
-                                    .foregroundStyle(.secondary)
-                                Text("No picks yet")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // DFS Results
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("DFS Results")
-                            .font(.headline)
-
-                        if dfsViewModel.dfsHistory.isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "person.3")
-                                    .font(.title3)
-                                    .foregroundStyle(.tertiary)
-                                Text("No DFS results yet")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
+                            .frame(width: 72, height: 72)
+                            .clipShape(Circle())
                         } else {
-                            ForEach(dfsViewModel.dfsHistory.prefix(10)) { result in
-                                Button {
-                                    Haptics.light()
-                                    // If this is today's tournament, switch to DFS tab
-                                    if result.tournamentTitle == dfsViewModel.tournament?.title {
-                                        selectedTab = 1
-                                    } else {
-                                        selectedDFSResult = result
-                                    }
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(result.tournamentTitle)
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundStyle(.primary)
-                                            Text("#\(result.rank)/\(result.totalEntries) • \(String(format: "%.1f", result.lineupPoints)) pts • \(result.loggedAt.formatted(.dateTime.month(.defaultDigits).day()))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 4)
-                                if result.id != dfsViewModel.dfsHistory.prefix(10).last?.id {
-                                    Divider()
-                                }
-                            }
-
-                            if dfsViewModel.dfsHistory.count > 3 {
-                                NavigationLink {
-                                    AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 1)
-                                } label: {
-                                    Text("See All DFS Results")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(brandPurple)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 8)
-                                }
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // Fantasy Results (Best Ball, Survivor, Tiers, Brackets) with RR
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Fantasy Results")
-                            .font(.headline)
-
-                        ProfileFantasyLeagueRows(bestBall: Array(myBestBallRows.prefix(20)), survivor: mySurvivorRows)
-                        if !(myBestBallRows.isEmpty && mySurvivorRows.isEmpty) && !bestBallViewModel.fantasyPastRows.isEmpty {
-                            Divider()
-                        }
-
-                        if bestBallViewModel.fantasyPastRows.isEmpty && myBestBallRows.isEmpty && mySurvivorRows.isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "trophy")
-                                    .font(.title3)
-                                    .foregroundStyle(.tertiary)
-                                Text("No fantasy results yet")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text("Settled brackets, tiers, and leagues will appear here")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                        } else if !bestBallViewModel.fantasyPastRows.isEmpty {
-                            let rows = bestBallViewModel.fantasyPastRows.prefix(10)
-                            ForEach(rows) { result in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(result.tournamentTitle)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        Text("#\(result.rank)/\(result.totalEntries) • \(String(format: "%.1f", result.lineupPoints)) pts • \(result.loggedAt.formatted(.dateTime.month(.defaultDigits).day()))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
-                                }
-                                .padding(.vertical, 4)
-                                if result.id != rows.last?.id {
-                                    Divider()
-                                }
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // Leaderboard game type filter
-                    Picker("Game Type", selection: $leaderboardGameFilter) {
-                        ForEach(LeaderboardGameFilter.allCases, id: \.self) { filter in
-                            Text(filter.rawValue).tag(filter)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: leaderboardGameFilter) { _, _ in
-                        if leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime {
-                            Task { await loadTimeFilteredLeaderboard() }
-                        }
-                    }
-
-                    // Leaderboard time filter
-                    Picker("Time Frame", selection: $leaderboardTimeFrame) {
-                        ForEach(LeaderboardTimeFrame.allCases, id: \.self) { frame in
-                            Text(frame.rawValue).tag(frame)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: leaderboardTimeFrame) { _, _ in
-                        if leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime {
-                            Task { await loadTimeFilteredLeaderboard() }
-                        }
-                    }
-
-                    // Friends section
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("Friends")
-                                .font(.headline)
-                            Spacer()
-                            ShareLink(
-                                item: URL(string: "https://apps.apple.com/app/duelfantasy")!,
-                                subject: Text("Join me on DuelFantasy!"),
-                                message: Text("Download DuelFantasy and compete with me in Pick'em and DFS! My username is \(profileName.isEmpty ? "Player" : profileName).")
-                            ) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "square.and.arrow.up")
-                                    Text("Invite")
-                                }
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Color(.systemGray5))
-                                .foregroundStyle(.primary)
-                                .clipShape(Capsule())
-                            }
-                            Button {
-                                Haptics.light()
-                                showAddFriend = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "person.badge.plus")
-                                    Text("Add")
-                                }
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(brandPurple)
+                            Circle()
+                                .fill(brandPurple)
+                                .frame(width: 72, height: 72)
+                            Text(String((profileName.isEmpty ? auth.userEmail : profileName).prefix(1)).uppercased())
+                                .font(.title.weight(.bold))
                                 .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                            }
                         }
-
-                        // Pending requests
-                        if !pendingRequests.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Friend Requests")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.orange)
-
-                                ForEach(pendingRequests, id: \.id) { request in
-                                    let senderName = requesterName(request)
-                                    HStack {
-                                        Text(senderName)
-                                            .font(.subheadline.weight(.medium))
-                                        Spacer()
-                                        Button("Accept") {
-                                            Haptics.medium()
-                                            respondToFriendRequest(request, accept: true)
-                                        }
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .background(brandPurple)
-                                        .foregroundStyle(.white)
-                                        .clipShape(Capsule())
-
-                                        Button("Decline") {
-                                            Haptics.light()
-                                            respondToFriendRequest(request, accept: false)
-                                        }
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .background(Color(.systemGray5))
-                                        .foregroundStyle(.primary)
-                                        .clipShape(Capsule())
-                                    }
-                                    .padding(.vertical, 2)
-                                    .disabled(socialInbox.workingIDs.contains(request.requesterID))
-                                    if let error = socialInbox.errors[request.requesterID] {
-                                        Text(error).font(.caption).foregroundStyle(.red)
-                                    }
-                                }
-                            }
-                            .padding(.bottom, 4)
+                        if avatarStore.isUploading {
+                            Circle()
+                                .fill(.black.opacity(0.4))
+                                .frame(width: 72, height: 72)
+                            ProgressView().tint(.white)
                         }
-
-                        // Accepted friends list
-                        if displayedFriends.isEmpty && pendingRequests.isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "person.2")
-                                    .font(.title3)
-                                    .foregroundStyle(.secondary)
-                                Text("No friends yet")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text("Tap \"Add\" to find players by username")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                        } else {
-                            // Header
-                            HStack {
-                                Text("#")
-                                    .frame(width: 24, alignment: .leading)
-                                Text("PLAYER")
-                                Spacer()
-                                // DFS has no win-loss record — the column is
-                                // pick'em-only and read "0-0" noise under the
-                                // DFS filter.
-                                if leaderboardGameFilter != .dfs && leaderboardGameFilter != .fantasy {
-                                    Text("W-L")
-                                        .frame(width: 65, alignment: .trailing)
-                                }
-                                Text(leaderboardTimeFrame == .allTime ? "RR" : "+/−")
-                                    .frame(width: 70, alignment: .trailing)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .opacity(0)
-                            }
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-
-                            ForEach(Array(displayedFriends.enumerated()), id: \.element.id) { index, friend in
-                                NavigationLink {
-                                    UserProfileView(profile: friend, accessToken: auth.accessToken ?? "")
-                                } label: {
-                                    HStack {
-                                        Text("\(index + 1)")
-                                            .font(.caption.weight(.medium).monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 24, alignment: .leading)
-                                        Text(friend.username)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        if leaderboardGameFilter != .dfs && leaderboardGameFilter != .fantasy {
-                                            Text("\(friend.wins)-\(friend.losses)")
-                                                .font(.caption.monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                                .frame(width: 65, alignment: .trailing)
-                                        }
-                                        if leaderboardTimeFrame == .allTime {
-                                            Text("\(friend.rrScore)")
-                                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.7)
-                                                .frame(width: 70, alignment: .trailing)
-                                        } else {
-                                            Text(friend.rrScore >= 0 ? "+\(friend.rrScore)" : "\(friend.rrScore)")
-                                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                                .foregroundStyle(friend.rrScore > 0 ? brandPurple : (friend.rrScore < 0 ? .red : .secondary))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.7)
-                                                .frame(width: 70, alignment: .trailing)
-                                        }
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 3)
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // Global Leaderboard
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Top 100")
-                                .font(.headline)
-                            Spacer()
-                            if isLoadingLeaderboard || (leaderboardTimeFrame != .allTime && isLoadingTimeFiltered) {
-                                ProgressView()
-                            }
-                        }
-
-                        if displayedLeaderboard.isEmpty {
-                            Text(leaderboardTimeFrame == .allTime
-                                 ? "No leaderboard data yet"
-                                 : "No activity this \(leaderboardTimeFrame == .weekly ? "week" : "month")")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                        } else {
-                            // Header
-                            HStack {
-                                Text("#")
-                                    .frame(width: 28, alignment: .leading)
-                                Text("PLAYER")
-                                Spacer()
-                                // DFS has no win-loss record — the column is
-                                // pick'em-only and read "0-0" noise under the
-                                // DFS filter.
-                                if leaderboardGameFilter != .dfs && leaderboardGameFilter != .fantasy {
-                                    Text("W-L")
-                                        .frame(width: 65, alignment: .trailing)
-                                }
-                                Text(leaderboardTimeFrame == .allTime ? "RR" : "+/−")
-                                    .frame(width: 70, alignment: .trailing)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .opacity(0)
-                            }
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-
-                            ForEach(Array(displayedLeaderboard.enumerated()), id: \.element.id) { index, profile in
-                                let isMe = profile.id == auth.userID
-                                if isMe {
-                                    leaderboardRow(index: index, profile: profile, isMe: true)
-                                } else {
-                                    NavigationLink {
-                                        UserProfileView(profile: profile, accessToken: auth.accessToken ?? "")
-                                    } label: {
-                                        leaderboardRow(index: index, profile: profile, isMe: false)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // Preferences
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Preferences")
-                            .font(.headline)
-                        Toggle(isOn: $pickemSimpleMode) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Simple Pick'em")
-                                    .font(.subheadline.weight(.medium))
-                                Text("Show only match winners — hides margins, totals, and player props")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(brandPurple)
-                        Toggle(isOn: $darkMode) {
-                            Text("Dark Mode")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .tint(brandPurple)
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // Sign out
-                    Button {
-                        Haptics.medium()
-                        Task {
-                            await auth.signOut()
-                            clearLocalUserData()
-                        }
-                    } label: {
-                        Text("Sign Out")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color.chip)
-                            .foregroundStyle(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
-                    // Delete account (Apple App Review 5.1.1(v) requires
-                    // an in-app deletion path for any app that supports
-                    // account creation).
-                    deleteAccountSection
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .background(appBackground.ignoresSafeArea())
-            .navigationTitle("Profile")
-            .alert("Delete Account?", isPresented: $showDeleteAccountConfirm) {
-                Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) {
-                    Task {
-                        isDeletingAccount = true
-                        let ok = await auth.deleteAccount()
-                        isDeletingAccount = false
-                        if ok {
-                            clearLocalUserData()
-                        } else {
-                            deleteAccountError = auth.errorMessage ?? "Couldn't delete account. Please try again."
-                        }
+                        // Camera badge in the corner to signal it's editable.
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(brandPurple)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .offset(x: 26, y: 26)
                     }
                 }
-            } message: {
-                Text("This permanently removes your account, profile, picks, DFS entries, and stats. This cannot be undone.")
-            }
-            .alert("Couldn't Delete Account", isPresented: Binding(
-                get: { deleteAccountError != nil },
-                set: { if !$0 { deleteAccountError = nil } }
-            )) {
-                Button("OK", role: .cancel) { deleteAccountError = nil }
-            } message: {
-                Text(deleteAccountError ?? "")
-            }
-            .task(id: auth.userID) {
-                guard let userID = auth.userID, let token = auth.accessToken else { return }
-                await avatarStore.refresh(userID: userID, token: token)
-            }
-            .task {
-                if let userID = auth.userID, let token = auth.accessToken {
-                    Task {
-                        async let bestBall = ProfileFantasyLeagues.loadBestBall(userID: userID, accessToken: token)
-                        async let survivor = ProfileFantasyLeagues.loadSurvivor(userID: userID, accessToken: token)
-                        if let rows = await bestBall { myBestBallRows = rows }
-                        if let rows = await survivor { mySurvivorRows = rows }
-                    }
+                .id(auth.userID)
+                .accessibilityLabel("Change profile photo")
+                .onChange(of: avatarPickerItem) { _, newItem in
+                    guard let newItem, let token = auth.accessToken,
+                          let operation = avatarStore.beginUpload(for: auth.userID) else { return }
+                    Task { await handleAvatarSelection(newItem, operation: operation, token: token) }
                 }
-                await loadLeaderboardAndFriends()
-                // This .task refires on EVERY Profile tab visit; the heavy
-                // work below (stale-probe + full 13-sport history fetch +
-                // settlement) was re-running each time — server load plus
-                // minutes of visible RR/history churn after tab-hopping.
-                // In-memory state is already current between passes, so
-                // once per 3 minutes is plenty.
-                guard Date().timeIntervalSince(lastProfileHeavySync) >= 180 else { return }
-                lastProfileHeavySync = Date()
-                // Quick check: if this user has zero server DFS results but local
-                // history has entries, wipe the stale data (from a previous account).
-                await cleanStaleLocalDFSHistory()
-                // Refresh the fantasy ledger + Tiers/Bracket result rows so
-                // the Fantasy Results card and the Fantasy RR bucket are
-                // current even if the user never opened the Fantasy tab.
-                await bestBallViewModel.loadMyLeagues()
-                // Sync DFS history from server for EVERY sport. Run in
-                // parallel so the user sees one update instead of the RR
-                // number ratcheting through 10 intermediate states. Each
-                // VM only fetches results matching its own sport prefix
-                // and writes to its own `dfsHistoryData` — the unified
-                // RR + Contests page already merge across VMs via the
-                // canonical-owner filter, so we don't need to fan the
-                // updated blob back to every other VM during the sync.
-                // Include ncaam + wnba: this merge writes the FileBlob via
-                // syncHistoryData, so it must carry the WNBA/NCAAM VMs or it
-                // can never capture their freshly-settled rows into the shared
-                // blob (and the contest cards keep flashing in/out).
-                let allDFSVMs: [DFSViewModel] = [
-                    dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-                    eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-                    ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-                    ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-                ]
-                if let userID = auth.userID, let token = auth.accessToken {
-                    await DFSViewModel.syncAllSportsHistoryFromServer(
-                        vms: allDFSVMs, userID: userID, accessToken: token,
-                        onMergedHistory: { blob in
-                            syncHistoryData(blob)
-                        }
-                    )
-                }
-                // Also run settlement so stale active picks get resolved
-                if Date().timeIntervalSince(lastGlobalSettlement) >= 60 {
-                    await reconcileAllPicks()
-                    lastGlobalSettlement = Date()
-                }
+                .alert("Profile Photo", isPresented: Binding(
+                    get: { avatarStore.uploadError != nil },
+                    set: { if !$0 { avatarStore.clearUploadError() } }
+                ), actions: {
+                    Button("OK", role: .cancel) {}
+                }, message: {
+                    Text(avatarStore.uploadError ?? "")
+                })
             }
-            .sheet(isPresented: $showAddFriend) {
-                addFriendSheet
+
+            // Stats grid
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                profileStatCard(title: "Record", value: "\(wins)-\(losses)", icon: "chart.bar.fill", color: .blue)
+                profileStatCard(title: "Win Rate", value: "\(winRate)%", icon: "percent", color: .purple)
+                profileStatCard(title: "DFS Played", value: "\(dfsViewModel.dfsHistory.count)", icon: "person.3.fill", color: .orange)
+                profileStatCard(
+                    title: "Best Rank",
+                    value: dfsViewModel.dfsHistory.map { $0.rank }.min().map { "#\($0)" } ?? "-",
+                    icon: "star.fill",
+                    color: .yellow
+                )
             }
-            .sheet(item: $selectedDFSResult) { result in
-                dfsResultDetailSheet(result)
+
+            Button { Haptics.light(); showAddFriend = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.2.fill")
+                    Text("Find friends. Start a rivalry.")
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right")
+                }.padding(.horizontal, 16)
+            }.buttonStyle(DuelPrimaryButtonStyle())
+
+            // Analytics
+            NavigationLink {
+                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
+            } label: {
+                HStack {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                        .foregroundStyle(brandPurple)
+                    Text("Analytics")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .profileSurface()
             }
         }
+    }
+
+    private var profilePickemHistory: some View {
+        VStack(spacing: 16) {
+            // Pick'em Activity
+            VStack(alignment: .leading, spacing: 10) {
+                ProfileSectionTitle(title: "Pick'em", icon: "checkmark.seal.fill", subtitle: "Your picks & recent results")
+
+                // Live picks — filter out resolved picks, then deduplicate by display name
+                // (same real-world match can have different IDs: espn- vs odds-)
+                let rawActivePicks = picksByMatch.filter { !resolvedMatches.contains($0.key) }
+                var seenActiveNames = Set<String>()
+                // Build set of recently settled display names so we can suppress
+                // duplicate IDs for the same game that weren't marked resolved.
+                // Only use the 20 most recent to avoid suppressing rematches.
+                let recentResultNames = Set(predictionHistory.prefix(20).map(\.matchName))
+                let activePicks: [(id: String, team: String, displayName: String, isLive: Bool, dateLabel: String, rrLabel: String)] = rawActivePicks
+                    .sorted(by: { $0.key < $1.key }) // espn- sorts before odds-
+                    .compactMap { matchID, team in
+                        let match = knownMatchesByID[matchID]
+                        let rawDisplayName = match.map { matchDisplayName(for: $0) }
+                            ?? pickDetails[matchID]?.matchName
+                            ?? matchID
+                        // If we can't resolve the match to a real display name,
+                        // use the picked team name as a fallback so it stays visible.
+                        let displayName: String
+                        if rawDisplayName.hasPrefix("odds-") || rawDisplayName.hasPrefix("espn-") {
+                            displayName = team
+                        } else {
+                            displayName = rawDisplayName
+                        }
+                        // Skip if this game was recently settled under a different ID
+                        // (duplicate from odds-/espn- dedup that wasn't cleaned up).
+                        // Only suppress if we can confirm the match is actually finished
+                        // (state == "post"). Default to keeping the pick visible if we
+                        // can't verify — avoids hiding valid picks for same-name rematches
+                        // or when the match data isn't in knownMatchesByID.
+                        if recentResultNames.contains(displayName) {
+                            let isConfirmedFinished = match?.state == "post"
+                            if isConfirmedFinished {
+                                return nil
+                            }
+                        }
+                        // Skip duplicates (same game, different ID)
+                        guard seenActiveNames.insert(displayName).inserted else { return nil }
+                        let isLive = match?.state == "in"
+                        // Format date label (e.g. "4/19")
+                        let dateLabel: String = {
+                            let startDate = match?.startsAt ?? pickDetails[matchID]?.startsAt
+                            guard let startDate else { return "" }
+                            let cal = Calendar.current
+                            let month = cal.component(.month, from: startDate)
+                            let day = cal.component(.day, from: startDate)
+                            return "\(month)/\(day)"
+                        }()
+                        // What's at stake: from the live match option if
+                        // present, else the persisted pick detail.
+                        let option = match?.options.first(where: { $0.team == team })
+                        let gainRR = option?.gainRR ?? pickDetails[matchID]?.gainRR
+                        let lossRR = option?.lossRR ?? pickDetails[matchID]?.lossRR
+                        let rrLabel: String = {
+                            guard let gainRR, let lossRR else { return "" }
+                            return "+\(gainRR) / -\(lossRR)"
+                        }()
+                        return (id: matchID, team: team, displayName: displayName, isLive: isLive, dateLabel: dateLabel, rrLabel: rrLabel)
+                    }
+                if !activePicks.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("ACTIVE PICKS · \(activePicks.count)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.orange)
+
+                        ForEach(showAllActiveProfilePicks ? activePicks : Array(activePicks.prefix(4)), id: \.id) { pick in
+                            ProfilePickHistoryRow(title: pick.displayName, pick: friendlyPickLabel(pick.team),
+                                                  date: pick.dateLabel, status: pick.isLive ? .live : .upcoming,
+                                                  rrDetail: pick.rrLabel)
+                            if pick.id != (showAllActiveProfilePicks ? activePicks.last?.id : activePicks.prefix(4).last?.id) { Divider() }
+                        }
+                        if activePicks.count > 4 {
+                            Button { Haptics.light(); showAllActiveProfilePicks.toggle() } label: {
+                                ProfileMoreLabel(title: showAllActiveProfilePicks ? "Show fewer active picks" : "View all \(activePicks.count) active picks")
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+
+                // Recent results
+                if !predictionHistory.isEmpty {
+                    if !activePicks.isEmpty {
+                        Divider()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("RECENT RESULTS")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+
+                        ForEach(predictionHistory.prefix(5)) { record in
+                            ProfilePickHistoryRow(title: record.matchName, pick: friendlyPickLabel(record.pickedTeam),
+                                date: record.loggedAt.formatted(.dateTime.month(.abbreviated).day()),
+                                status: record.rrDelta > 0 ? .won : record.rrDelta < 0 ? .lost : .settled, rrChange: record.rrDelta)
+                            if record.id != predictionHistory.prefix(5).last?.id { Divider() }
+                        }
+
+                        if predictionHistory.count > 3 {
+                            NavigationLink {
+                                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
+                            } label: {
+                                ProfileMoreLabel(title: "View all picks")
+                            }
+                        }
+                    }
+                }
+
+                if activePicks.isEmpty && predictionHistory.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: "sportscourt")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                        Text("No picks yet")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+            }
+            .profileSurface()
+        }
+    }
+
+    private var profileDFSHistory: some View {
+        VStack(spacing: 16) {
+            // DFS Results
+            VStack(alignment: .leading, spacing: 10) {
+                ProfileSectionTitle(title: "DFS", icon: "person.3.fill", subtitle: "Your contest finishes", count: dfsViewModel.dfsHistory.count)
+
+                if dfsViewModel.dfsHistory.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "person.3")
+                            .font(.title3)
+                            .foregroundStyle(.tertiary)
+                        Text("No DFS results yet")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                } else {
+                    ForEach(dfsViewModel.dfsHistory.prefix(6)) { result in
+                        Button {
+                            Haptics.light()
+                            // If this is today's tournament, switch to DFS tab
+                            if result.tournamentTitle == dfsViewModel.tournament?.title {
+                                selectedTab = 1
+                            } else {
+                                selectedDFSResult = result
+                            }
+                        } label: {
+                            ProfileContestHistoryRow(title: result.tournamentTitle,
+                                category: ProfileResultStyle.sport(result.tournamentId), rank: result.rank,
+                                total: result.totalEntries, points: result.lineupPoints, date: result.loggedAt,
+                                rrChange: result.rrDelta,
+                                detail: result.lineupNumber.map { "Lineup \($0)" }, showsChevron: true)
+                        }
+                        .buttonStyle(.plain)
+                        if result.id != dfsViewModel.dfsHistory.prefix(6).last?.id {
+                            Divider()
+                        }
+                    }
+
+                    if dfsViewModel.dfsHistory.count > 3 {
+                        NavigationLink {
+                            AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 1)
+                        } label: {
+                            ProfileMoreLabel(title: "View all DFS results")
+                        }
+                    }
+                }
+            }
+            .profileSurface()
+        }
+    }
+
+    private var profileFantasyHistory: some View {
+        VStack(spacing: 16) {
+            // Fantasy Results (Best Ball, Survivor, Tiers, Brackets) with RR
+            VStack(alignment: .leading, spacing: 10) {
+                ProfileSectionTitle(title: "Fantasy", icon: "star.circle.fill", subtitle: "Leagues, brackets & tiers")
+
+                ProfileFantasyLeagueRows(bestBall: Array(myBestBallRows.prefix(5)), survivor: mySurvivorRows)
+                if !(myBestBallRows.isEmpty && mySurvivorRows.isEmpty) && !bestBallViewModel.fantasyPastRows.isEmpty {
+                    Divider()
+                }
+
+                if bestBallViewModel.fantasyPastRows.isEmpty && myBestBallRows.isEmpty && mySurvivorRows.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "trophy")
+                            .font(.title3)
+                            .foregroundStyle(.tertiary)
+                        Text("No fantasy results yet")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Settled brackets, tiers, and leagues will appear here")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                } else if !bestBallViewModel.fantasyPastRows.isEmpty {
+                    let rows = bestBallViewModel.fantasyPastRows.prefix(5)
+                    ForEach(rows) { result in
+                        ProfileContestHistoryRow(title: result.tournamentTitle, category: "Fantasy",
+                            rank: result.rank, total: result.totalEntries, points: result.lineupPoints,
+                            date: result.loggedAt, rrChange: result.rrDelta)
+                        if result.id != rows.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+                if !myBestBallRows.isEmpty || !mySurvivorRows.isEmpty || !bestBallViewModel.fantasyPastRows.isEmpty {
+                    NavigationLink {
+                        AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 2)
+                    } label: { ProfileMoreLabel(title: "View all fantasy results") }
+                }
+            }
+            .profileSurface()
+        }
+    }
+
+    private var profileSettings: some View {
+        VStack(spacing: 16) {
+            // Preferences
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Preferences")
+                    .font(.headline)
+                Toggle(isOn: $pickemSimpleMode) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Simple Pick'em")
+                            .font(.subheadline.weight(.medium))
+                        Text("Show only match winners — hides margins, totals, and player props")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .tint(brandPurple)
+                Toggle(isOn: $darkMode) {
+                    Text("Dark Mode")
+                        .font(.subheadline.weight(.medium))
+                }
+                .tint(brandPurple)
+            }
+            .profileSurface()
+
+            // Sign out
+            Button {
+                Haptics.medium()
+                Task {
+                    await auth.signOut()
+                    clearLocalUserData()
+                }
+            } label: {
+                Text("Sign Out")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.chip)
+                    .foregroundStyle(.red)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            // Delete account (Apple App Review 5.1.1(v) requires
+            // an in-app deletion path for any app that supports
+            // account creation).
+            deleteAccountSection
+        }
+    }
+
+    private var profileRankings: some View {
+        VStack(spacing: 16) {
+            HStack {
+                DuelSectionHeading(title: "Leaderboards", subtitle: "See where you and your friends stand.")
+                Menu {
+                    Picker("Time frame", selection: $leaderboardTimeFrame) {
+                        ForEach(LeaderboardTimeFrame.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(leaderboardTimeFrame.rawValue)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(DuelStyle.purple)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(Color.card, in: Capsule())
+                }.accessibilityLabel("Time frame: \(leaderboardTimeFrame.rawValue)")
+            }
+            DuelSegmentedControl(options: LeaderboardGameFilter.allCases, selection: $leaderboardGameFilter) { $0.rawValue }
+            let mine = displayedLeaderboard.first { $0.id.lowercased() == auth.userID?.lowercased() }
+            let myRank = displayedLeaderboard.firstIndex { $0.id.lowercased() == auth.userID?.lowercased() }.map { $0 + 1 }
+            ProfileRankingSummary(rank: myRank, score: mine?.rrScore,
+                mode: leaderboardGameFilter == .all ? "All modes" : leaderboardGameFilter.rawValue,
+                period: leaderboardTimeFrame.rawValue,
+                scoreIsChange: leaderboardTimeFrame != .allTime, isLoading: profileRankingsLoading)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    ProfileSectionTitle(title: "Friends", icon: "person.2.fill", count: displayedFriends.count)
+                    ShareLink(item: URL(string: "https://apps.apple.com/app/duelfantasy")!,
+                        subject: Text("Join me on DuelFantasy!"),
+                        message: Text("Download DuelFantasy and compete with me in Pick'em and DFS! My username is \(profileName.isEmpty ? "Player" : profileName).")) {
+                        Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.semibold))
+                            .frame(width: 40, height: 44).background(DuelStyle.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                    }.accessibilityLabel("Invite friends to DuelFantasy")
+                    Button { Haptics.light(); showAddFriend = true } label: {
+                        Image(systemName: "person.badge.plus").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white).frame(width: 40, height: 44)
+                            .background(DuelStyle.logoPurple, in: RoundedRectangle(cornerRadius: 12))
+                    }.accessibilityLabel("Add friend")
+                }
+                if !pendingRequests.isEmpty {
+                    Text("FRIEND REQUESTS").font(.caption2.weight(.heavy)).foregroundStyle(DuelStyle.purple)
+                    ForEach(pendingRequests, id: \.id) { request in
+                        HStack(spacing: 10) {
+                            DuelAvatar(name: requesterName(request), size: 32,
+                                url: socialInbox.profiles[request.requesterID.lowercased()]?.avatarUrl.flatMap(URL.init(string:)))
+                            Text(requesterName(request)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button("Accept") { Haptics.medium(); respondToFriendRequest(request, accept: true) }
+                                .font(.caption.weight(.bold)).padding(.horizontal, 12).frame(minHeight: 44)
+                                .foregroundStyle(.white).background(DuelStyle.logoPurple, in: Capsule())
+                            Button { Haptics.light(); respondToFriendRequest(request, accept: false) } label: {
+                                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 36, height: 44)
+                            }.accessibilityLabel("Decline \(requesterName(request))’s friend request")
+                        }
+                        .disabled(socialInbox.workingIDs.contains(request.requesterID))
+                        if let error = socialInbox.errors[request.requesterID] {
+                            Text(error).font(.caption).foregroundStyle(.red)
+                        }
+                    }
+                    Divider()
+                }
+                if displayedFriends.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("Build your circle").font(.subheadline.weight(.bold))
+                        Text("Add friends to compare results and climb the rankings together.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button { showAddFriend = true } label: { ProfileMoreLabel(title: "Find a friend") }
+                    }.padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 2) {
+                        ForEach(Array(displayedFriends.enumerated()), id: \.element.id) { index, friend in
+                            NavigationLink {
+                                UserProfileView(profile: friend, accessToken: auth.accessToken ?? "")
+                            } label: {
+                                ProfileStandingRow(rank: index + 1, profile: friend,
+                                    showsRecord: leaderboardGameFilter == .all || leaderboardGameFilter == .pickem,
+                                    scoreIsChange: leaderboardTimeFrame != .allTime)
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, -6)
+                }
+            }.profileSurface()
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    ProfileSectionTitle(title: "Top 100", icon: "trophy.fill", subtitle: "The DuelFantasy community")
+                    if profileRankingsLoading { ProgressView().accessibilityLabel("Loading leaderboard") }
+                }
+                if displayedLeaderboard.isEmpty {
+                    Text(profileRankingsLoading ? "Loading players…" : "No ranked activity for these filters yet.")
+                        .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 20)
+                } else {
+                    LazyVStack(spacing: 2) {
+                        ForEach(Array(displayedLeaderboard.enumerated()), id: \.element.id) { index, profile in
+                            let isMe = profile.id.lowercased() == auth.userID?.lowercased()
+                            if isMe { leaderboardRow(index: index, profile: profile, isMe: true) }
+                            else {
+                                NavigationLink {
+                                    UserProfileView(profile: profile, accessToken: auth.accessToken ?? "")
+                                } label: { leaderboardRow(index: index, profile: profile, isMe: false) }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }.padding(.horizontal, -6)
+                }
+            }.profileSurface()
+        }
+        .onChange(of: leaderboardGameFilter) { _, _ in
+            if leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime { Task { await loadTimeFilteredLeaderboard() } }
+        }
+        .onChange(of: leaderboardTimeFrame) { _, _ in
+            if leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime { Task { await loadTimeFilteredLeaderboard() } }
+        }
+    }
+
+    private var profileRankingsLoading: Bool {
+        isLoadingLeaderboard || ((leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime) && isLoadingTimeFiltered)
     }
 
     // MARK: - DFS Result Detail Sheet
@@ -2543,7 +2379,7 @@ struct ContentView: View {
                                 Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
                                     .font(.title.weight(.bold).monospacedDigit())
                                     .foregroundStyle(result.rrDelta >= 0 ? Color(red: 0.4, green: 1.0, blue: 0.5) : Color(red: 1.0, green: 0.5, blue: 0.5))
-                                Text("delta")
+                                Text("change")
                                     .font(.caption2)
                                     .foregroundStyle(.white.opacity(0.6))
                             }
@@ -2551,17 +2387,8 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(24)
-                    .background(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.10, green: 0.12, blue: 0.22),
-                                Color(red: 0.15, green: 0.20, blue: 0.35)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .background(DuelHeroBackground())
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
                     .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
 
                     // Details card
@@ -2712,41 +2539,9 @@ struct ContentView: View {
     }
 
     private func leaderboardRow(index: Int, profile: LeaderboardProfile, isMe: Bool) -> some View {
-        HStack {
-            Text("\(index + 1)")
-                .font(.caption.weight(.medium).monospacedDigit())
-                .foregroundStyle(index < 3 ? Color(red: 0.95, green: 0.78, blue: 0.20) : .secondary)
-                .frame(width: 28, alignment: .leading)
-            Text(profile.username)
-                .font(.subheadline.weight(isMe ? .bold : .medium))
-                .foregroundStyle(isMe ? brandPurple : .primary)
-            Spacer()
-            if leaderboardGameFilter != .dfs && leaderboardGameFilter != .fantasy {
-                Text("\(profile.wins)-\(profile.losses)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 65, alignment: .trailing)
-            }
-            Group {
-                if leaderboardTimeFrame == .allTime {
-                    Text("\(profile.rrScore)")
-                        .foregroundStyle(isMe ? brandPurple : .primary)
-                } else {
-                    Text(profile.rrScore >= 0 ? "+\(profile.rrScore)" : "\(profile.rrScore)")
-                        .foregroundStyle(profile.rrScore > 0 ? brandPurple : (profile.rrScore < 0 ? .red : .secondary))
-                }
-            }
-            .font(.subheadline.weight(.semibold).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(width: 70, alignment: .trailing)
-            Image(systemName: "chevron.right")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .opacity(isMe ? 0 : 1)
-        }
-        .padding(.vertical, 3)
-        .background(isMe ? brandPurple.opacity(0.08) : .clear)
+        ProfileStandingRow(rank: index + 1, profile: profile, isMe: isMe,
+            showsRecord: leaderboardGameFilter == .all || leaderboardGameFilter == .pickem,
+            scoreIsChange: leaderboardTimeFrame != .allTime)
     }
 
     // MARK: - Time-Filtered Leaderboard

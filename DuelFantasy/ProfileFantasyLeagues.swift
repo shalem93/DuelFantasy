@@ -175,145 +175,23 @@ struct ProfileFantasyLeagueRows: View {
     let bestBall: [BestBallProfileRow]
     let survivor: [SurvivorProfileRow]
 
-    private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
-    }
-
     var body: some View {
-        // Best Ball leagues first — completed go on top.
         ForEach(bestBall) { row in
-            HStack {
-                Image(systemName: "trophy.fill")
-                    .font(.caption)
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text("BB \(row.sport)")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(brandPurple.opacity(0.15))
-                            .foregroundStyle(brandPurple)
-                            .clipShape(Capsule())
-                        Text(row.title)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                        if !row.isCompleted {
-                            Text("Active")
-                                .font(.system(size: 9, weight: .bold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.green.opacity(0.15))
-                                .foregroundStyle(.green)
-                                .clipShape(Capsule())
-                        }
-                    }
-                    HStack(spacing: 4) {
-                        if row.totalMembers > 0 {
-                            Text("#\(row.rank) of \(row.totalMembers)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                        } else {
-                            Text("#\(row.rank)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                        }
-                        if row.totalPoints > 0 {
-                            Text("•")
-                                .foregroundStyle(.tertiary)
-                            Text(String(format: "%.1f pts", row.totalPoints))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if let date = row.endedAt {
-                        Text(date.formatted(date: .abbreviated, time: .omitted))
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                Spacer()
-                fantasyRRColumn(fee: row.entryFee, net: row.rrNet)
-            }
-            .padding(.vertical, 2)
+            ProfileContestHistoryRow(title: row.title, category: row.sport,
+                rank: row.rank, total: row.totalMembers, points: row.totalPoints,
+                date: row.endedAt, rrChange: row.rrNet,
+                detail: row.entryFee > 0 ? "\(row.entryFee) RR entry" : "Free entry",
+                status: row.isCompleted ? "Best Ball · Final" : "Best Ball · Active", isActive: !row.isCompleted)
+            if row.id != bestBall.last?.id || !survivor.isEmpty { Divider() }
         }
-
         ForEach(survivor) { row in
-            HStack {
-                Image(systemName: "football.fill")
-                    .font(.caption)
-                    .foregroundStyle(brandPurple)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text("NFL SURVIVOR")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(brandPurple.opacity(0.15))
-                            .foregroundStyle(brandPurple)
-                            .clipShape(Capsule())
-                        Text("\(row.fee) RR Pool")
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                        if row.isFinal && row.isWinner {
-                            Text("Won")
-                                .font(.system(size: 9, weight: .bold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.yellow.opacity(0.2))
-                                .foregroundStyle(.orange)
-                                .clipShape(Capsule())
-                        } else if !row.isFinal && row.eliminatedWeek == nil {
-                            Text("Alive")
-                                .font(.system(size: 9, weight: .bold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.green.opacity(0.15))
-                                .foregroundStyle(.green)
-                                .clipShape(Capsule())
-                        }
-                    }
-                    HStack(spacing: 4) {
-                        Text("#\(row.rank) of \(row.totalEntries)")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                        if let week = row.eliminatedWeek {
-                            Text("•")
-                                .foregroundStyle(.tertiary)
-                            Text("Out Week \(week)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Text("\(String(SurvivorSeason.year)) season")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
-                Spacer()
-                fantasyRRColumn(fee: row.fee, net: row.rrNet)
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    /// Right-hand RR for a Fantasy Results row: the net once the league is
-    /// settled (with its buy-in underneath), otherwise the buy-in at stake.
-    private func fantasyRRColumn(fee: Int, net: Int?) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            if let net {
-                Text("\(net >= 0 ? "+" : "")\(net)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(net >= 0 ? .green : .red)
-                Text(fee > 0 ? "\(fee) RR entry" : "Free")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-            } else {
-                Text(fee > 0 ? "\(fee) RR" : "Free")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(brandPurple)
-                Text(fee > 0 ? "entry" : "no RR")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-            }
+            ProfileContestHistoryRow(title: "\(String(SurvivorSeason.year)) NFL Survivor", category: "NFL",
+                rank: row.rank, total: row.totalEntries, points: 0,
+                rrChange: row.rrNet, detail: row.fee > 0 ? "\(row.fee) RR entry" : "Free entry",
+                status: row.isFinal && row.isWinner ? "Winner"
+                    : row.eliminatedWeek.map { "Out · Week \($0)" } ?? (row.isFinal ? "Final" : "Still in"),
+                isActive: !row.isFinal && row.eliminatedWeek == nil, showsPoints: false)
+            if row.id != survivor.last?.id { Divider() }
         }
     }
 }
