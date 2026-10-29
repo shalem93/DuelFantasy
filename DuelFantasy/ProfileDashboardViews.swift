@@ -17,10 +17,11 @@ enum ProfileHistoryCategory: String, CaseIterable {
 
 struct ProfilePageTabs: View {
     @Binding var selection: ProfilePage
+    var pages: [ProfilePage] = ProfilePage.allCases
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(ProfilePage.allCases, id: \.self) { page in
+            ForEach(pages, id: \.self) { page in
                 Button { Haptics.light(); selection = page } label: {
                     VStack(spacing: 8) {
                         HStack(spacing: 6) {
@@ -62,7 +63,7 @@ struct ProfileSectionTitle: View {
     var count: Int? = nil
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).font(.subheadline.weight(.bold))
+            Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .foregroundStyle(DuelStyle.purple)
                 .frame(width: 34, height: 34)
                 .background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
@@ -176,15 +177,15 @@ struct ProfileContestHistoryRow: View {
 }
 
 enum ProfilePickStatus {
-    case live, upcoming, won, lost, settled
+    case active, live, upcoming, won, lost, settled
     var label: String {
-        switch self { case .live: "Live"; case .upcoming: "Upcoming"; case .won: "Won"; case .lost: "Lost"; case .settled: "Settled" }
+        switch self { case .active: "Active"; case .live: "Live"; case .upcoming: "Upcoming"; case .won: "Won"; case .lost: "Lost"; case .settled: "Settled" }
     }
     var color: Color {
-        switch self { case .live: .red; case .upcoming: DuelStyle.purple; case .won: ProfileResultStyle.positive; case .lost: ProfileResultStyle.negative; case .settled: .secondary }
+        switch self { case .active: .orange; case .live: .red; case .upcoming: DuelStyle.purple; case .won: ProfileResultStyle.positive; case .lost: ProfileResultStyle.negative; case .settled: .secondary }
     }
     var icon: String {
-        switch self { case .live: "dot.radiowaves.left.and.right"; case .upcoming: "clock"; case .won: "checkmark"; case .lost: "xmark"; case .settled: "minus" }
+        switch self { case .active: "clock"; case .live: "dot.radiowaves.left.and.right"; case .upcoming: "clock"; case .won: "checkmark"; case .lost: "xmark"; case .settled: "minus" }
     }
 }
 

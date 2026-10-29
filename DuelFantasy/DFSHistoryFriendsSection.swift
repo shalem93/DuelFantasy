@@ -4,19 +4,21 @@ struct DFSHistoryFriendsSection<Lineup: View>: View {
     let viewModel: DFSViewModel
     let tournamentID: String
     var refreshID: Int = 0
+    var preferStoredRanks = false
     @ViewBuilder var lineup: (DFSTournamentResultRecord) -> Lineup
     @State private var store: DFSHistoryFriendsStore
     @State private var expanded: Set<String> = []
 
-    init(viewModel: DFSViewModel, tournamentID: String, refreshID: Int = 0,
+    init(viewModel: DFSViewModel, tournamentID: String, refreshID: Int = 0, preferStoredRanks: Bool = false,
          store: DFSHistoryFriendsStore? = nil, @ViewBuilder lineup: @escaping (DFSTournamentResultRecord) -> Lineup) {
         self.viewModel = viewModel; self.tournamentID = tournamentID; self.refreshID = refreshID; self.lineup = lineup
+        self.preferStoredRanks = preferStoredRanks
         _store = State(initialValue: store ?? DFSHistoryFriendsStore())
     }
 
     private var records: [DFSTournamentResultRecord] { viewModel.pastTournamentResultRecords }
     private var rows: [DFSHistoryFriendResult] {
-        DFSHistoryFriends.rows(tournamentID: tournamentID, friends: store.friends, records: records, entries: store.entries)
+        DFSHistoryFriends.rows(tournamentID: tournamentID, friends: store.friends, records: records, entries: store.entries, preferStoredRanks: preferStoredRanks)
     }
     private var loadKey: Int {
         var hash = Hasher()

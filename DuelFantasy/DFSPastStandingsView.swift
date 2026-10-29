@@ -3,11 +3,23 @@ import SwiftUI
 struct DFSPastStandingsView: View {
     @Bindable var viewModel: DFSViewModel
     let result: DFSResult
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// Profile archives supply a specific entry and a read-only refresh.
+    /// The signed-in viewer remains the owner of the friends context.
+    var archivedEntryID: String? = nil
+    var archivedEntryName: String? = nil
+    var archiveError: String? = nil
+    var refreshArchive: (() async -> Void)? = nil
+
+    private var archivedRecord: DFSTournamentResultRecord? {
+        guard let archivedEntryID else { return nil }
+        return viewModel.pastTournamentResultRecords.first { $0.id == archivedEntryID }
+    }
 
     /// Live result: re-reads from dfsHistory after sync repairs lineupNumber.
     /// Falls back to the original result if no match is found.
     private var liveResult: DFSResult {
-        guard let tid = result.tournamentId else { return result }
+        guard archivedEntryID == nil, result.tournamentId != nil else { return result }
         // Find the matching entry in the live history by ID first, then by tournamentId + lineupNumber
         if let match = viewModel.dfsHistory.first(where: { $0.id == result.id }) {
             return match
@@ -94,6 +106,9 @@ struct DFSPastStandingsView: View {
     /// Find the specific leaderboard entry for the current result's lineup.
     /// Uses lineup number from liveResult (which may have been repaired by sync).
     private var matchedUserEntry: DFSLeaderboardEntry? {
+        if archivedEntryID != nil {
+            return viewModel.pastTournamentLeaderboard.first { $0.id == result.id }
+        }
         let userEntries = viewModel.pastTournamentLeaderboard.filter { $0.isCurrentUser }
         guard userEntries.count > 1 else { return userEntries.first }
         let r = liveResult
@@ -158,13 +173,14 @@ struct DFSPastStandingsView: View {
         let title = result.tournamentTitle
         guard title.hasPrefix("Single Game:") else { return title }
         // If the user's lineup has != 6 players, it wasn't actually a single-game slate
-        if let userRecord = viewModel.pastTournamentResultRecords.first(where: { $0.isCurrentUser }),
+        if let userRecord = archivedRecord ?? viewModel.pastTournamentResultRecords.first(where: { $0.isCurrentUser }),
            userRecord.lineupPlayerIDs.count != 6 {
             return "Free Tournament of the Day"
         }
         return title
     }
     private var displayRRDelta: Int {
+        if archivedEntryID != nil { return archivedRecord?.rrDelta ?? result.rrDelta }
         let userRecords = viewModel.pastTournamentResultRecords.filter { $0.isCurrentUser }
         let r = liveResult
         guard userRecords.count > 1 else { return userRecords.first?.rrDelta ?? r.rrDelta }
@@ -198,11 +214,20 @@ struct DFSPastStandingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 resultHeader
+                if let archiveError {
+                    HStack(spacing: 10) {
+                        Text(archiveError).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Retry") { Task { await refreshArchive?() } }.font(.caption.weight(.bold))
+                    }.profileSurface()
+                }
                 if let tournamentID = result.tournamentId {
-                    DFSHistoryFriendsSection(viewModel: viewModel, tournamentID: tournamentID, refreshID: friendsRefreshID) { record in
+                    DFSHistoryFriendsSection(viewModel: viewModel, tournamentID: tournamentID, refreshID: friendsRefreshID,
+                        preferStoredRanks: archivedEntryID != nil && viewModel.pastTournamentLeaderboard.count < displayTotalEntries) { record in
                         expandedLineup(record: record)
                     }
                 }
+                if let record = archivedRecord { archivedLineupSection(record) }
                 leaderboardSection
             }
             .padding(.horizontal, 16)
@@ -217,7 +242,9 @@ struct DFSPastStandingsView: View {
         }
         .task(id: result.tournamentId) {
             if let tournamentId = result.tournamentId {
-                await viewModel.loadPastTournamentStandings(tournamentId: tournamentId)
+                if archivedEntryID == nil {
+                    await viewModel.loadPastTournamentStandings(tournamentId: tournamentId)
+                }
                 rebuildCachesIfNeeded()
                 await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
                 if tournamentId.hasPrefix("nfl-") || tournamentId.hasPrefix("cfb-") {
@@ -231,7 +258,8 @@ struct DFSPastStandingsView: View {
         }
         .pullToRefresh {
             if let tournamentId = result.tournamentId {
-                await viewModel.loadPastTournamentStandings(tournamentId: tournamentId, forceRefresh: true)
+                if archivedEntryID != nil { await refreshArchive?() }
+                else { await viewModel.loadPastTournamentStandings(tournamentId: tournamentId, forceRefresh: true) }
                 rebuildCachesIfNeeded()
                 friendsRefreshID += 1
                 await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
@@ -240,6 +268,46 @@ struct DFSPastStandingsView: View {
         .onChange(of: standingsDataVersion) {
             rebuildCachesIfNeeded()
         }
+    }
+
+    @State private var showsArchivedLineup = false
+
+    private func archivedLineupSection(_ record: DFSTournamentResultRecord) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showsArchivedLineup.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    ProfileSectionTitle(title: record.entryName, icon: "person.crop.rectangle",
+                                        subtitle: "Selected entry · Final lineup")
+                    Image(systemName: showsArchivedLineup ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold)).foregroundStyle(brandPurple)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("\(record.entryName)'s final lineup")
+                .accessibilityHint(showsArchivedLineup ? "Collapse player details" : "Show players and final box scores")
+            if showsArchivedLineup {
+                expandedLineup(record: record)
+            } else {
+                let points = resolvePlayerPoints(for: record)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(record.lineupPlayerIDs.enumerated()), id: \.offset) { index, id in
+                            let stored = index < record.lineupPlayerNames.count ? record.lineupPlayerNames[index] : id
+                            let name = resolvePlayerName(storedName: stored, playerID: id)
+                            VStack(spacing: 4) {
+                                PlayerPortrait(playerID: id, name: name, team: viewModel.teamForPastPlayer(id) ?? "",
+                                               position: slotPosition(for: id), size: 34)
+                                Text(lastName(name)).font(textSize.isAccessibilitySize ? .caption2 : .system(size: 9, weight: .medium)).lineLimit(1)
+                                Text(String(format: "%.1f", points[id] ?? 0)).font(.caption2.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(brandPurple).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            }.frame(width: textSize.isAccessibilitySize ? 100 : 48).accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(name), \(String(format: "%.1f", points[id] ?? 0)) fantasy points")
+                        }
+                    }.padding(.vertical, 3)
+                }
+            }
+        }.profileSurface()
     }
 
     // MARK: - Result Header
@@ -258,7 +326,10 @@ struct DFSPastStandingsView: View {
             }
             Text(correctedTitle).font(.title3.weight(.heavy)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top, spacing: 12) {
+            let metricLayout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            metricLayout {
                 DFSScoreMetric(title: "Rank", value: "#\(displayRank.formatted())", detail: "of \(displayTotalEntries.formatted())")
                 DFSScoreMetric(title: "Final score", value: String(format: "%.1f", displayPoints), detail: "FPTS", color: DuelStyle.lime)
                 DFSScoreMetric(title: "Result", value: "\(displayRRDelta > 0 ? "+" : "")\(displayRRDelta)", detail: "RR change",
@@ -321,13 +392,19 @@ struct DFSPastStandingsView: View {
         // fallback silently attaches the wrong lineup whenever the records
         // array order drifts from the leaderboard sort (e.g. after the
         // zero-point repair promotes an entry).
+        var recordsByID: [UUID: DFSTournamentResultRecord] = [:]
+        for record in viewModel.pastTournamentResultRecords {
+            if let id = UUID(uuidString: record.id) { recordsByID[id] = record }
+        }
         var recordsByName: [String: DFSTournamentResultRecord] = [:]
         for record in viewModel.pastTournamentResultRecords where recordsByName[record.entryName] == nil {
             recordsByName[record.entryName] = record
         }
         var map: [UUID: DFSTournamentResultRecord] = [:]
         for (index, entry) in viewModel.pastTournamentLeaderboard.enumerated() {
-            if let named = recordsByName[entry.name] {
+            if let exact = recordsByID[entry.id] {
+                map[entry.id] = exact
+            } else if let named = recordsByName[entry.name] {
                 map[entry.id] = named
             } else if index < viewModel.pastTournamentResultRecords.count {
                 map[entry.id] = viewModel.pastTournamentResultRecords[index]
@@ -422,10 +499,10 @@ struct DFSPastStandingsView: View {
             if r.lineupPoints > 0 || r.rank > 0 {
                 return DFSLeaderboardEntry(
                     id: r.id,
-                    name: "You",
+                    name: archivedEntryName ?? "You",
                     rank: r.rank,
                     points: r.lineupPoints,
-                    isCurrentUser: true
+                    isCurrentUser: archivedEntryID == nil
                 )
             }
             return nil
@@ -587,6 +664,7 @@ struct DFSPastStandingsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
+                if !textSize.isAccessibilitySize {
                 HStack {
                     Text("RANK").frame(width: 40, alignment: .leading)
                     Text("ENTRY")
@@ -597,9 +675,11 @@ struct DFSPastStandingsView: View {
                 .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
 
+                }
+
                 ForEach(visibleEntries) { entry in
                     // Show a separator before the user entry if they're outside the top slice
-                    if entry.isCurrentUser && entry.rank > leaderboardPageSize {
+                    if entry.id == matchedUserEntry?.id && entry.rank > leaderboardPageSize {
                         HStack {
                             Spacer()
                             Text("···")
@@ -632,6 +712,7 @@ struct DFSPastStandingsView: View {
 
     private func leaderboardRow(_ entry: DFSLeaderboardEntry) -> some View {
         let isExpanded = expandedEntryID == entry.id
+        let isHighlighted = entry.isCurrentUser || entry.id == matchedUserEntry?.id
         let record = resultByEntryID[entry.id]
         let hasLineup = record?.lineupPlayerIDs.isEmpty == false
         return VStack(spacing: 0) {
@@ -643,19 +724,25 @@ struct DFSPastStandingsView: View {
                     Text(entry.rank.formatted())
                         .font(.caption.weight(.heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(entry.rank <= 3 ? DuelStyle.ink : .secondary)
-                        .frame(width: 40, height: 34)
+                        .frame(width: textSize.isAccessibilitySize ? 60 : 40, height: textSize.isAccessibilitySize ? 52 : 34)
                         .background(entry.rank <= 3 ? DuelStyle.lime : Color.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
                             if entry.isCurrentUser { Image(systemName: "star.fill").font(.system(size: 9)) }
-                            Text(entry.name).font(.subheadline.weight(entry.isCurrentUser ? .bold : .semibold)).lineLimit(1)
-                        }.foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
+                            Text(entry.name).font(.subheadline.weight(isHighlighted ? .bold : .semibold)).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                        }.foregroundStyle(isHighlighted ? brandPurple : .primary)
                         Text(entryDetail(entry, record: record)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        if textSize.isAccessibilitySize {
+                            Text(String(format: "%.1f FPTS", entry.points))
+                                .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String(format: "%.1f", entry.points))
-                        .font(.headline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary)
-                        .fixedSize(horizontal: true, vertical: false)
+                    if !textSize.isAccessibilitySize {
+                        Text(String(format: "%.1f", entry.points))
+                            .font(.headline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(isHighlighted ? brandPurple : .primary)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                         .frame(width: 16).opacity(hasLineup ? 1 : 0)
@@ -670,7 +757,7 @@ struct DFSPastStandingsView: View {
                     .background(Color.chip.opacity(0.28), in: RoundedRectangle(cornerRadius: 14))
             }
         }
-        .background(entry.isCurrentUser ? brandPurple.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 14))
+        .background(isHighlighted ? brandPurple.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func entryDetail(_ entry: DFSLeaderboardEntry, record: DFSTournamentResultRecord?) -> String {

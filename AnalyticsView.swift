@@ -306,7 +306,7 @@ struct AnalyticsView: View {
                 let tournament = dfsTournaments[result.tournamentID]
                 let totalEntries = tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID)
                 NavigationLink {
-                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName)
+                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName, initialRecord: result, initialTournament: tournament)
                 } label: {
                     ProfileContestHistoryRow(title: tournament?.title ?? "\(sport) contest", category: sport,
                         rank: result.rank, total: totalEntries, points: result.totalPoints,

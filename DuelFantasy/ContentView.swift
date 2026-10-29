@@ -514,7 +514,6 @@ struct ContentView: View {
         print("[DEBUG] DF_DEBUG_TAB=\(env["DF_DEBUG_TAB"] ?? "nil") DF_DEBUG_SPORT=\(env["DF_DEBUG_SPORT"] ?? "nil")")
         return env["DF_DEBUG_TAB"].flatMap(Int.init) ?? 0
     }()
-    @State private var selectedDFSResult: DFSResult? = nil
 
     // Friends & Leaderboard
     @State private var leaderboardProfiles: [LeaderboardProfile] = []
@@ -1822,9 +1821,6 @@ struct ContentView: View {
                 .sheet(isPresented: $showAddFriend) {
                     addFriendSheet
                 }
-                .sheet(item: $selectedDFSResult) { result in
-                    dfsResultDetailSheet(result)
-                }
             }
         }
     }
@@ -2084,14 +2080,8 @@ struct ContentView: View {
                     .padding(.vertical, 16)
                 } else {
                     ForEach(dfsViewModel.dfsHistory.prefix(6)) { result in
-                        Button {
-                            Haptics.light()
-                            // If this is today's tournament, switch to DFS tab
-                            if result.tournamentTitle == dfsViewModel.tournament?.title {
-                                selectedTab = 1
-                            } else {
-                                selectedDFSResult = result
-                            }
+                        NavigationLink {
+                            DFSPastStandingsView(viewModel: profileStandingsViewModel(for: result), result: result)
                         } label: {
                             ProfileContestHistoryRow(title: result.tournamentTitle,
                                 category: ProfileResultStyle.sport(result.tournamentId), rank: result.rank,
@@ -2333,125 +2323,14 @@ struct ContentView: View {
         isLoadingLeaderboard || ((leaderboardGameFilter != .all || leaderboardTimeFrame != .allTime) && isLoadingTimeFiltered)
     }
 
-    // MARK: - DFS Result Detail Sheet
-
-    private func dfsResultDetailSheet(_ result: DFSResult) -> some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    // Result hero card
-                    VStack(spacing: 16) {
-                        Text(result.tournamentTitle)
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(.white)
-
-                        HStack(spacing: 24) {
-                            VStack(spacing: 4) {
-                                Text("RANK")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                Text("#\(result.rank)")
-                                    .font(.title.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                Text("of \(result.totalEntries)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-
-                            VStack(spacing: 4) {
-                                Text("SCORE")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                Text(String(format: "%.1f", result.lineupPoints))
-                                    .font(.title.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(.white)
-                                Text("FPTS")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-
-                            VStack(spacing: 4) {
-                                Text("RR")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                    .font(.title.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(result.rrDelta >= 0 ? Color(red: 0.4, green: 1.0, blue: 0.5) : Color(red: 1.0, green: 0.5, blue: 0.5))
-                                Text("change")
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(24)
-                    .background(DuelHeroBackground())
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
-                    .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
-
-                    // Details card
-                    VStack(spacing: 12) {
-                        detailRow(label: "Tournament", value: result.tournamentTitle)
-                        Divider()
-                        detailRow(label: "Your Rank", value: "#\(result.rank) of \(result.totalEntries)")
-                        Divider()
-                        detailRow(label: "Points", value: String(format: "%.1f", result.lineupPoints))
-                        Divider()
-                        detailRow(label: "RR Change", value: "\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                        Divider()
-                        detailRow(label: "Date", value: result.loggedAt.formatted(date: .abbreviated, time: .shortened))
-                        Divider()
-                        detailRow(label: "Percentile", value: "\(Int((1.0 - Double(result.rank) / Double(max(1, result.totalEntries))) * 100))%")
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-
-                    // View live button if it's today's tournament
-                    if result.tournamentTitle == dfsViewModel.tournament?.title {
-                        Button {
-                            Haptics.light()
-                            selectedDFSResult = nil
-                            selectedTab = 1
-                        } label: {
-                            HStack {
-                                Image(systemName: "play.fill")
-                                Text("View Live Contest")
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(brandPurple)
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            .background(appBackground.ignoresSafeArea())
-            .navigationTitle("DFS Result")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { selectedDFSResult = nil }
-                }
-            }
-        }
-    }
-
-    private func detailRow(label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .font(.subheadline.weight(.medium))
-        }
+    /// Keep each sport's existing history/box-score cache when opening a result
+    /// from Profile, just as My Contests does. Never route by a mutable title.
+    private func profileStandingsViewModel(for result: DFSResult) -> DFSViewModel {
+        let prefix = result.tournamentId?.split(separator: "-").first.map(String.init)?.uppercased()
+        let models = [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
+                      eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
+                      nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel]
+        return models.first { $0.sport == prefix } ?? dfsViewModel
     }
 
     // MARK: - Add Friend Sheet

@@ -12,6 +12,9 @@ struct UserProfileView: View {
     @State private var bestBallResults: [BestBallProfileRow] = []
     @State private var survivorResults: [SurvivorProfileRow] = []
     @State private var isLoading: Bool = true
+    @State private var page: ProfilePage = .overview
+    @State private var historyCategory: ProfileHistoryCategory = .all
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var friendship: FriendshipRecord?
     @State private var friendshipLoaded: Bool = false
     @State private var isSendingFriendRequest: Bool = false
@@ -20,21 +23,7 @@ struct UserProfileView: View {
     /// push its shortfall into the Fantasy remainder.
     @State private var rrBreakdown: (pickem: Int, dfs: Int, fantasy: Int)?
 
-    private var brandPurple: Color {
-        Color(red: 0.48, green: 0.23, blue: 0.93)
-    }
-
-    private var appBackground: some View {
-        LinearGradient(
-            colors: [
-                Color.wash(red: 0.94, green: 0.98, blue: 0.95),
-                Color.wash(red: 0.95, green: 0.97, blue: 1.00),
-                Color.wash(red: 0.98, green: 0.99, blue: 1.00)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
+    private var brandPurple: Color { DuelStyle.purple }
 
     private var winRate: Int {
         let total = profile.wins + profile.losses
@@ -57,330 +46,30 @@ struct UserProfileView: View {
     }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 16) {
-                DuelProfileHero(name: profile.username, subtitle: "Player profile", rr: profile.rrScore,
-                                breakdown: rrBreakdown.map { [("Pick’em", $0.pickem), ("DFS", $0.dfs), ("Fantasy", $0.fantasy)] } ?? []) {
-                    DuelAvatar(name: profile.username, size: 72, url: profile.avatarUrl.flatMap(URL.init(string:)))
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    Color.clear.frame(height: 0).id("user-profile-top")
+                    if page == .overview { overview }
+                    else { history }
                 }
-                VStack {
-                    // Message + Add Friend — only shown for other users
-                    if let currentUserID = auth.userID, currentUserID != profile.id {
-                        let dmID = SupabaseService.dmConversationID(userA: currentUserID, userB: profile.id)
-                        HStack(spacing: 10) {
-                            NavigationLink {
-                                ChatRoomView(leagueId: dmID, title: profile.username)
-                            } label: {
-                                Label("Message", systemImage: "bubble.left.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 8)
-                                    .background(brandPurple)
-                                    .foregroundStyle(.white)
-                                    .clipShape(Capsule())
-                            }
-                            friendButton(currentUserID: currentUserID)
-                        }
-                    }
-
-                }
-
-                // Stats grid
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    statCard(title: "Record", value: "\(profile.wins)-\(profile.losses)", icon: "chart.bar.fill", color: .blue)
-                    statCard(title: "Win Rate", value: "\(winRate)%", icon: "percent", color: .purple)
-                    statCard(title: "Streak", value: streakText, icon: "flame.fill", color: .orange)
-                }
-
-                // Analytics
-                NavigationLink {
-                    AnalyticsView(userID: profile.id, accessToken: accessToken)
-                } label: {
-                    HStack {
-                        Image(systemName: "chart.line.uptrend.xyaxis")
-                            .foregroundStyle(brandPurple)
-                        Text("Analytics")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(16)
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                }
-
-                // Active picks
-                if isLoading {
-                    ProgressView()
-                        .padding(.vertical, 20)
-                } else {
-                    if !activePicks.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Active Picks")
-                                .font(.headline)
-
-                            ForEach(activePicks) { pick in
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(.orange)
-                                        .frame(width: 6, height: 6)
-                                    Text(Self.cleanMatchName(pick.matchName))
-                                        .font(.subheadline)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(pick.pickedTeam)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(brandPurple.opacity(0.15))
-                                        .foregroundStyle(brandPurple)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-
-                    // Recent results
-                    if !settledPicks.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Recent Results")
-                                .font(.headline)
-
-                            ForEach(settledPicks.prefix(20)) { pick in
-                                HStack {
-                                    Image(systemName: pick.result == "win" ? "checkmark.circle.fill" : pick.result == "expired" ? "clock.fill" : "xmark.circle.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(pick.result == "win" ? .green : pick.result == "expired" ? .secondary : .red)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(Self.cleanMatchName(pick.matchName))
-                                            .font(.subheadline)
-                                            .lineLimit(1)
-                                        Text("Picked \(pick.pickedTeam)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                        if let date = pick.settledAt ?? pick.createdAt {
-                                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    Spacer()
-                                    Text("\(pick.rrDelta >= 0 ? "+" : "")\(pick.rrDelta)")
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(pick.rrDelta >= 0 ? .green : .red)
-                                }
-                                .padding(.vertical, 2)
-                            }
-
-                            if settledPicks.count > 3 {
-                                NavigationLink {
-                                    AnalyticsView(userID: profile.id, accessToken: accessToken)
-                                } label: {
-                                    Text("See All Picks")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(brandPurple)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 8)
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-
-                    // Split into DFS Results vs Fantasy Results (Tiers, Brackets).
-                    // Both read from dfs_tournament_results — partition by tid.
-                    let dfsTabResults = dfsResults.filter { !isFantasyTabResult($0.tournamentID) }
-                    let fantasyTabResults = dfsResults.filter { isFantasyTabResult($0.tournamentID) }
-
-                    // DFS Results (with RR delta — DFS uses RR mechanics)
-                    if !dfsTabResults.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("DFS Results")
-                                .font(.headline)
-
-                            ForEach(dfsTabResults.prefix(20)) { result in
-                                let sport = dfsResultSport(result.tournamentID)
-                                let tournament = dfsTournaments[result.tournamentID]
-                                let totalEntries = tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID)
-                                let title = tournament?.title
-                                // Lock time is the contest's day; created_at moves on a regrade.
-                                let date = tournament?.lockTime ?? result.createdAt
-
-                                NavigationLink {
-                                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id, accessToken: accessToken, entryName: result.entryName)
-                                } label: {
-                                HStack {
-                                    Image(systemName: dfsResultIcon(sport))
-                                        .font(.caption)
-                                        .foregroundStyle(dfsResultColor(sport))
-                                        .frame(width: 20)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 4) {
-                                            Text(displaySportLabel(sport))
-                                                .font(.system(size: 9, weight: .bold))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(dfsResultColor(sport).opacity(0.15))
-                                                .foregroundStyle(dfsResultColor(sport))
-                                                .clipShape(Capsule())
-                                            if let title {
-                                                Text(title)
-                                                    .font(.caption.weight(.medium))
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                        HStack(spacing: 4) {
-                                            Text("#\(result.rank)/\(totalEntries)")
-                                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                            Text("•")
-                                                .foregroundStyle(.tertiary)
-                                            Text(String(format: "%.1f pts", result.totalPoints))
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        if let date {
-                                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    Spacer()
-                                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.vertical, 2)
-                                .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if dfsTabResults.count > 3 {
-                                NavigationLink {
-                                    AnalyticsView(userID: profile.id, accessToken: accessToken, initialTab: 1)
-                                } label: {
-                                    Text("See All DFS Results")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(brandPurple)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 8)
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-
-                    // Fantasy Results (Best Ball + Survivor + Tiers/Brackets) with
-                    // each league's RR: the buy-in while running, the net once settled.
-                    if !fantasyTabResults.isEmpty || !bestBallResults.isEmpty || !survivorResults.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Fantasy Results")
-                                .font(.headline)
-
-                            ProfileFantasyLeagueRows(bestBall: Array(bestBallResults.prefix(20)), survivor: survivorResults)
-
-                            ForEach(fantasyTabResults.prefix(20)) { result in
-                                let sport = dfsResultSport(result.tournamentID)
-                                let tournament = dfsTournaments[result.tournamentID]
-                                let totalEntries = tournament?.totalEntries ?? 0
-                                let title = tournament?.title
-                                let date = result.createdAt ?? tournament?.lockTime
-
-                                HStack {
-                                    Image(systemName: dfsResultIcon(sport))
-                                        .font(.caption)
-                                        .foregroundStyle(dfsResultColor(sport))
-                                        .frame(width: 20)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 4) {
-                                            Text(displaySportLabel(sport))
-                                                .font(.system(size: 9, weight: .bold))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(dfsResultColor(sport).opacity(0.15))
-                                                .foregroundStyle(dfsResultColor(sport))
-                                                .clipShape(Capsule())
-                                            if let title {
-                                                Text(title)
-                                                    .font(.caption.weight(.medium))
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                        HStack(spacing: 4) {
-                                            if totalEntries > 0 {
-                                                Text("#\(result.rank) of \(totalEntries)")
-                                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                            } else {
-                                                Text("#\(result.rank)")
-                                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                            }
-                                            if result.totalPoints > 0 {
-                                                Text("•")
-                                                    .foregroundStyle(.tertiary)
-                                                Text(String(format: "%.1f pts", result.totalPoints))
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        if let date {
-                                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    Spacer()
-                                    Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
-                        .padding(16)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-
-                    if activePicks.isEmpty && settledPicks.isEmpty && dfsResults.isEmpty && bestBallResults.isEmpty && survivorResults.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "sportscourt")
-                                .font(.title2)
-                                .foregroundStyle(.secondary)
-                            Text("No pick history")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 20)
-                        .background(Color.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                    }
-                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ProfilePageTabs(selection: $page, pages: [.overview, .history])
+                    .padding(.horizontal, 16)
+            }
+            .onChange(of: page) { scroll.scrollTo("user-profile-top", anchor: .top) }
+            .pullToRefresh {
+                async let breakdown: () = loadRRBreakdown()
+                async let survivor: () = loadSurvivorResults()
+                await loadUserPicks()
+                await loadFriendship()
+                await breakdown
+                await survivor
+            }
         }
-        .background(appBackground.ignoresSafeArea())
+        .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle(profile.username)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -392,14 +81,169 @@ struct UserProfileView: View {
             await breakdown
             await survivor
         }
-        .pullToRefresh {
-            async let breakdown: () = loadRRBreakdown()
-            async let survivor: () = loadSurvivorResults()
-            await loadUserPicks()
-            await loadFriendship()
-            await breakdown
-            await survivor
+    }
+
+    private var overview: some View {
+        VStack(spacing: 16) {
+            DuelProfileHero(name: profile.username, subtitle: "Player profile", rr: profile.rrScore,
+                            breakdown: rrBreakdown.map { [("Pick’em", $0.pickem), ("DFS", $0.dfs), ("Fantasy", $0.fantasy)] } ?? []) {
+                DuelAvatar(name: profile.username, size: 72, url: profile.avatarUrl.flatMap(URL.init(string:)))
+            }
+            if let currentUserID = auth.userID, currentUserID != profile.id {
+                let dmID = SupabaseService.dmConversationID(userA: currentUserID, userB: profile.id)
+                HStack(spacing: 10) {
+                    NavigationLink {
+                        ChatRoomView(leagueId: dmID, title: profile.username)
+                    } label: {
+                        Label("Message", systemImage: "bubble.left.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 20).frame(minHeight: 44)
+                            .background(brandPurple, in: Capsule()).foregroundStyle(.white)
+                    }.buttonStyle(.plain)
+                    friendButton(currentUserID: currentUserID)
+                }.frame(maxWidth: .infinity)
+            }
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                profileMetric(value: "\(profile.wins)–\(profile.losses)", label: "Record", icon: "chart.bar.fill")
+                profileMetric(value: "\(winRate)%", label: "Win rate", icon: "percent")
+                profileMetric(value: isLoading ? "—" : streakText, label: "Pick'em streak", icon: "flame.fill")
+            }.profileSurface()
+            Button { page = .history } label: {
+                ProfileJumpCard(title: "History", subtitle: "Picks, contests & league finishes", icon: "clock.arrow.circlepath")
+            }.buttonStyle(.plain)
+            NavigationLink {
+                AnalyticsView(userID: profile.id, accessToken: accessToken)
+            } label: {
+                ProfileJumpCard(title: "Analytics", subtitle: "Performance by sport & game mode", icon: "chart.xyaxis.line")
+            }.buttonStyle(.plain)
         }
+    }
+
+    private func profileMetric(value: String, label: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(label, systemImage: icon).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.title3.weight(.heavy).monospacedDigit())
+                .fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+    }
+
+    private var history: some View {
+        VStack(spacing: 16) {
+            DuelSectionHeading(title: "\(profile.username)'s history", subtitle: "Picks, contests and league finishes.")
+            historyFilters
+            if isLoading {
+                ProgressView("Loading history…").frame(maxWidth: .infinity).padding(.vertical, 24)
+            } else {
+                if historyCategory == .all || historyCategory == .pickem { pickemHistory }
+                if historyCategory == .all || historyCategory == .dfs { dfsHistory }
+                if historyCategory == .all || historyCategory == .fantasy { fantasyHistory }
+            }
+        }
+    }
+
+    @ViewBuilder private var historyFilters: some View {
+        if textSize.isAccessibilitySize {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ProfileHistoryCategory.allCases, id: \.self) { category in
+                        Button { Haptics.light(); historyCategory = category } label: {
+                            Text(category.rawValue).font(.caption.weight(.bold)).fixedSize()
+                                .padding(.horizontal, 16).frame(minHeight: 44)
+                                .foregroundStyle(historyCategory == category ? DuelStyle.lime : .secondary)
+                                .background(historyCategory == category ? DuelStyle.ink : Color.card, in: Capsule())
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(historyCategory == category ? .isSelected : [])
+                    }
+                }
+            }
+        } else {
+            DuelSegmentedControl(options: ProfileHistoryCategory.allCases, selection: $historyCategory) { $0.rawValue }
+        }
+    }
+
+    private var pickemHistory: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ProfileSectionTitle(title: "Pick'em", icon: "checkmark.seal.fill", subtitle: "Active picks & recent results")
+            if activePicks.isEmpty && settledPicks.isEmpty {
+                emptyHistory("No picks yet", icon: "checkmark.seal")
+            }
+            ForEach(activePicks) { pick in
+                ProfilePickHistoryRow(title: Self.cleanMatchName(pick.matchName), pick: pick.pickedTeam,
+                    date: pick.createdAt?.formatted(date: .abbreviated, time: .omitted) ?? "", status: .active)
+                Divider()
+            }
+            ForEach(settledPicks.prefix(6)) { pick in
+                ProfilePickHistoryRow(title: Self.cleanMatchName(pick.matchName), pick: pick.pickedTeam,
+                    date: (pick.settledAt ?? pick.createdAt)?.formatted(date: .abbreviated, time: .omitted) ?? "",
+                    status: pick.result == "win" ? .won : pick.result == "expired" ? .settled : .lost,
+                    rrChange: pick.rrDelta)
+                if pick.id != settledPicks.prefix(6).last?.id { Divider() }
+            }
+            if settledPicks.count > 6 {
+                NavigationLink { AnalyticsView(userID: profile.id, accessToken: accessToken) }
+                    label: { ProfileMoreLabel(title: "View all picks") }
+            }
+        }.profileSurface()
+    }
+
+    private var dfsHistory: some View {
+        let rows = dfsResults.filter { !isFantasyTabResult($0.tournamentID) }
+        return VStack(alignment: .leading, spacing: 10) {
+            ProfileSectionTitle(title: "DFS", icon: "person.3.fill", subtitle: "Final standings & lineups", count: rows.count)
+            if rows.isEmpty { emptyHistory("No DFS results yet", icon: "trophy") }
+            ForEach(rows.prefix(6)) { result in
+                let tournament = dfsTournaments[result.tournamentID]
+                NavigationLink {
+                    DFSEntryResultView(tournamentID: result.tournamentID, entryID: result.id,
+                        accessToken: accessToken, entryName: result.entryName,
+                        initialRecord: result, initialTournament: tournament)
+                } label: {
+                    ProfileContestHistoryRow(title: tournament?.title ?? "\(dfsResultSport(result.tournamentID)) contest",
+                        category: ProfileResultStyle.sport(result.tournamentID), rank: result.rank,
+                        total: tournament?.totalEntries ?? DFSViewModel.entryCountFromTournamentID(result.tournamentID),
+                        points: result.totalPoints, date: tournament?.lockTime ?? result.createdAt,
+                        rrChange: result.rrDelta,
+                        detail: DFSHistoryFriends.lineupNumber(result.entryName).map { "Lineup \($0)" }, showsChevron: true)
+                }.buttonStyle(.plain)
+                if result.id != rows.prefix(6).last?.id { Divider() }
+            }
+            if rows.count > 6 {
+                NavigationLink { AnalyticsView(userID: profile.id, accessToken: accessToken, initialTab: 1) }
+                    label: { ProfileMoreLabel(title: "View all DFS results") }
+            }
+        }.profileSurface()
+    }
+
+    private var fantasyHistory: some View {
+        let rows = dfsResults.filter { isFantasyTabResult($0.tournamentID) }
+        return VStack(alignment: .leading, spacing: 10) {
+            ProfileSectionTitle(title: "Fantasy", icon: "star.circle.fill", subtitle: "Leagues, brackets & tiers")
+            ProfileFantasyLeagueRows(bestBall: Array(bestBallResults.prefix(5)), survivor: survivorResults)
+            if rows.isEmpty && bestBallResults.isEmpty && survivorResults.isEmpty {
+                emptyHistory("No fantasy results yet", icon: "star.circle")
+            }
+            ForEach(rows.prefix(5)) { result in
+                let tournament = dfsTournaments[result.tournamentID]
+                ProfileContestHistoryRow(title: tournament?.title ?? "Fantasy contest", category: "Fantasy",
+                    rank: result.rank, total: tournament?.totalEntries ?? 0, points: result.totalPoints,
+                    date: result.createdAt ?? tournament?.lockTime, rrChange: result.rrDelta)
+                if result.id != rows.prefix(5).last?.id { Divider() }
+            }
+            if !rows.isEmpty || !bestBallResults.isEmpty || !survivorResults.isEmpty {
+                NavigationLink { AnalyticsView(userID: profile.id, accessToken: accessToken, initialTab: 2) }
+                    label: { ProfileMoreLabel(title: "View all fantasy results") }
+            }
+        }.profileSurface()
+    }
+
+    private func emptyHistory(_ title: String, icon: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.title3)
+            Text(title).font(.subheadline)
+        }.foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 16)
     }
 
     // MARK: - Friends
@@ -413,7 +257,7 @@ struct UserProfileView: View {
             Label("Friends", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(Color(.systemGray5))
                 .foregroundStyle(.secondary)
                 .clipShape(Capsule())
@@ -421,7 +265,7 @@ struct UserProfileView: View {
             Label("Requested", systemImage: "clock")
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(Color(.systemGray5))
                 .foregroundStyle(.secondary)
                 .clipShape(Capsule())
@@ -440,7 +284,7 @@ struct UserProfileView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(brandPurple.opacity(0.12))
                 .foregroundStyle(brandPurple)
                 .clipShape(Capsule())
@@ -540,24 +384,6 @@ struct UserProfileView: View {
         rrBreakdown = (split.pickem, split.dfs, split.fantasy)
     }
 
-    private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(color)
-            Text(value)
-                .font(.title2.weight(.bold).monospacedDigit())
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-    }
-
     /// True when this `dfs_tournament_results` row originated from the
     /// Fantasy tab (tier games, brackets) rather than the DFS tab (daily
     /// salary-cap lineups). Tier/bracket tids carry distinct slugs —
@@ -601,36 +427,6 @@ struct UserProfileView: View {
         if tournamentID.hasPrefix("ufc-") { return "UFC" }
         if tournamentID.hasPrefix("nascar-") { return "NASCAR" }
         return "DFS"
-    }
-
-    private func dfsResultIcon(_ sport: String) -> String {
-        switch sport {
-        case "NBA", "NCAAM", "WNBA", "NBA Tiers": return "basketball.fill"
-        case "MLB": return "baseball.fill"
-        case "PGA", "Golf Tiers": return "figure.golf"
-        case "Tennis": return "tennisball.fill"
-        case "Soccer": return "soccerball"
-        case "NFL", "CFB": return "football.fill"
-        case "NHL": return "hockey.puck.fill"
-        default: return "trophy.fill"
-        }
-    }
-
-    private func dfsResultColor(_ sport: String) -> Color {
-        switch sport {
-        case "NBA": return .orange
-        case "NBA Tiers": return .orange
-        case "NCAAM": return .blue
-        case "WNBA": return .orange
-        case "MLB": return .red
-        case "PGA", "Golf Tiers": return .green
-        case "Tennis": return .yellow
-        case "Soccer": return .mint
-        case "NFL": return .brown
-        case "CFB": return .indigo
-        case "NHL": return .cyan
-        default: return brandPurple
-        }
     }
 
     /// Cleans up matchName if it's a raw ID (odds- or espn-) instead of a display name.

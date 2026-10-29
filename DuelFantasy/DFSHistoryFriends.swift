@@ -30,7 +30,7 @@ enum DFSHistoryFriends {
     }
 
     static func rows(tournamentID: String, friends: [DFSContestFriend], records: [DFSTournamentResultRecord],
-                     entries: [DFSEntryRecord]) -> [DFSHistoryFriendResult] {
+                     entries: [DFSEntryRecord], preferStoredRanks: Bool = false) -> [DFSHistoryFriendResult] {
         let field = records.filter { $0.tournamentID == tournamentID }
         let submitted = entries.filter { $0.tournamentID == tournamentID && !$0.lineupPlayerIDs.isEmpty }
         var rows: [DFSHistoryFriendResult] = []
@@ -58,12 +58,12 @@ enum DFSHistoryFriends {
                 }
                 if let match { used.insert(match.id) }
                 rows.append(.init(friend: friend, record: match, submitted: entry, lineupNumber: number,
-                    rank: match.map { finalRank($0, field: field) }))
+                    rank: match.map { finalRank($0, field: field, preferStored: preferStoredRanks) }))
             }
             for record in owned where !used.contains(record.id) {
                 used.insert(record.id)
                 rows.append(.init(friend: friend, record: record, submitted: nil,
-                    lineupNumber: lineupNumber(record.entryName) ?? 1, rank: finalRank(record, field: field)))
+                    lineupNumber: lineupNumber(record.entryName) ?? 1, rank: finalRank(record, field: field, preferStored: preferStoredRanks)))
             }
         }
         return rows.sorted {
@@ -73,9 +73,10 @@ enum DFSHistoryFriends {
         }
     }
 
-    private static func finalRank(_ record: DFSTournamentResultRecord, field: [DFSTournamentResultRecord]) -> Int {
+    private static func finalRank(_ record: DFSTournamentResultRecord, field: [DFSTournamentResultRecord], preferStored: Bool) -> Int {
+        if preferStored, record.rank > 0 { return record.rank }
         // Match the full leaderboard's competition ranking, including ties.
-        field.filter { $0.totalPoints > record.totalPoints + 0.001 }.count + 1
+        return field.filter { $0.totalPoints > record.totalPoints + 0.001 }.count + 1
     }
 }
 
