@@ -1194,30 +1194,29 @@ final class DFSViewModel {
 
         let previousTID = activeTournamentID
 
-        // Immediately blank the leaderboard so the next view that renders
-        // doesn't briefly show the PREVIOUS tournament's standings while
-        // the cache restore (further down) is still in flight. The cached
-        // leaderboard for the NEW tournament will populate this within the
-        // same function call, but SwiftUI may evaluate body() in between.
-        leaderboardEntries = []
-
         // Save current state to cache before switching, but ONLY if the
         // current bots actually match the previous tournament's slate
         // (right lineup size AND right player IDs).
-        if let prevID = previousTID, fieldGenerated, !fieldEntries.isEmpty {
+        let expectedPreviousCount = tournaments.first { $0.id == previousTID }?.entryCount ?? Int.max
+        if let prevID = previousTID, !fieldEntries.isEmpty,
+           fieldGenerated || leaderboardEntries.count == expectedPreviousCount {
             if botsMatchTournament(fieldEntries, tournamentID: prevID) {
                 liveContestCache[prevID] = LiveContestCache(
                     fieldEntries: fieldEntries,
                     leaderboard: leaderboardEntries,
                     remoteEntries: remoteEntries,
                     profileNames: remoteProfileNames,
-                    fieldGenerated: true
+                    fieldGenerated: fieldGenerated
                 )
             } else {
                 print("[DFS-\(sport)] Refusing to cache \(prevID) — current fieldEntries don't match its tournament")
             }
         }
 
+        // Preserve the outgoing standings BEFORE clearing them. Clearing
+        // first saved an empty leaderboard over the main-slate cache whenever
+        // the user switched to a single-game contest.
+        leaderboardEntries = []
         activeTournamentID = tournamentID
         activeLineupNumber = lineupNumber
         selectedPlayerIDs = []
@@ -1321,7 +1320,7 @@ final class DFSViewModel {
                         realUserID: userID
                     ), at: 0)
                 }
-                fieldEntries = rebuilt
+                fieldEntries = Self.fieldWithinCapacity(rebuilt, capacity: tournament?.entryCount ?? rebuilt.count)
             }
             leaderboardEntries = cached.leaderboard
             remoteEntries = cached.remoteEntries
@@ -6700,21 +6699,8 @@ final class DFSViewModel {
             let profiles = (try? await SupabaseService.shared.fetchProfiles(userIDs: uniqueUserIDs, accessToken: token)) ?? []
             let profileMap = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.username) })
 
-            // Build field entries from remote entries
-            let myEntries = entries.filter { $0.userID == userID }
-            let activeEntry = myEntries.first(where: { ($0.lineupNumber ?? 1) == 1 }) ?? myEntries.first
-            let otherEntries = entries.filter { $0.userID != userID }
-            var initialEntries = otherEntries
-            if let ae = activeEntry { initialEntries.insert(ae, at: 0) }
-            var field = initialEntries.map { entry in
-                let name = profileMap[entry.userID] ?? "User \(entry.userID.prefix(6))"
-                let isMe = entry.userID == userID && (entry.lineupNumber ?? 1) == 1
-                return DFSFieldEntry(
-                    id: UUID(uuidString: entry.id) ?? UUID(),
-                    name: name, playerIDs: entry.lineupPlayerIDs,
-                    isCurrentUser: isMe, isRealUser: true, realUserID: entry.userID
-                )
-            }
+            // Keep every submitted lineup, including this user's lineup 2+.
+            var field = Self.preCachedFieldEntries(entries, userID: userID, profileNames: profileMap)
 
             // Load saved bots from server (disk-cached once locked)
             let fetched = await fetchTournamentRecordCached(tid, token: token)

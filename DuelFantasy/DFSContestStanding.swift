@@ -1,6 +1,29 @@
 import Foundation
 
-/// A point-in-time comparison to the actual payout table, not a projection.
+/// Rank is the horizontal axis: last place is left, first place is right.
+/// Score spacing is misleading in a tightly clustered field (1,940th can
+/// still have two thirds of the leader's points).
+struct DFSContestRankPosition: Equatable {
+    let rank: Int?
+    let entryCount: Int
+    let cutoffRank: Int?
+
+    init(rank: Int?, entryCount: Int) {
+        self.entryCount = entryCount
+        self.rank = rank.flatMap { entryCount >= 2 && (1...entryCount).contains($0) ? $0 : nil }
+        cutoffRank = entryCount >= 2 ? (1...entryCount).last {
+            DFSEngine.rrDelta(forRank: $0, entryCount: entryCount) > 0
+        } : nil
+    }
+
+    var rankFraction: Double? { rank.map(fraction) }
+    var cutoffFraction: Double? { cutoffRank.map(fraction) }
+    private func fraction(_ rank: Int) -> Double {
+        Double(entryCount - rank) / Double(entryCount - 1)
+    }
+}
+
+/// A point-in-time comparison to the actual RR table, not a projection.
 struct DFSContestPayoutPosition: Equatable {
     let score: Double
     let rank: Int
@@ -8,17 +31,11 @@ struct DFSContestPayoutPosition: Equatable {
     let cutoffScore: Double
     let rrDelta: Int
     let tieCount: Int
-    let lowerBound: Double
-    let upperBound: Double
+    let entryCount: Int
 
     var isPlacing: Bool { rrDelta > 0 }
     var margin: Double { score - cutoffScore }
     var isTiedAtLine: Bool { tieCount > 1 && abs(margin) < 0.000_001 }
-    var scoreFraction: Double { fraction(score) }
-    var cutoffFraction: Double { fraction(cutoffScore) }
-    private func fraction(_ value: Double) -> Double {
-        min(1, max(0, (value - lowerBound) / max(0.01, upperBound - lowerBound)))
-    }
 
     init?(score: Double, fieldScores: [Double], entryCount: Int) {
         // Partial fields, unscored fields, and an entry from a different
@@ -34,8 +51,7 @@ struct DFSContestPayoutPosition: Equatable {
         cutoffRank = lastPaid
         cutoffScore = sorted[lastPaid - 1]
         rrDelta = DFSEngine.pooledRRDelta(tiedRank: rank, tieCount: tieCount, entryCount: entryCount)
-        lowerBound = min(0, sorted.last ?? 0)
-        upperBound = max(0, sorted.first ?? 0)
+        self.entryCount = entryCount
     }
 }
 
@@ -72,6 +88,18 @@ struct DFSActiveContestSnapshot {
 }
 
 extension DFSViewModel {
+    /// The lobby needs one row per submitted entry, including every lineup
+    /// belonging to this account. Omitting lineup 2+ leaves their graphs blank.
+    static func preCachedFieldEntries(_ entries: [DFSEntryRecord], userID: String, profileNames: [String: String]) -> [DFSFieldEntry] {
+        let names = Dictionary(profileNames.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+        return entries.map { entry in
+            let isMe = entry.userID.lowercased() == userID.lowercased()
+            let name = names[entry.userID.lowercased()] ?? "User \(entry.userID.prefix(6))"
+            return DFSFieldEntry(id: UUID(uuidString: entry.id) ?? UUID(), name: name,
+                playerIDs: entry.lineupPlayerIDs, isCurrentUser: isMe, isRealUser: true, realUserID: entry.userID)
+        }
+    }
+
     func activeContestSnapshot(tournament: DFSTournament, lineupNumber: Int, savedEntry: DFSEntryRecord? = nil) -> DFSActiveContestSnapshot {
         let entry = savedEntry ?? entryRecord(for: tournament.id, lineupNumber: lineupNumber)
         let pool = Dictionary(((tournament.gameID.flatMap { singleGamePlayers[$0] } ?? []) + players)
