@@ -138,20 +138,7 @@ struct FantasyHubView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    HStack(alignment: .center, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            DuelEyebrow(text: "Season-long competition", color: DuelStyle.lime)
-                            Text("Build a team.\nOwn the season.")
-                                .font(.title2.weight(.black)).fontWidth(.condensed).foregroundStyle(.white)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "trophy.fill").font(.system(size: 30))
-                            .foregroundStyle(DuelStyle.lime)
-                    }
-                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 22))
-
+                VStack(spacing: 22) {
                     // Active contests section
                     activeContestsSection
 
@@ -627,7 +614,23 @@ struct FantasyHubView: View {
 
     private var gameTypeCardsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            DuelSectionHeading(title: "Find your next competition", subtitle: "Draft a team or take on a tournament")
+            DuelSectionHeading(title: "Make this season yours.", subtitle: "Draft a team. Find your competition.")
+
+            NavigationLink {
+                BestBallContestView(viewModel: bestBallViewModel)
+            } label: {
+                FantasyLeagueFeatureCard()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("fantasy-best-ball-leagues")
+
+            HStack {
+                Text("Season tournaments").font(.headline.weight(.bold))
+                Spacer()
+                Image(systemName: "trophy.fill").font(.caption).foregroundStyle(DuelStyle.purple)
+                    .accessibilityHidden(true)
+            }
+            .padding(.top, 6)
 
             // NBA Playoff Tiers — only offered while it's still joinable.
             // Once the postseason locks/finishes (e.g. the season's over after
@@ -637,11 +640,11 @@ struct FantasyHubView: View {
                 NavigationLink {
                     PlayoffTiersLobbyView(viewModel: playoffTiersViewModel)
                 } label: {
-                    gameTypeCard(
+                    FantasyCompetitionCard(
                         title: "NBA Playoff Tiers",
-                        subtitle: "Pick 1 player from each of 6 tiers for the entire NBA postseason",
+                        subtitle: "Pick 1 player per tier. Score through the NBA playoffs.",
                         icon: "basketball.fill",
-                        gradient: [Color(red: 0.10, green: 0.15, blue: 0.30), Color(red: 0.15, green: 0.25, blue: 0.50)],
+                        accent: .orange,
                         status: playoffTiersCardStatus
                     )
                 }
@@ -653,42 +656,27 @@ struct FantasyHubView: View {
                 NavigationLink {
                     PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
                 } label: {
-                    gameTypeCard(
+                    FantasyCompetitionCard(
                         title: "MLB Postseason Tiers",
-                        subtitle: "Pick 2 starting pitchers and 4 hitters from 6 tiers for the entire MLB postseason",
+                        subtitle: "Pick 2 pitchers and 4 hitters for the postseason.",
                         icon: "figure.baseball",
-                        gradient: [Color(red: 0.35, green: 0.08, blue: 0.10), Color(red: 0.62, green: 0.15, blue: 0.18)],
+                        accent: DuelStyle.purple,
                         status: mlbTiersCardStatus
                     )
                 }
                 .buttonStyle(.plain)
             }
 
-            // Best Ball Fantasy (season-long, multi-sport)
-            NavigationLink {
-                BestBallContestView(viewModel: bestBallViewModel)
-            } label: {
-                gameTypeCard(
-                    title: "Best Ball Fantasy",
-                    subtitle: "Season-long: draft a roster in NFL, CFB, EPL, MLB, NBA, NCAAB, or NHL and the best lineup auto-sets each week",
-                    icon: "figure.baseball",
-                    gradient: [Color(red: 0.12, green: 0.28, blue: 0.12), Color(red: 0.18, green: 0.42, blue: 0.18)],
-                    status: .open,
-                    extraIcons: ["football.fill", "soccerball", "basketball.fill", "hockey.puck.fill"]
-                )
-            }
-            .buttonStyle(.plain)
-
             // Tennis Grand Slam Brackets — hidden between slams
             if showTennisBracketGameTypeCard {
             NavigationLink {
                 TennisBracketLobbyView(viewModel: tennisBracketViewModel)
             } label: {
-                gameTypeCard(
+                FantasyCompetitionCard(
                     title: "Tennis Grand Slam Brackets",
-                    subtitle: "Pick every match winner across 7 rounds of a Grand Slam draw",
+                    subtitle: "Pick every winner through 7 rounds of a Grand Slam.",
                     icon: "tennisball.fill",
-                    gradient: [Color(red: 0.15, green: 0.30, blue: 0.15), Color(red: 0.25, green: 0.50, blue: 0.20)],
+                    accent: .green,
                     status: tennisBracketCardStatus
                 )
             }
@@ -700,11 +688,11 @@ struct FantasyHubView: View {
             NavigationLink {
                 GolfTiersLobbyView(viewModel: golfTiersViewModel)
             } label: {
-                gameTypeCard(
+                FantasyCompetitionCard(
                     title: "Golf Major Tiers",
-                    subtitle: "Pick 1 golfer from each of 6 tiers — best 4 of 6 scores count, lowest wins",
+                    subtitle: "Pick 6 golfers. Your best 4 scores count. Lowest total wins.",
                     icon: "figure.golf",
-                    gradient: [Color(red: 0.05, green: 0.25, blue: 0.10), Color(red: 0.10, green: 0.40, blue: 0.18)],
+                    accent: .green,
                     status: golfTiersCardStatus
                 )
             }
@@ -716,11 +704,11 @@ struct FantasyHubView: View {
             NavigationLink {
                 SoccerTiersLobbyView(viewModel: soccerTiersViewModel)
             } label: {
-                gameTypeCard(
+                FantasyCompetitionCard(
                     title: "World Cup Tiers",
-                    subtitle: "Pick 1 player from each of 6 tiers for the entire FIFA World Cup",
+                    subtitle: "Pick 1 player per tier for the full World Cup.",
                     icon: "soccerball",
-                    gradient: [Color(red: 0.05, green: 0.30, blue: 0.12), Color(red: 0.10, green: 0.48, blue: 0.22)],
+                    accent: .green,
                     status: soccerTiersCardStatus
                 )
             }
@@ -738,29 +726,7 @@ struct FantasyHubView: View {
         }
     }
 
-    private enum GameStatus {
-        case open, live, locked, settled, comingSoon
-
-        var label: String {
-            switch self {
-            case .open: return "OPEN"
-            case .live: return "LIVE"
-            case .locked: return "LOCKED"
-            case .settled: return "FINAL"
-            case .comingSoon: return "COMING SOON"
-            }
-        }
-
-        var color: Color {
-            switch self {
-            case .open: return Color(red: 0.48, green: 0.23, blue: 0.93)
-            case .live: return .red
-            case .locked: return .orange
-            case .settled: return .secondary
-            case .comingSoon: return .secondary
-            }
-        }
-    }
+    private typealias GameStatus = FantasyCompetitionStatus
 
     private var tennisBracketCardStatus: GameStatus {
         guard let tournament = tennisBracketViewModel.tournament else { return .open }
@@ -919,68 +885,17 @@ struct FantasyHubView: View {
         return "football.fill"
     }
 
-    private func gameTypeCard(title: String, subtitle: String, icon: String, gradient: [Color], status: GameStatus, extraIcons: [String] = []) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                ForEach(extraIcons, id: \.self) { extra in
-                    Image(systemName: extra)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                }
-
-                Spacer()
-
-                Text(status.label)
-                    .font(.caption.weight(.heavy))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(status.color)
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-            }
-
-            Text(title)
-                .font(.title3.bold())
-                .foregroundStyle(.white)
-
-            Text(subtitle)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.7))
-                .lineLimit(2)
-
-            HStack {
-                Spacer()
-                HStack(spacing: 4) {
-                    Text("Enter")
-                        .font(.subheadline.weight(.semibold))
-                    Image(systemName: "arrow.right")
-                        .font(.caption)
-                }
-                .foregroundStyle(.white)
-            }
-        }
-        .padding(16)
-        .background(
-            LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-    }
-
     // MARK: - Coming Soon
 
     private var comingSoonSection: some View {
         NavigationLink {
             SurvivorLobbyView(viewModel: survivorViewModel)
         } label: {
-            gameTypeCard(
+            FantasyCompetitionCard(
                 title: "NFL Survivor",
-                subtitle: "Pick one team to win each week — lose and you're out. Winner takes the pot.",
+                subtitle: "Pick one team each week. Stay in as long as your team wins.",
                 icon: "football.fill",
-                gradient: [Color(red: 0.08, green: 0.15, blue: 0.30), Color(red: 0.15, green: 0.28, blue: 0.50)],
+                accent: DuelStyle.purple,
                 status: survivorCardStatus
             )
         }
@@ -992,15 +907,12 @@ struct FantasyHubView: View {
         return NavigationLink {
             BBTLobbyView(viewModel: vm)
         } label: {
-            gameTypeCard(
-                title: config.title,
-                subtitle: "Build a \(config.rosterSize)-man roster under a $\(config.budget) auction budget. Best ball scoring all season vs \(config.botCount.formatted()) bots — up to \(config.maxEntriesPerUser) entries.",
-                icon: config.icon,
-                gradient: [Color(red: 0.20, green: 0.10, blue: 0.45), Color(red: 0.48, green: 0.23, blue: 0.93)],
-                status: vm.isSettled ? .settled : (vm.isLocked ? .live : .open)
-            )
+            FantasyTournamentCard(config: config,
+                status: vm.isSettled ? .settled : (vm.isLocked ? .live : .open),
+                entryCount: vm.myEntries.count)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("fantasy-tournament-\(config.sport.lowercased())")
     }
 
     private func bbtActiveContestRow(_ vm: BestBallTournamentViewModel) -> some View {
@@ -1713,55 +1625,12 @@ struct FantasyHubView: View {
     private var pastResultsSection: some View {
         let results = fantasyPastResults
         VStack(alignment: .leading, spacing: 12) {
-            Text("PAST RESULTS")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
+            DuelSectionHeading(title: "Season history", subtitle: "Your finished competitions")
 
             if results.isEmpty && (pastResultsLoading || !hasCompletedAtLeastOneFetch) {
-                // Cold-load: cache is empty AND we haven't finished a
-                // server fetch yet. Show a progress indicator instead of
-                // the "No past results" empty state so the user doesn't
-                // see false-negative copy for the first ~10s.
-                HStack(spacing: 12) {
-                    ProgressView()
-                        .frame(width: 44, height: 44)
-                        .background(Color.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Loading past results…")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text("Pulling settled brackets and tiers from server")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(12)
-                .background(Color.card.opacity(0.7))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                FantasyHubHistoryState(isLoading: true)
             } else if results.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "tray")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No past Fantasy results yet")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text("Settled brackets and tiers will appear here")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(12)
-                .background(Color.card.opacity(0.7))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                FantasyHubHistoryState()
             } else {
                 VStack(spacing: 8) {
                     ForEach(results) { result in
