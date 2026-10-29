@@ -286,10 +286,8 @@ struct ContentView: View {
     @EnvironmentObject private var auth: AuthViewModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("profile_name") private var profileName: String = ""
-    @AppStorage("profile_avatar_url") private var profileAvatarURL: String = ""
     @State private var avatarPickerItem: PhotosPickerItem?
-    @State private var avatarUploading: Bool = false
-    @State private var avatarBlockedAlert: String?
+    private var avatarStore: ProfileAvatarStore { auth.profileAvatars }
     @AppStorage("odds_api_key") private var oddsAPIKey: String = AppSecrets.defaultOddsAPIKey
     @AppStorage("rr_score") private var rrScore: Int = rrBaselineScore
     // Last fully-synced total RR, shown instantly on launch so the number is
@@ -884,6 +882,12 @@ struct ContentView: View {
                 Text("\(requesterName(request)) wants to be friends.")
             }
         }
+        // Load this account's photo independently of stats/history work.
+        .task(id: auth.userID) {
+            guard let userID = auth.userID, let token = auth.accessToken else { return }
+            await avatarStore.refresh(userID: userID, token: token)
+        }
+        .onChange(of: auth.userID) { _, _ in avatarPickerItem = nil }
         // A first login and every foreground entry start immediately. This
         // listener is independent of chat, leaderboard, history and slate work.
         .task(id: inboxSession) {
@@ -1692,8 +1696,7 @@ struct ContentView: View {
                                     breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)]) {
                         PhotosPicker(selection: $avatarPickerItem, matching: .images) {
                             ZStack {
-                                if !profileAvatarURL.isEmpty,
-                                   let url = URL(string: profileAvatarURL) {
+                                if let url = avatarStore.url(for: auth.userID) {
                                     AsyncImage(url: url) { phase in
                                         switch phase {
                                         case .success(let image):
@@ -1715,7 +1718,7 @@ struct ContentView: View {
                                         .font(.title.weight(.bold))
                                         .foregroundStyle(.white)
                                 }
-                                if avatarUploading {
+                                if avatarStore.isUploading {
                                     Circle()
                                         .fill(.black.opacity(0.4))
                                         .frame(width: 72, height: 72)
@@ -1732,18 +1735,20 @@ struct ContentView: View {
                                     .offset(x: 26, y: 26)
                             }
                         }
+                        .id(auth.userID)
                         .accessibilityLabel("Change profile photo")
                         .onChange(of: avatarPickerItem) { _, newItem in
-                            guard let newItem else { return }
-                            Task { await handleAvatarSelection(newItem) }
+                            guard let newItem, let token = auth.accessToken,
+                                  let operation = avatarStore.beginUpload(for: auth.userID) else { return }
+                            Task { await handleAvatarSelection(newItem, operation: operation, token: token) }
                         }
-                        .alert("Photo Blocked", isPresented: Binding(
-                            get: { avatarBlockedAlert != nil },
-                            set: { if !$0 { avatarBlockedAlert = nil } }
+                        .alert("Profile Photo", isPresented: Binding(
+                            get: { avatarStore.uploadError != nil },
+                            set: { if !$0 { avatarStore.clearUploadError() } }
                         ), actions: {
                             Button("OK", role: .cancel) {}
                         }, message: {
-                            Text(avatarBlockedAlert ?? "")
+                            Text(avatarStore.uploadError ?? "")
                         })
                     }
 
@@ -2422,6 +2427,10 @@ struct ContentView: View {
             } message: {
                 Text(deleteAccountError ?? "")
             }
+            .task(id: auth.userID) {
+                guard let userID = auth.userID, let token = auth.accessToken else { return }
+                await avatarStore.refresh(userID: userID, token: token)
+            }
             .task {
                 if let userID = auth.userID, let token = auth.accessToken {
                     Task {
@@ -3001,14 +3010,13 @@ struct ContentView: View {
 
     /// Reads the picked image, compresses to a small JPEG, uploads to the
     /// `avatars` bucket, persists the URL on the profile, and stores it in
-    /// AppStorage so the new avatar shows everywhere immediately.
-    private func handleAvatarSelection(_ item: PhotosPickerItem) async {
-        guard let userID = auth.userID, let token = auth.accessToken else { return }
-        await MainActor.run { avatarUploading = true }
-        defer { Task { @MainActor in avatarUploading = false } }
+    /// that account's cache so another sign-in cannot inherit the image.
+    private func handleAvatarSelection(_ item: PhotosPickerItem, operation: ProfileAvatarStore.Upload, token: String) async {
+        guard avatarStore.isCurrent(operation) else { return }
+        defer { avatarStore.finishUpload(operation) }
         do {
             guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else { return }
+                  let image = UIImage(data: data), avatarStore.isCurrent(operation) else { return }
 
             // Block nudity / explicit content before the upload via Apple's
             // on-device SensitiveContentAnalysis. Only effective when the
@@ -3021,10 +3029,9 @@ struct ContentView: View {
                 if analyzer.analysisPolicy != .disabled {
                     if let analysis = try? await analyzer.analyzeImage(cg),
                        analysis.isSensitive {
-                        await MainActor.run {
-                            avatarBlockedAlert = "This image was blocked because it appears to contain explicit content. Please choose a different photo."
-                            avatarPickerItem = nil
-                        }
+                        guard avatarStore.isCurrent(operation) else { return }
+                        avatarStore.showUploadError("This image was blocked because it appears to contain explicit content. Please choose a different photo.", for: operation)
+                        avatarPickerItem = nil
                         return
                     }
                 }
@@ -3040,14 +3047,9 @@ struct ContentView: View {
                 image.draw(in: CGRect(origin: .zero, size: targetSize))
             }
             guard let jpeg = resized.jpegData(compressionQuality: 0.8) else { return }
-            let url = try await SupabaseService.shared.uploadAvatar(
-                userID: userID, jpegData: jpeg, accessToken: token
-            )
-            try await SupabaseService.shared.updateProfileAvatarURL(
-                userID: userID, avatarURL: url, accessToken: token
-            )
-            await MainActor.run { profileAvatarURL = url }
+            try await avatarStore.uploadJPEG(jpeg, operation: operation, token: token)
         } catch {
+            avatarStore.showUploadError("Couldn't upload your photo. Please try again.", for: operation)
             print("[Profile] Avatar upload failed: \(error.localizedDescription)")
         }
     }
@@ -5158,9 +5160,6 @@ struct ContentView: View {
                 if !serverProfile.username.isEmpty, serverProfile.username != "Player" {
                     profileName = serverProfile.username
                     draftName = serverProfile.username
-                }
-                if let avatar = serverProfile.avatarUrl, !avatar.isEmpty {
-                    profileAvatarURL = avatar
                 }
             }
 

@@ -4,7 +4,10 @@ import Combine
 
 @MainActor
 final class AuthViewModel: ObservableObject {
-    @Published var session: SupabaseAuthSession?
+    @Published var session: SupabaseAuthSession? {
+        didSet { profileAvatars.activate(userID: session?.user.id) }
+    }
+    let profileAvatars = ProfileAvatarStore()
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var awaitingEmailConfirmation: Bool = false
