@@ -799,11 +799,12 @@ struct ChatRoomView: View {
 
     @EnvironmentObject private var auth: AuthViewModel
     @AppStorage("profile_name") private var profileName: String = ""
-    @State private var viewModel = ChatViewModel()
+    @State private var viewModel: ChatViewModel
     /// When non-nil, the iMessage-style horizontal emoji picker is shown
     /// targeting this message. Set by long-press on a bubble; cleared on
     /// emoji tap or outside tap.
     @State private var reactionTargetMessageID: String?
+    @State private var reactionDetails: ChatReactionDetailsTarget?
     /// Screen-coordinate frame of each rendered bubble. Lets the reaction
     /// picker overlay anchor itself directly above the bubble the user
     /// long-pressed, instead of always docking at the bottom of the
@@ -815,6 +816,12 @@ struct ChatRoomView: View {
     @State private var photoItem: PhotosPickerItem?
     /// Photo tapped in a bubble → full-screen viewer.
     @State private var viewingMedia: ChatMedia?
+
+    @MainActor init(leagueId: String?, title: String, viewModel: ChatViewModel? = nil) {
+        self.leagueId = leagueId
+        self.title = title
+        _viewModel = State(initialValue: viewModel ?? ChatViewModel())
+    }
 
     private var brandPurple: Color {
         DuelStyle.purple
@@ -919,6 +926,9 @@ struct ChatRoomView: View {
         }
         .sheet(item: $previewedUser) { target in
             PlayerProfilePreviewSheet(target: target).environmentObject(auth)
+        }
+        .sheet(item: $reactionDetails) { target in
+            ChatReactionDetailsSheet(target: target, chat: viewModel).environmentObject(auth)
         }
     }
 
@@ -1107,7 +1117,11 @@ struct ChatRoomView: View {
                 // "thumbs up." Fires before the long-press has a chance
                 // to engage (count: 2 has higher precedence).
                 .onTapGesture(count: 2) { reactWithThumbsUp(to: message.id) }
-                .onLongPressGesture(minimumDuration: 0.35) { showReactions(for: message.id) }
+                // Win over the media bubble's single-tap viewer gesture.
+                .highPriorityGesture(LongPressGesture(minimumDuration: 0.35)
+                    .onEnded { _ in showReactions(for: message.id) })
+                .accessibilityAction(named: "View reactions") { showReactionDetails(for: message.id) }
+                .accessibilityIdentifier("chat-bubble-\(message.id)")
             // Negative top offset pulls the chip rail up so the chips
             // overlap the bottom edge of the bubble — matches GroupMe.
             reactionChipRail(for: message)
@@ -1132,26 +1146,28 @@ struct ChatRoomView: View {
     }
 
     /// Standard emoji palette shown in the horizontal long-press picker.
-    private static let reactionEmojis: [String] = ["👍", "❤️", "😂", "🔥", "😮", "😢", "🎉", "😍", "👀", "👏"]
+    private static let reactionEmojis = ChatReactionSummary.palette
 
     /// Floating iMessage-style horizontal picker anchored to the bubble
     /// the user long-pressed. Falls back to a centered position if the
     /// bubble frame hasn't been measured yet.
     private var reactionPickerOverlay: some View {
         GeometryReader { screen in
-            // Picker height is ~64pt (emoji size + vertical padding).
-            // We position it just above the targeted bubble. If the
-            // bubble is too high to fit a picker above it, render below.
-            let pickerHeight: CGFloat = 64
+            let summary = reactionTargetMessageID.map {
+                ChatReactionSummary(messageID: $0, reactions: viewModel.reactionsByMessageID[$0] ?? [])
+            }
+            let hasReactions = (summary?.count ?? 0) > 0
+            let pickerHeight: CGFloat = hasReactions ? 114 : 64
             let gap: CGFloat = 12
             let frame = reactionTargetMessageID.flatMap { bubbleFrames[$0] }
-            let bubbleTop = frame?.minY ?? screen.size.height * 0.5
-            let bubbleBottom = frame?.maxY ?? screen.size.height * 0.5
-            let preferAbove = bubbleTop > pickerHeight + gap + 40 // 40 = nav bar safe area
-            let yOrigin: CGFloat = preferAbove
-                ? bubbleTop - pickerHeight - gap
-                : bubbleBottom + gap
-            HStack(spacing: 0) {
+            let origin = screen.frame(in: .global).minY
+            let bubbleTop = frame.map { $0.minY - origin } ?? screen.size.height * 0.5
+            let bubbleBottom = frame.map { $0.maxY - origin } ?? screen.size.height * 0.5
+            let idealY = bubbleTop > pickerHeight + gap
+                ? bubbleTop - pickerHeight - gap : bubbleBottom + gap
+            let centerY = min(max(pickerHeight / 2 + 8, idealY + pickerHeight / 2),
+                              max(pickerHeight / 2 + 8, screen.size.height - pickerHeight / 2 - 8))
+            VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
                         ForEach(Self.reactionEmojis, id: \.self) { emoji in
@@ -1175,14 +1191,28 @@ struct ChatRoomView: View {
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
+                }.frame(height: 64)
+                if hasReactions, let messageID = reactionTargetMessageID {
+                    Divider()
+                    Button { showReactionDetails(for: messageID) } label: {
+                        HStack {
+                            Label("View reactions", systemImage: "person.2.fill")
+                            Spacer()
+                            Text("\(summary?.count ?? 0)").monospacedDigit()
+                            Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(DuelStyle.purple)
+                        .padding(.horizontal, 18).frame(minHeight: 49)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("chat-view-reactions")
                 }
             }
             .background(.regularMaterial)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(.black.opacity(0.08), lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(.black.opacity(0.08), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-            .padding(.horizontal, 24)
-            .position(x: screen.size.width / 2, y: yOrigin + pickerHeight / 2)
+            .frame(width: max(0, screen.size.width - 48))
+            .position(x: screen.size.width / 2, y: centerY)
         }
     }
 
@@ -1192,18 +1222,12 @@ struct ChatRoomView: View {
     /// reacted with that emoji.
     @ViewBuilder
     private func reactionChipRail(for message: ChatMessageRecord) -> some View {
-        let reactions = viewModel.reactionsByMessageID[message.id] ?? []
-        if !reactions.isEmpty {
-            let grouped = Dictionary(grouping: reactions, by: \.emoji)
-            let sorted = grouped.sorted(by: { $0.key < $1.key })
+        let summary = ChatReactionSummary(messageID: message.id, reactions: viewModel.reactionsByMessageID[message.id] ?? [])
+        if summary.count > 0 {
             HStack(spacing: 4) {
-                ForEach(sorted, id: \.key) { emoji, items in
-                    reactionChip(
-                        emoji: emoji,
-                        count: items.count,
-                        isMine: items.contains(where: { $0.userId == auth.userID }),
-                        messageID: message.id
-                    )
+                ForEach(summary.groups) { group in
+                    reactionChip(emoji: group.emoji, count: group.count,
+                        isMine: group.userIDs.contains(auth.userID?.lowercased() ?? ""), messageID: message.id)
                 }
             }
         }
@@ -1211,31 +1235,34 @@ struct ChatRoomView: View {
 
     private func reactionChip(emoji: String, count: Int, isMine: Bool, messageID: String) -> some View {
         let reactedBlue = Color(red: 0.0, green: 0.48, blue: 1.0)
-        return Button {
-            Haptics.light()
-            guard let userId = auth.userID,
-                  let token = auth.accessToken else { return }
-            Task {
-                await viewModel.toggleReaction(messageID: messageID, emoji: emoji, userID: userId, accessToken: token)
-            }
-        } label: {
+        return Button { showReactionDetails(for: messageID, emoji: emoji) } label: {
             HStack(spacing: 4) {
-                Text(emoji)
-                    .font(.system(size: 13))
-                Text("\(count)")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                Text(emoji).font(.system(size: 13))
+                Text("\(count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(isMine ? reactedBlue : .secondary)
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 7).padding(.vertical, 3)
             .background(Color.card)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isMine ? reactedBlue : Color(.systemGray3), lineWidth: 1.5)
-            )
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(isMine ? reactedBlue : Color(.systemGray3), lineWidth: 1.5))
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(emoji), \(count) \(count == 1 ? "reaction" : "reactions")")
+        .accessibilityHint("See who reacted. Touch and hold to change your reaction.")
+        .accessibilityIdentifier("chat-reaction-\(messageID)-\(emoji)")
+        .contextMenu {
+            Button(isMine ? "Remove my \(emoji) reaction" : "React with \(emoji)") {
+                guard let userID = auth.userID, let token = auth.accessToken else { return }
+                Task { await viewModel.toggleReaction(messageID: messageID, emoji: emoji, userID: userID, accessToken: token) }
+            }
+        }
+    }
+
+    private func showReactionDetails(for messageID: String, emoji: String? = nil) {
+        Haptics.light()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        reactionTargetMessageID = nil
+        reactionDetails = ChatReactionDetailsTarget(messageID: messageID, emoji: emoji)
     }
 
     /// Per-position bubble shape that tightens internal corners when
