@@ -113,7 +113,9 @@ final class DFSContestFriendsStore {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    func load(tournamentIDs: [String], userID: String?, accessToken: String?, force: Bool = false) async throws {
+    func load(tournamentIDs: [String], userID: String?, accessToken: String?, force: Bool = false,
+              submittedParticipants: [DFSContestParticipant]? = nil,
+              archivedParticipants: [DFSContestParticipant] = []) async throws {
         guard let userID, let accessToken, !tournamentIDs.isEmpty else { return }
         if ownerID != userID.lowercased() {
             reset()
@@ -145,7 +147,12 @@ final class DFSContestFriendsStore {
         let fetchedInvites = try await client.invites(ids, userID, accessToken)
         let contacts = Self.challengeContacts(fetchedInvites, currentUserID: userID, tournamentIDs: Set(ids))
         let candidateIDs = accepted.union(contacts.values.flatMap { $0 })
-        let entries = try await client.participants(ids, Array(candidateIDs).sorted(), accessToken)
+        let submitted: [DFSContestParticipant]
+        if let submittedParticipants { submitted = submittedParticipants }
+        else { submitted = try await client.participants(ids, Array(candidateIDs).sorted(), accessToken) }
+        let entries = (submitted + archivedParticipants).filter {
+            ids.contains($0.tournamentID) && candidateIDs.contains($0.userID.lowercased())
+        }
         let enteredIDs = Array(Set(entries.map { $0.userID.lowercased() }))
         let fetchedProfiles = enteredIDs.isEmpty ? [] : try await client.profiles(enteredIDs, accessToken)
         guard generation == currentGeneration, !Task.isCancelled else { return }

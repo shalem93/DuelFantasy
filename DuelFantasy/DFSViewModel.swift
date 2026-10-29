@@ -7166,7 +7166,7 @@ final class DFSViewModel {
             return DFSTournamentResultRecord(
                 id: UUID().uuidString,
                 tournamentID: tournamentID,
-                userID: entry.isCurrentUser ? userID : nil,
+                userID: entry.isCurrentUser ? userID : field?.realUserID,
                 entryName: uniqueName,
                 lineupPlayerIDs: playerIDs,
                 lineupPlayerNames: playerNames,
@@ -7176,7 +7176,7 @@ final class DFSViewModel {
                 rank: entry.rank,
                 rrDelta: rrDelta,
                 isCurrentUser: entry.isCurrentUser,
-                isBot: !(entry.isCurrentUser)
+                isBot: !entry.isCurrentUser && field?.isRealUser != true && field?.realUserID == nil
             )
         }
 
@@ -8581,12 +8581,12 @@ final class DFSViewModel {
         return true
     }
 
-    func loadPastTournamentStandings(tournamentId: String) async {
+    func loadPastTournamentStandings(tournamentId: String, forceRefresh: Bool = false) async {
         presentedStandingsTID = tournamentId
         guard let token = accessToken, let userID else { return }
 
         // Check cache first — settled tournaments don't change, use long TTL
-        if let cached = standingsCache[tournamentId],
+        if !forceRefresh, let cached = standingsCache[tournamentId],
            Date().timeIntervalSince(cached.timestamp) < 86400 {  // 24-hour TTL (settled data is static)
             // Validate cache: if all non-user entries have 0 points, cache is stale/bad
             let botLeaderboard = cached.leaderboard.filter { !$0.isCurrentUser }

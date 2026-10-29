@@ -1926,7 +1926,7 @@ nonisolated final class SupabaseService {
             components?.queryItems = [
                 URLQueryItem(name: "tournament_id", value: "eq.\(tournamentID)"),
                 URLQueryItem(name: "select", value: "*"),
-                URLQueryItem(name: "order", value: "rank.asc"),
+                URLQueryItem(name: "order", value: "rank.asc,id.asc"),
                 URLQueryItem(name: "limit", value: "\(pageSize)"),
                 URLQueryItem(name: "offset", value: "\(offset)")
             ]

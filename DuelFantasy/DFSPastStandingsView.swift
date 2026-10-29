@@ -198,6 +198,11 @@ struct DFSPastStandingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 resultHeader
+                if let tournamentID = result.tournamentId {
+                    DFSHistoryFriendsSection(viewModel: viewModel, tournamentID: tournamentID, refreshID: friendsRefreshID) { record in
+                        expandedLineup(record: record)
+                    }
+                }
                 leaderboardSection
             }
             .padding(.horizontal, 16)
@@ -226,10 +231,13 @@ struct DFSPastStandingsView: View {
         }
         .pullToRefresh {
             if let tournamentId = result.tournamentId {
+                await viewModel.loadPastTournamentStandings(tournamentId: tournamentId, forceRefresh: true)
+                rebuildCachesIfNeeded()
+                friendsRefreshID += 1
                 await viewModel.loadPastTournamentBoxScores(tournamentId: tournamentId)
             }
         }
-        .onChange(of: viewModel.pastTournamentLeaderboard.count) {
+        .onChange(of: standingsDataVersion) {
             rebuildCachesIfNeeded()
         }
     }
@@ -274,6 +282,7 @@ struct DFSPastStandingsView: View {
     @State private var cachedResultByEntryID: [UUID: DFSTournamentResultRecord] = [:]
     @State private var cachedOwnershipByPlayerID: [String: Int] = [:]
     @State private var cachedDataVersion: Int = -1
+    @State private var friendsRefreshID = 0
 
     // Standings search: players (ownership % + FPTS) and entries (rank lookup)
     @State private var showStandingsSearch = false
@@ -288,16 +297,20 @@ struct DFSPastStandingsView: View {
     }
 
     /// Rebuild cached maps only when leaderboard/result data actually changes
+    private var standingsDataVersion: Int {
+        var hash = Hasher()
+        for record in viewModel.pastTournamentResultRecords {
+            hash.combine(record.id); hash.combine(record.userID); hash.combine(record.entryName)
+            hash.combine(record.totalPoints); hash.combine(record.lineupPlayerIDs)
+        }
+        for entry in viewModel.pastTournamentLeaderboard {
+            hash.combine(entry.id); hash.combine(entry.name); hash.combine(entry.points); hash.combine(entry.rank)
+        }
+        return hash.finalize()
+    }
+
     private func rebuildCachesIfNeeded() {
-        // Include the first record's id hash in the version — without it,
-        // a regen that replaces the bot field but keeps the same entry
-        // count (2000 in, 2000 out) leaves the version unchanged and the
-        // entry-id→record map keeps stale UUIDs, breaking row expansion.
-        let firstIDHash = viewModel.pastTournamentResultRecords.first?.id.hashValue ?? 0
-        let lastIDHash = viewModel.pastTournamentResultRecords.last?.id.hashValue ?? 0
-        let version = viewModel.pastTournamentLeaderboard.count
-            + viewModel.pastTournamentResultRecords.count * 1000
-            &+ firstIDHash &+ lastIDHash
+        let version = standingsDataVersion
         guard version != cachedDataVersion else { return }
         cachedDataVersion = version
         // New data means the previously-expanded row's UUID no longer
