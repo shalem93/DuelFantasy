@@ -44,9 +44,11 @@ enum ProfileFantasyLeagues {
         let leagueIDs = Array(Set(memberships.map(\.leagueId)))
         if !leagueIDs.isEmpty {
             async let fetchedLeagues = SupabaseService.shared.fetchLeaguesByIDs(leagueIDs, accessToken: accessToken)
+            async let fetchedLedger = try? SupabaseService.shared.fetchFantasyLedger(userID: userID, accessToken: accessToken)
             async let fetchedStandings = SupabaseService.shared.fetchStandingsBulk(leagueIDs: leagueIDs, accessToken: accessToken)
             do {
                 let (leagues, standings) = try await (fetchedLeagues, fetchedStandings)
+                let ledger = await fetchedLedger
                 let leaguesByID = Dictionary(uniqueKeysWithValues: leagues.map { ($0.id, $0) })
                 // Count members per league for the "X of N" denominator,
                 // and locate the user's standing within each league.
@@ -73,8 +75,9 @@ enum ProfileFantasyLeagues {
                         isCompleted: league.status == "completed",
                         endedAt: myStanding.updatedAt,
                         entryFee: league.entryFee ?? 10,
-                        rrNet: league.status == "completed"
-                            ? BestBallViewModel.bestBallPayout(
+                        rrNet: league.status == "completed" && (league.playoffVersion ?? 0) >= 1
+                            ? ledger.map { rows in rows.filter { $0.refID == leagueID }.reduce(0) { $0 + $1.rrDelta } }
+                            : league.status == "completed" ? BestBallViewModel.bestBallPayout(
                                 fee: league.entryFee ?? 10, rank: myStanding.rank,
                                 members: totalMembers > 0 ? totalMembers : (league.maxMembers ?? 12)
                             ) - (league.entryFee ?? 10)

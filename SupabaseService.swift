@@ -353,6 +353,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
     let startsOn: String?
     var draftAutomationEnabled: Bool? = nil
     var draftPickDeadline: Date? = nil
+    var playoffVersion: Int? = nil
+    var scoringStartWeek: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, sport, season, status, schedule
@@ -395,6 +397,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         case startsOn = "starts_on"
         case draftAutomationEnabled = "draft_automation_enabled"
         case draftPickDeadline = "draft_pick_deadline"
+        case playoffVersion = "playoff_version"
+        case scoringStartWeek = "scoring_start_week"
     }
 
     func toModel() -> BestBallLeague {
@@ -422,6 +426,8 @@ struct BestBallLeagueRecord: Codable, Identifiable {
         league.nflFlexStarters = nflFlexStarters ?? 2
         league.nflSflexStarters = nflSflexStarters ?? 0
         league.entryFee = entryFee ?? 10
+        league.playoffVersion = playoffVersion ?? 0
+        league.scoringStartWeek = scoringStartWeek ?? 1
         league.nbaPgStarters = nbaPgStarters
         league.nbaSgStarters = nbaSgStarters
         league.nbaSfStarters = nbaSfStarters
@@ -534,6 +540,7 @@ struct BestBallWeeklyScoreRecord: Codable, Identifiable {
     let playerStats: [String: [String: Double]]?
     let opponentMemberId: String?
     let matchupResult: String?
+    var isFinal: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -547,6 +554,7 @@ struct BestBallWeeklyScoreRecord: Codable, Identifiable {
         case playerStats = "player_stats"
         case opponentMemberId = "opponent_member_id"
         case matchupResult = "matchup_result"
+        case isFinal = "is_final"
     }
 
     func toModel() -> BestBallWeeklyScore {
@@ -557,7 +565,7 @@ struct BestBallWeeklyScoreRecord: Codable, Identifiable {
             playerPoints: playerPoints,
             playerStats: playerStats ?? [:],
             opponentMemberID: opponentMemberId,
-            matchupResult: matchupResult
+            matchupResult: matchupResult, isFinal: isFinal ?? false
         )
     }
 }
@@ -3065,15 +3073,16 @@ nonisolated final class SupabaseService {
 
     /// First fantasy day of a league drafted mid-season (needs the
     /// starts_on column — see supabase_schema.sql).
-    func updateLeagueStart(leagueID: String, startsOn: String, accessToken: String) async throws {
+    func updateLeagueStart(leagueID: String, startsOn: String, startWeek: Int = 1, accessToken: String) async throws {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_leagues"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "id", value: "eq.\(leagueID)")]
         guard let url = components?.url else { throw URLError(.badURL) }
         struct Payload: Codable {
             let startsOn: String
-            enum CodingKeys: String, CodingKey { case startsOn = "starts_on" }
+            let scoringStartWeek: Int
+            enum CodingKeys: String, CodingKey { case startsOn = "starts_on"; case scoringStartWeek = "scoring_start_week" }
         }
-        try await requestNoResponse(url: url, method: "PATCH", body: Payload(startsOn: startsOn), bearerToken: accessToken)
+        try await requestNoResponse(url: url, method: "PATCH", body: Payload(startsOn: startsOn, scoringStartWeek: startWeek), bearerToken: accessToken)
     }
 
     func updateLeagueWeek(leagueID: String, week: Int, accessToken: String) async throws {
@@ -3245,6 +3254,21 @@ nonisolated final class SupabaseService {
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    func fetchBestBallPlayoffs(leagueIDs: [String], accessToken: String) async throws -> [BestBallPlayoffRecord] {
+        guard !leagueIDs.isEmpty else { return [] }
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/bestball_playoffs"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "league_id", value: "in.(\(leagueIDs.joined(separator: ",")))"),
+                                 URLQueryItem(name: "select", value: "*")]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    func refreshBestBallPlayoffs(leagueID: String, accessToken: String) async throws -> BestBallPlayoffRecord? {
+        struct Payload: Encodable { let p_league_id: String }
+        return try await request(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/refresh_bestball_playoffs"),
+            method: "POST", body: Payload(p_league_id: leagueID), bearerToken: accessToken)
     }
 
     // MARK: - Best Ball Draft Picks
@@ -3523,6 +3547,7 @@ nonisolated final class SupabaseService {
                          playerPoints: [String: Double], playerStats: [String: [String: Double]],
                          opponentMemberID: String?, matchupResult: String?)],
         scorerVersion: Double = weeklyScorerVersion,
+        finalized: Bool = false, weekEndsAt: Date? = nil,
         accessToken: String
     ) async throws {
         guard !memberScores.isEmpty else { return }
@@ -3539,6 +3564,8 @@ nonisolated final class SupabaseService {
             let playerStats: [String: [String: Double]]
             let opponentMemberId: String?
             let matchupResult: String?
+            let isFinal: Bool?
+            let weekEndsAt: Date?
             enum CodingKeys: String, CodingKey {
                 case leagueId = "league_id"
                 case memberId = "member_id"
@@ -3549,6 +3576,8 @@ nonisolated final class SupabaseService {
                 case playerStats = "player_stats"
                 case opponentMemberId = "opponent_member_id"
                 case matchupResult = "matchup_result"
+                case isFinal = "is_final"
+                case weekEndsAt = "week_ends_at"
             }
         }
         let payloads = memberScores.map {
@@ -3556,7 +3585,8 @@ nonisolated final class SupabaseService {
                     totalPoints: $0.totalPoints, scoringPlayerIds: $0.scoringPlayerIDs,
                     playerPoints: $0.playerPoints,
                     playerStats: Self.stampScorerVersion($0.playerStats, playerPoints: $0.playerPoints, version: scorerVersion),
-                    opponentMemberId: $0.opponentMemberID, matchupResult: $0.matchupResult)
+                    opponentMemberId: $0.opponentMemberID, matchupResult: $0.matchupResult,
+                    isFinal: finalized ? true : nil, weekEndsAt: finalized ? weekEndsAt : nil)
         }
         try await requestNoResponse(url: url, method: "POST", body: payloads, bearerToken: accessToken, preferUpsert: true)
     }

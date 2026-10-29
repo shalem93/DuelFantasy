@@ -14,15 +14,16 @@ struct BestBallLeagueDetailView: View {
 
     enum LeagueTab: String, CaseIterable {
         case standings = "Standings"
+        case playoffs = "Playoffs"
         case myTeam = "My Team"
         case myMatchup = "Matchup"
         case leaders = "Leaders"
 
         static func tabs(for league: BestBallLeague?) -> [LeagueTab] {
             if league?.isDingersOnly == true {
-                return [.standings, .myTeam, .leaders]
+                return league?.hasPlayoffs == true ? allCases : [.standings, .myTeam, .leaders]
             }
-            return allCases
+            return league?.hasPlayoffs == true ? allCases : allCases.filter { $0 != .playoffs }
         }
     }
 
@@ -93,7 +94,7 @@ struct BestBallLeagueDetailView: View {
                         BestBallPayoutsCard(
                             fee: league.entryFee,
                             members: league.status == "open" ? league.maxMembers : max(viewModel.currentMembers.count, 2),
-                            isProjected: league.status == "open"
+                            isProjected: league.status == "open", playoffsEnabled: league.hasPlayoffs
                         )
                         .presentationCompactAdaptation(.popover)
                     }
@@ -206,6 +207,8 @@ struct BestBallLeagueDetailView: View {
                 BestBallStandingsView(viewModel: viewModel, leagueID: leagueID,
                                       onSelectMatchup: selectMatchup,
                                       onShowAllMatchups: { showAllMatchups = true })
+            case .playoffs:
+                BestBallPlayoffsView(viewModel: viewModel, onSelectMatchup: selectMatchup)
             case .myTeam:
                 if let myID = viewModel.myMemberID {
                     BestBallRosterView(viewModel: viewModel, memberID: myID)
@@ -1408,59 +1411,15 @@ struct BestBallLeadersView: View {
 struct BestBallPayoutsCard: View {
     let fee: Int
     let members: Int
-    var isProjected: Bool = false
-
-    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
-
-    private func fmt(_ n: Int) -> String {
-        let f = NumberFormatter(); f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? String(n)
-    }
-
+    var isProjected = false
+    var playoffsEnabled = true
     var body: some View {
-        let prizes = BestBallViewModel.bestBallPrizes(fee: fee, members: members)
-        let pot = fee * members
-        let labels = ["1st", "2nd", "3rd"]
-        let shares = members >= 6 ? ["50%", "30%", "20%"] : ["75%", "25%"]
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "trophy.fill")
-                    .foregroundStyle(.yellow)
-                Text("Season Payouts")
-                    .font(.headline)
-            }
-            if fee <= 0 {
-                Text("Free league — no RR at stake.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("\(fmt(fee)) RR × \(members) teams = \(fmt(pot)) RR pot\(isProjected ? " at full size" : "")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                VStack(spacing: 6) {
-                    ForEach(Array(prizes.enumerated()), id: \.offset) { i, prize in
-                        HStack {
-                            Text(labels[i])
-                                .font(.subheadline.weight(.semibold))
-                                .frame(width: 34, alignment: .leading)
-                            Text(shares[i])
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("+\(fmt(prize)) RR")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
-                                .foregroundStyle(brandPurple)
-                        }
-                    }
-                }
-                Text("Entry is charged when the draft starts and settles on the leaderboard when the season ends, together with any prize.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(16)
-        .frame(width: 300, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) {
+            BestBallSeasonAwards(fee: fee, teams: members, playoffsEnabled: playoffsEnabled)
+            if isProjected { Text("Projected at full league size.").font(.caption2).foregroundStyle(.secondary) }
+            Text(playoffsEnabled ? "Entry is charged when the draft starts. The regular-season award is separate from playoff finishes. Whole RR rounding distributes the full pool." : "This completed league used the original season standings awards.")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).frame(width: 310, alignment: .leading)
     }
 }
 
@@ -1487,6 +1446,9 @@ struct BestBallLeagueInfoSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if league.hasPlayoffs {
+                    Section("Season & Playoffs") { BestBallPlayoffRules(teams: league.maxMembers, totalWeeks: league.totalWeeks) }
+                }
                 Section("Starting Lineup") {
                     ForEach(Array(lineup.constraints.enumerated()), id: \.offset) { _, req in
                         HStack {

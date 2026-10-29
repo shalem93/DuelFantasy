@@ -41,10 +41,21 @@ struct BestBallMatchupView: View {
                 .background(Color(.systemBackground))
 
                 if let matchup = viewModel.matchupForMember(memberID, week: viewModel.selectedWeek) {
+                    if let title = matchup.roundTitle {
+                        VStack(spacing: 4) {
+                            Text(title).font(.headline).foregroundStyle(brandPurple)
+                            if let weeks = matchup.scoringWeeks, weeks.lowerBound != weeks.upperBound {
+                                Text("Combined score · Weeks \(weeks.lowerBound)–\(weeks.upperBound). Player details show Week \(viewModel.selectedWeek).")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(12)
+                    }
                     BestBallMatchupContent(viewModel: viewModel, matchup: matchup)
                 } else {
                     ContentUnavailableView("No matchup this week", systemImage: "sportscourt",
-                                           description: Text("Choose another week or open All Matchups to see the league schedule."))
+                                           description: Text(viewModel.playoffSnapshot.map { viewModel.selectedWeek > $0.regularEndWeek }
+                                               == true ? "Your team has a bye or is outside this round. Open Playoffs to see the bracket."
+                                               : "Choose another week or open All Matchups to see the league schedule."))
                 }
             }
         }
@@ -178,7 +189,7 @@ private struct BestBallMatchupContent: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(matchup.winnerID == memberID ? DuelStyle.lime : .white)
                 if let forecast = viewModel.teamForecast(memberID: memberID, week: matchup.week) {
-                    Text("\(forecast.live ? "Live est." : "Proj") \(String(format: "%.1f", forecast.points))")
+                    Text("\(matchup.scoringWeeks.map { $0.lowerBound != $0.upperBound } == true ? "Week \(matchup.week) " : "")\(forecast.live ? "Live est." : "Proj") \(String(format: "%.1f", forecast.points))")
                         .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(DuelStyle.lime)
                 }
                 if let ws = weekScore {

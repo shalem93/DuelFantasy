@@ -221,15 +221,23 @@ struct BestBallStandingsView: View {
             .clipShape(Circle())
     }
 
+    private var usesLiveDingersStandings: Bool {
+        guard let league = viewModel.currentLeague, league.isDingersOnly else { return false }
+        guard league.hasPlayoffs else { return true }
+        return BestBallSeasonHelper.currentWeekNumber(for: league.sport)
+            <= BestBallPlayoffFormat(teams: league.maxMembers).regularSeasonEnd(totalWeeks: league.totalWeeks)
+            && viewModel.playoffSnapshot?.isSeeded != true
+    }
+
     private var standingsTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(viewModel.standings.isEmpty ? "Teams" : "Standings").font(.title3.weight(.heavy))
+                Text(viewModel.standings.isEmpty ? "Teams" : viewModel.playoffSnapshot?.isComplete == true ? "Final standings" : viewModel.currentLeague?.hasPlayoffs == true ? "Regular season" : "Standings").font(.title3.weight(.heavy))
                 Spacer()
                 Text("\(viewModel.currentMembers.count) teams").font(.caption).foregroundStyle(.secondary)
             }.padding(.bottom, 4)
 
-            if viewModel.currentLeague?.isDingersOnly == true && !viewModel.liveHRByMember.isEmpty {
+            if usesLiveDingersStandings && !viewModel.liveHRByMember.isEmpty {
                 // Dingers-only: always prefer live HR counts when available
                 let liveStandings = viewModel.currentMembers.map { member -> (member: BestBallMember, hr: Int) in
                     let hr = viewModel.liveHRByMember[member.id]?.values.reduce(0, +) ?? 0
@@ -254,7 +262,7 @@ struct BestBallStandingsView: View {
                             .frame(width: 56, alignment: .trailing)
                     }
                 }
-            } else if !viewModel.standings.isEmpty && viewModel.currentLeague?.isDingersOnly != true {
+            } else if !viewModel.standings.isEmpty {
                 // Normal (non-dingers) standings from DB
                 // Filter to only members that exist in this league
                 let validMemberIDs = Set(viewModel.currentMembers.map(\.id))
@@ -266,9 +274,10 @@ struct BestBallStandingsView: View {
                         .frame(width: 24, alignment: .leading)
                     Text("TEAM")
                     Spacer()
-                    Text("W-L")
-                        .frame(width: 42, alignment: .trailing)
-                    Text("PTS")
+                    if viewModel.currentLeague?.isDingersOnly != true {
+                        Text("W-L").frame(width: 42, alignment: .trailing)
+                    }
+                    Text(viewModel.currentLeague?.isDingersOnly == true ? "HR" : "PTS")
                         .frame(width: 60, alignment: .trailing)
                 }
                 .font(.caption2.weight(.bold))
@@ -280,11 +289,13 @@ struct BestBallStandingsView: View {
                         ?? BestBallMember(id: standing.memberID, leagueID: standing.leagueID, userID: nil,
                                           slotIndex: 0, displayName: viewModel.memberName(for: standing.memberID), isBot: false)
                     standingMemberRow(member, rank: standing.rank) {
-                        Text("\(standing.wins)-\(standing.losses)")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                            .frame(width: 42, alignment: .trailing)
-                        Text(String(format: "%.1f", standing.totalPoints))
+                        if viewModel.currentLeague?.isDingersOnly != true {
+                            Text("\(standing.wins)-\(standing.losses)")
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.primary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                        Text(String(format: viewModel.currentLeague?.isDingersOnly == true ? "%.0f" : "%.1f", standing.totalPoints))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                             .frame(width: 60, alignment: .trailing)

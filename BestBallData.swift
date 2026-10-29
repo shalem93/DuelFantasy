@@ -44,6 +44,9 @@ struct BestBallLeague: Identifiable, Equatable, Hashable {
     var entryFee: Int = 10
     var draftAutomationEnabled: Bool = false
     var draftPickDeadline: Date? = nil
+    var playoffVersion: Int = 0
+    var scoringStartWeek: Int = 1
+    var hasPlayoffs: Bool { playoffVersion >= 1 }
 
     // NFL starting-lineup config (only relevant when sport == "NFL").
     // Defaults match the prior hardcoded lineup; can be edited by the
@@ -415,6 +418,7 @@ struct BestBallWeeklyScore: Identifiable, Equatable {
     let playerStats: [String: [String: Double]]
     let opponentMemberID: String?
     let matchupResult: String?   // "win", "loss", "pending", nil
+    var isFinal: Bool = false
 
     /// True when a current-scorer build wrote this row (`_V` stamp on its
     /// player stats). Football rows from pre-stamp builds merged pass+rush
@@ -458,6 +462,8 @@ struct BestBallMatchup: Identifiable, Equatable {
     var member1Score: Double
     var member2Score: Double
     var winnerID: String?
+    var roundTitle: String? = nil
+    var scoringWeeks: ClosedRange<Int>? = nil
 }
 
 // MARK: - Player Game Stats (full stat line)
@@ -1182,7 +1188,9 @@ nonisolated enum BestBallScoringEngine {
                 let w0 = winsByMember[$0.id] ?? 0
                 let w1 = winsByMember[$1.id] ?? 0
                 if w0 != w1 { return w0 > w1 }
-                return (pointsByMember[$0.id] ?? 0) > (pointsByMember[$1.id] ?? 0)
+                let a = pointsByMember[$0.id] ?? 0, b = pointsByMember[$1.id] ?? 0
+                if a != b { return a > b }
+                return ($0.slotIndex, $0.id) < ($1.slotIndex, $1.id)
             }
         }
 

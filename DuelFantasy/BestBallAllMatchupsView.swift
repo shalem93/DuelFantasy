@@ -18,11 +18,11 @@ struct BestBallAllMatchupsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if let league = viewModel.currentLeague, !league.isDingersOnly {
+                if let league = viewModel.currentLeague, !league.isDingersOnly || league.hasPlayoffs {
                     HStack {
                         BestBallMatchupWeekPicker(week: $week, totalWeeks: league.totalWeeks)
                         Spacer()
-                        Text("FPTS")
+                        Text(league.isDingersOnly ? "HR" : "FPTS")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -73,7 +73,16 @@ struct BestBallAllMatchupsView: View {
         // Put the user's pairing first, preserving schedule order for everyone else.
         let ordered = matchups.filter(isMyMatchup) + matchups.filter { !isMyMatchup($0) }
         let pairedMembers = Set(matchups.flatMap { [$0.member1ID, $0.member2ID] })
-        let byes = matchups.isEmpty ? [] : viewModel.currentMembers.filter { !pairedMembers.contains($0.id) }
+        let playoff = viewModel.playoffSnapshot
+        let inPlayoffs = playoff.map { week > $0.regularEndWeek } ?? false
+        let byes = matchups.isEmpty ? [] : viewModel.currentMembers.filter { member in
+            guard !pairedMembers.contains(member.id) else { return false }
+            if inPlayoffs {
+                return playoff?.format.qualifiers == 6 && week == (playoff?.regularEndWeek ?? 0) + 1
+                    && playoff?.seeds.prefix(2).contains(member.id) == true
+            }
+            return true
+        }
 
         return LazyVStack(spacing: 14) {
             if let refreshError {
@@ -100,7 +109,7 @@ struct BestBallAllMatchupsView: View {
                     HStack {
                         Text(member.displayName).font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text("Bye week").font(.caption).foregroundStyle(.secondary)
+                        Text(inPlayoffs ? "First-round bye" : "Bye week").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(16)
                     .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))

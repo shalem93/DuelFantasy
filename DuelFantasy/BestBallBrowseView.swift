@@ -604,53 +604,22 @@ struct BestBallBrowseView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 4, trailing: 8))
                     .listRowBackground(Color.clear)
 
-                    if newLeagueEntryFee > 0 {
-                        let prizes = BestBallViewModel.bestBallPrizes(fee: newLeagueEntryFee, members: newLeagueSize)
-                        let shares = newLeagueSize >= 6 ? ["50%", "30%", "20%"] : ["75%", "25%"]
-                        let labels = ["1st", "2nd", "3rd"]
-                        HStack(spacing: 10) {
-                            ForEach(Array(prizes.enumerated()), id: \.offset) { i, prize in
-                                VStack(spacing: 2) {
-                                    Text(labels[i])
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                    Text("+\(prize)")
-                                        .font(.subheadline.weight(.bold).monospacedDigit())
-                                        .foregroundStyle(brandPurple)
-                                    Text(shares[i])
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            VStack(spacing: 2) {
-                                Text("POT")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Text("\(newLeagueEntryFee * newLeagueSize)")
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
-                                Text("\(newLeagueSize) teams")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .padding(.vertical, 6)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
+                    BestBallSeasonAwards(fee: newLeagueEntryFee, teams: newLeagueSize)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
                         .listRowBackground(Color.clear)
-                    }
                 } header: {
                     Text("Entry Fee (RR)")
                 } footer: {
                     let cap = BestBallViewModel.joinCap(forFee: newLeagueEntryFee)
                     let current = viewModel.activeLeagueCount(atFee: newLeagueEntryFee, sport: newLeagueSport)
                     Text(cap == 1
-                         ? "Charged when the draft starts; top finishers split the pot at season end. Limited to 1 \(newLeagueSport) league at this level\(current >= 1 ? " — you already have one" : "")."
-                         : "Charged when the draft starts; top finishers split the pot at season end. You can be in \(cap) \(newLeagueSport) leagues at this level (currently in \(current)).")
+                         ? "Charged when the draft starts. Regular-season #1 earns 25%; playoff podium finishers share the remaining 75%. Limited to 1 \(newLeagueSport) league at this level\(current >= 1 ? " — you already have one" : "")."
+                         : "Charged when the draft starts. Regular-season #1 earns 25%; playoff podium finishers share the remaining 75%. You can be in \(cap) \(newLeagueSport) leagues at this level (currently in \(current)).")
                 }
 
                 Section("League Settings") {
                     Stepper("League Size: \(newLeagueSize)", value: $newLeagueSize, in: 4...16, step: 2)
+                    BestBallPlayoffRules(teams: newLeagueSize, totalWeeks: BestBallSeasonHelper.totalWeeks(for: newLeagueSport))
                     LabeledContent("Pick clock", value: "30 seconds")
                     Label("Auto-pick takes over if you leave or time runs out.", systemImage: "bolt.shield.fill")
                         .font(.caption).foregroundStyle(.secondary)
