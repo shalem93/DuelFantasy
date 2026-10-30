@@ -4,6 +4,40 @@ import Testing
 
 @MainActor
 struct DFSActiveContestTests {
+    @Test func currentPlacementShowsPositiveAndNegativeRRTiersWithoutFullFieldScores() {
+        #expect(DFSContestRankPosition(rank: 85, entryCount: 2000).rrDelta(comparison: nil) == 35)
+        #expect(DFSContestRankPosition(rank: 1800, entryCount: 2000).rrDelta(comparison: nil) == -10)
+        #expect(DFSContestRankPosition(rank: 423, entryCount: 2000).rrDelta(comparison: nil) == 20)
+        #expect(DFSContestRankPosition(rank: 424, entryCount: 2000).rrDelta(comparison: nil) == -10)
+    }
+
+    @Test func currentRRFollowsEachContestFieldSize() {
+        for size in [2, 3, 5, 10, 100, 500, 1000, 2000] {
+            #expect(DFSContestRankPosition(rank: 1, entryCount: size).rrDelta(comparison: nil) == DFSEngine.rrDelta(forRank: 1, entryCount: size))
+            #expect(DFSContestRankPosition(rank: size, entryCount: size).rrDelta(comparison: nil) == -10)
+        }
+    }
+
+    @Test func currentRRUsesPooledTiesIncludingZero() throws {
+        let tied = try #require(DFSContestPayoutPosition(score: 10, fieldScores: [20, 15, 10, 10, 10, 10, 10, 5, 4, 3], entryCount: 10))
+        #expect(DFSContestRankPosition(rank: 3, entryCount: 10).rrDelta(comparison: tied) == -6)
+        let headToHead = try #require(DFSContestPayoutPosition(score: 10, fieldScores: [10, 10], entryCount: 2))
+        #expect(DFSContestRankPosition(rank: 1, entryCount: 2).rrDelta(comparison: headToHead) == 0)
+    }
+
+    @Test func currentRRDoesNotBorrowAStaleRankOrDifferentFieldComparison() throws {
+        let old = try #require(DFSContestPayoutPosition(score: 20, fieldScores: [20, 10], entryCount: 2))
+        #expect(DFSContestRankPosition(rank: 1800, entryCount: 2000).rrDelta(comparison: old) == -10)
+        #expect(DFSContestRankPosition(rank: 1, entryCount: 2000).rrDelta(comparison: old) == 1000)
+    }
+
+    @Test func currentRRWaitsForAValidRank() {
+        for rank in [nil, 0, -1, 2001] {
+            #expect(DFSContestRankPosition(rank: rank, entryCount: 2000).rrDelta(comparison: nil) == nil)
+        }
+        #expect(DFSContestRankPosition(rank: 1, entryCount: 1).rrDelta(comparison: nil) == nil)
+    }
+
     @Test func payoutLineUsesActualFieldSizeAndRRTable() throws {
         let scores = (1...2000).map(Double.init)
         let placed = try #require(DFSContestPayoutPosition(score: 1700, fieldScores: scores, entryCount: 2000))

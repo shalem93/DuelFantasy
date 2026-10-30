@@ -9,6 +9,10 @@ struct DFSActiveContestCard: View {
 
     @State private var payoutCache = DFSContestPayoutCache()
     private var payout: DFSContestPayoutPosition? { snapshot.payout ?? payoutCache.value(for: snapshot.identity) }
+    private var rankPosition: DFSContestRankPosition {
+        .init(rank: snapshot.rank ?? payout?.rank, entryCount: snapshot.entryCount)
+    }
+    private var currentRR: Int? { rankPosition.rrDelta(comparison: payout) }
     private struct PayoutUpdate: Equatable {
         let identity: String
         let position: DFSContestPayoutPosition?
@@ -28,7 +32,7 @@ struct DFSActiveContestCard: View {
         }
         .padding(14)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(payout?.isPlacing == true ? DuelStyle.purple.opacity(0.3) : DuelStyle.border))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(currentRR.map { $0 > 0 } == true ? DuelStyle.purple.opacity(0.3) : DuelStyle.border))
         .onChange(of: PayoutUpdate(identity: snapshot.identity, position: snapshot.payout), initial: true) { _, update in
             payoutCache.update(identity: update.identity, position: update.position)
         }
@@ -58,12 +62,12 @@ struct DFSActiveContestCard: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    rankLabel
+                    placementSummary
                     Spacer(minLength: 6)
                     Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    rankLabel
+                    placementSummary
                     Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -76,17 +80,37 @@ struct DFSActiveContestCard: View {
                 }
                 .accessibilityLabel("Lineup players and fantasy points")
             }
-            DFSPlacementTrack(rank: snapshot.rank ?? payout?.rank, entryCount: snapshot.entryCount, comparison: payout)
+            DFSPlacementTrack(rank: rankPosition.rank, entryCount: snapshot.entryCount, comparison: payout)
         }
         .contentShape(Rectangle())
     }
 
     private var rankLabel: some View {
         HStack(spacing: 4) {
-            Text(snapshot.rank.map { "#\($0.formatted())" } ?? "Rank —")
+            Text(rankPosition.rank.map { "#\($0.formatted())" } ?? "Rank —")
                 .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(DuelStyle.purple)
             Text("of \(snapshot.entryCount.formatted())").font(.caption2).foregroundStyle(.secondary)
         }
+    }
+
+    private var placementSummary: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { rankLabel; currentRRBadge }
+            VStack(alignment: .leading, spacing: 6) { rankLabel; currentRRBadge }
+        }
+    }
+
+    private var currentRRBadge: some View {
+        let color = currentRR.map { ProfileResultStyle.color($0) } ?? Color.secondary
+        return Text(currentRR.map { "Live \($0 == 0 ? "0" : ProfileResultStyle.signed($0)) RR" } ?? "Live RR —")
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(color.opacity(0.10), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel(currentRR.map { "Current placement RR change: \(ProfileResultStyle.signed($0)) RR" } ?? "Current placement RR change unavailable")
+            .accessibilityHint("Updates with your placement. Final RR is determined when the contest finishes.")
+            .accessibilityIdentifier("dfs-current-rr")
     }
 
     private func playerTile(_ player: DFSContestPlayerPreview) -> some View {

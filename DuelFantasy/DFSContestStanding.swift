@@ -18,6 +18,17 @@ struct DFSContestRankPosition: Equatable {
 
     var rankFraction: Double? { rank.map(fraction) }
     var cutoffFraction: Double? { cutoffRank.map(fraction) }
+
+    /// A valid saved rank can show its RR tier while score comparisons load.
+    /// Prefer the pooled tie amount only when it matches this rank and field.
+    func rrDelta(comparison: DFSContestPayoutPosition?) -> Int? {
+        guard let rank else { return nil }
+        if let comparison, comparison.rank == rank, comparison.entryCount == entryCount {
+            return comparison.rrDelta
+        }
+        return DFSEngine.rrDelta(forRank: rank, entryCount: entryCount)
+    }
+
     private func fraction(_ rank: Int) -> Double {
         Double(entryCount - rank) / Double(entryCount - 1)
     }
