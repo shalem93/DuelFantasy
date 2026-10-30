@@ -1,415 +1,272 @@
 import SwiftUI
 
-// MARK: - Lobby
+// MARK: - Season-long tournament (shared by NFL and NBA)
 
 struct BBTLobbyView: View {
     @Bindable var viewModel: BestBallTournamentViewModel
+    @State private var pollingOwner = UUID()
     @State private var showBuilder = false
-
-    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
+    @State private var showRules = false
+    private var config: BBTConfig { viewModel.config }
+    private var ranked: Bool { viewModel.isLocked && !viewModel.bots.isEmpty }
+    private var playerTotals: [String: Double] { BBTSeasonStyle.playerTotals(viewModel.weekPoints) }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                headerCard
+            LazyVStack(spacing: 20) {
+                BBTSeasonHeader(config: config, status: viewModel.isSettled ? .settled : (viewModel.isLocked ? .live : .open),
+                                week: viewModel.currentWeek, fieldSize: viewModel.fieldSize,
+                                entryCount: viewModel.myEntries.count, bestRank: viewModel.bestRank)
                 if let error = viewModel.error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color.red.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 }
+                if viewModel.canAddEntry {
+                    Button { showBuilder = true } label: {
+                        Label(viewModel.myEntries.isEmpty ? "Build your roster · \(config.entryFeeRR) RR" : "Add entry · \(config.entryFeeRR) RR", systemImage: "plus.circle.fill")
+                    }.buttonStyle(DuelPrimaryButtonStyle()).disabled(viewModel.pool.isEmpty)
+                    Text("$\(config.budget) draft budget · \(config.rosterSize) players · Entries lock \(viewModel.lockTime.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                myEntries
                 rulesCard
-                myEntriesCard
                 leaderboardCard
             }
-            .padding(16)
+            .padding(16).padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle(viewModel.config.title)
+        .background(DuelStyle.page.ignoresSafeArea())
+        .navigationTitle("\(config.sport) Best Ball")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await viewModel.loadAll()
-            viewModel.startLivePolling()
+            if !Task.isCancelled { viewModel.startLivePolling(owner: pollingOwner) }
         }
-        .onDisappear { viewModel.stopLivePolling() }
+        .onDisappear { viewModel.stopLivePolling(owner: pollingOwner) }
         .pullToRefresh { await viewModel.loadAll(force: true) }
-        .navigationDestination(isPresented: $showBuilder) {
-            BBTBuilderView(viewModel: viewModel)
-        }
+        .navigationDestination(isPresented: $showBuilder) { BBTBuilderView(viewModel: viewModel) }
     }
 
-    private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(viewModel.statusLabel)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(viewModel.isLive ? Color.red : Color.white.opacity(0.2))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                Spacer()
-                Text(viewModel.config.seasonLabel)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-            Text(viewModel.config.title)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
-            HStack(spacing: 24) {
-                stat(label: viewModel.isSettled ? "Final Rank" : "Your Rank", value: viewModel.isLocked ? (viewModel.bestRank.map { "#\($0.formatted())" } ?? "—") : "—")
-                stat(label: "Entries", value: "\(viewModel.myEntries.count)/\(viewModel.config.maxEntriesPerUser)")
-                stat(label: "Field", value: viewModel.fieldSize.formatted())
-                Spacer()
-            }
-            if !viewModel.isLocked {
-                Text("Entries lock \(viewModel.lockTime.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-            } else if viewModel.isLive {
-                Text("Week \(viewModel.currentWeek) of \(viewModel.config.totalWeeks)")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-            if viewModel.canAddEntry {
-                Button {
-                    showBuilder = true
-                } label: {
-                    Text(viewModel.myEntries.isEmpty ? "Build Your Roster — \(viewModel.config.entryFeeRR) RR" : "Add Entry #\(viewModel.myEntries.count + 1) — \(viewModel.config.entryFeeRR) RR")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.card)
-                        .foregroundStyle(brandPurple)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+    @ViewBuilder private var myEntries: some View {
+        if !viewModel.myEntries.isEmpty {
+            VStack(spacing: 12) {
+                HStack {
+                    DuelSectionHeading(title: "My entries", subtitle: "Tap a team for its roster and weekly scores")
+                    Text("\(viewModel.myEntries.count)").font(.caption.weight(.bold)).foregroundStyle(DuelStyle.purple)
+                        .padding(8).background(DuelStyle.purple.opacity(0.09), in: Circle())
                 }
-                .disabled(viewModel.pool.isEmpty)
+                let totals = playerTotals
+                ForEach(viewModel.myStandings.sorted { $0.entry.entryNumber < $1.entry.entryNumber }) { standing in
+                    NavigationLink {
+                        BBTEntryDetailView(viewModel: viewModel, standing: standing)
+                    } label: {
+                        BBTEntryCard(standing: standing, config: config, rankAvailable: ranked, playerTotals: totals,
+                                     isBest: ranked && standing.rank == viewModel.bestRank)
+                    }.buttonStyle(.plain)
+                }
             }
         }
-        .padding(16)
-        .background(
-            LinearGradient(colors: [Color(red: 0.20, green: 0.10, blue: 0.45), Color(red: 0.48, green: 0.23, blue: 0.93)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
     }
-
-    private func stat(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.white.opacity(0.7))
-            Text(value)
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
-        }
-    }
-
-    private var config: BBTConfig { viewModel.config }
 
     private var rulesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("How it works").font(.headline)
-            ruleRow("dollarsign.circle.fill", "$\(config.budget) budget, \(config.rosterSize) players. Every player costs his projected auction price.")
-            ruleRow("person.3.fill", config.rosterRule)
-            ruleRow("sparkles", config.lineupRule)
-            ruleRow("trophy.fill", "\(viewModel.config.totalWeeks) weeks, \(viewModel.config.botCount.formatted()) bots, up to \(viewModel.config.maxEntriesPerUser) entries. Highest season total wins.")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
-    }
-
-    private func ruleRow(_ icon: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(brandPurple).frame(width: 20)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var myEntriesCard: some View {
-        if !viewModel.myEntries.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("My Entries")
-                    .font(.headline)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 6)
-                ForEach(viewModel.myStandings.sorted { $0.entry.entryNumber < $1.entry.entryNumber }) { s in
-                    NavigationLink {
-                        BBTEntryDetailView(viewModel: viewModel, standing: s)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.entry.entryName).font(.subheadline.weight(.semibold))
-                                Text("$\(s.entry.spent)/$\(viewModel.config.budget) spent · \(s.entry.picks.count) players")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(viewModel.isLocked ? "#\(s.rank.formatted())" : "Entered")
-                                    .font(.subheadline.weight(.bold)).foregroundStyle(brandPurple)
-                                Text(String(format: "%.1f pts", s.totalPoints))
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
-                    Divider().padding(.leading, 16)
+        DisclosureGroup(isExpanded: $showRules) {
+            VStack(alignment: .leading, spacing: 14) {
+                rule("dollarsign.circle", "$\(config.budget) draft budget", "Build a \(config.rosterSize)-player team using each player’s listed draft price.")
+                rule("person.3.sequence.fill", "Roster requirements", config.rosterRule)
+                rule("bolt.fill", "Your best lineup, automatically", config.lineupRule)
+                rule("trophy.fill", "Season-long competition", "\(config.totalWeeks) weeks · \(config.botCount.formatted()) bots · up to \(config.maxEntriesPerUser) entries. Highest season total wins.")
+            }.padding(.top, 14)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.shield.fill").font(.title3).foregroundStyle(DuelStyle.purple)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("How it works").font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Text("Best lineup scores every week").font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            .background(Color.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+        }
+        .tint(DuelStyle.purple).padding(16)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DuelStyle.border))
+    }
+
+    private func rule(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(DuelStyle.purple).frame(width: 22)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
     private var leaderboardCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Leaderboard").font(.headline)
-                Spacer()
-                if viewModel.isScoring { ProgressView().controlSize(.small) }
-                NavigationLink("See all") { BBTLeaderboardView(viewModel: viewModel) }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(brandPurple)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-            if viewModel.standings.isEmpty {
-                Text(viewModel.isLoading ? "Building the field…" : "Field appears once entries load.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(.horizontal, 16).padding(.bottom, 14)
-            } else {
-                ForEach(viewModel.standings.prefix(10)) { s in
-                    BBTStandingRow(standing: s, brandPurple: brandPurple)
-                    Divider().padding(.leading, 16)
+                DuelSectionHeading(title: "Leaderboard", subtitle: "\(viewModel.fieldSize.formatted()) entries")
+                if viewModel.isScoring { ProgressView().controlSize(.small).accessibilityLabel("Updating scores") }
+                NavigationLink { BBTLeaderboardView(viewModel: viewModel) } label: {
+                    Text("See all").font(.caption.weight(.bold)).foregroundStyle(DuelStyle.purple).frame(minHeight: 44)
                 }
             }
+            VStack(spacing: 0) {
+                if viewModel.standings.isEmpty {
+                    Text(viewModel.isLoading ? "Loading the field…" : "Entries will appear here.")
+                        .font(.subheadline).foregroundStyle(.secondary).padding(20).frame(maxWidth: .infinity)
+                } else {
+                    ForEach(viewModel.standings.prefix(10)) { standing in
+                        NavigationLink { BBTEntryDetailView(viewModel: viewModel, standing: standing) } label: {
+                            BBTStandingRow(standing: standing, rankAvailable: ranked)
+                        }.buttonStyle(.plain)
+                        if standing.id != viewModel.standings.prefix(10).last?.id { Divider().padding(.horizontal, 14) }
+                    }
+                }
+            }
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
         }
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
     }
 }
 
-struct BBTStandingRow: View {
-    let standing: BBTStanding
-    let brandPurple: Color
-    var body: some View {
-        HStack(spacing: 12) {
-            Text("\(standing.rank)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(standing.rank <= 3 ? .orange : .secondary)
-                .frame(width: 44, alignment: .leading)
-            Text(standing.entry.entryName)
-                .font(.subheadline.weight(standing.entry.isCurrentUser ? .bold : .regular))
-                .foregroundStyle(standing.entry.isCurrentUser ? brandPurple : .primary)
-                .lineLimit(1)
-            Spacer()
-            Text(String(format: "%.1f", standing.totalPoints))
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(standing.entry.isCurrentUser ? brandPurple.opacity(0.06) : Color.clear)
-    }
-}
-
-// MARK: - Full Leaderboard
+// MARK: - Full leaderboard
 
 struct BBTLeaderboardView: View {
     @Bindable var viewModel: BestBallTournamentViewModel
+    @State private var pollingOwner = UUID()
     @State private var shown = 100
     @State private var search = ""
-    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
-
     private var rows: [BBTStanding] {
-        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return Array(viewModel.standings.prefix(shown)) }
-        return viewModel.standings.filter { $0.entry.entryName.lowercased().contains(q) }
-    }
-
-    var body: some View {
-        List {
-            ForEach(rows) { s in
-                NavigationLink {
-                    BBTEntryDetailView(viewModel: viewModel, standing: s)
-                } label: {
-                    BBTStandingRow(standing: s, brandPurple: brandPurple)
-                        .padding(.horizontal, -16)
-                }
-            }
-            if search.isEmpty, shown < viewModel.standings.count {
-                Button("Show more") { shown += 200 }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(brandPurple)
-            }
-        }
-        .listStyle(.plain)
-        .searchable(text: $search, prompt: "Search entries")
-        .navigationTitle("Leaderboard · \(viewModel.fieldSize.formatted())")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-// MARK: - Entry Detail
-
-struct BBTEntryDetailView: View {
-    @Bindable var viewModel: BestBallTournamentViewModel
-    let standing: BBTStanding
-    @State private var showEditor = false
-    @State private var detailPlayer: BBPlayerRef? = nil
-    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
-
-    /// Season points per rostered player (sum over weeks with data).
-    private var seasonByPlayer: [String: Double] {
-        var out: [String: Double] = [:]
-        for (_, pts) in viewModel.weekPoints {
-            for p in standing.entry.picks { out[p.playerID, default: 0] += pts[p.playerID] ?? 0 }
-        }
-        return out
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return query.isEmpty ? Array(viewModel.standings.prefix(shown))
+            : viewModel.standings.filter { $0.entry.entryName.lowercased().contains(query) }
     }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                VStack(spacing: 6) {
-                    Text(standing.entry.entryName).font(.title3.weight(.bold))
-                    HStack(spacing: 20) {
-                        VStack { Text(viewModel.isLocked ? "#\(standing.rank.formatted())" : "—").font(.title2.weight(.bold)).foregroundStyle(brandPurple); Text("Rank").font(.caption2).foregroundStyle(.secondary) }
-                        VStack { Text(String(format: "%.1f", standing.totalPoints)).font(.title2.weight(.bold)); Text("Points").font(.caption2).foregroundStyle(.secondary) }
-                        VStack { Text("$\(standing.entry.spent)/$\(viewModel.config.budget)").font(.title2.weight(.bold)); Text("Spent").font(.caption2).foregroundStyle(.secondary) }
-                    }
+            LazyVStack(spacing: 12) {
+                DuelSectionHeading(title: "The season race", subtitle: "\(viewModel.fieldSize.formatted()) entries · \(viewModel.config.seasonLabel)")
+                if rows.isEmpty {
+                    ContentUnavailableView(search.isEmpty ? "No entries yet" : "No matching entries", systemImage: "magnifyingglass")
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity)
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                ForEach(rows) { standing in
+                    NavigationLink { BBTEntryDetailView(viewModel: viewModel, standing: standing) } label: {
+                        BBTStandingRow(standing: standing, rankAvailable: viewModel.isLocked && !viewModel.bots.isEmpty)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(DuelStyle.border))
+                    }.buttonStyle(.plain)
+                }
+                if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, shown < viewModel.standings.count {
+                    Button("Show more entries") { shown += 200 }.buttonStyle(DuelPrimaryButtonStyle())
+                }
+            }.padding(16).padding(.bottom, 24)
+        }
+        .background(DuelStyle.page.ignoresSafeArea())
+        .searchable(text: $search, prompt: "Search entries")
+        .navigationTitle("\(viewModel.config.sport) leaderboard")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { viewModel.startLivePolling(owner: pollingOwner) }
+        .onDisappear { viewModel.stopLivePolling(owner: pollingOwner) }
+    }
+}
 
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text("Roster").font(.headline)
-                        Spacer()
-                        Text("SEASON PTS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
-                    Text(viewModel.ownershipAvailable
-                         ? "Ownership across \(viewModel.ownership.entryCount.formatted()) entries, including bots"
-                         : (viewModel.isLocked ? "Loading ownership…" : "Ownership appears when entries lock"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 16).padding(.bottom, 6)
-                    let order = viewModel.config.positions
-                    ForEach(standing.entry.picks.sorted { a, b in
-                        let ia = order.firstIndex(of: a.position) ?? 9, ib = order.firstIndex(of: b.position) ?? 9
-                        if ia != ib { return ia < ib }
-                        return a.price > b.price
-                    }, id: \.playerID) { pick in
-                        HStack(spacing: 10) {
-                            Button {
-                                detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.name, team: pick.team, position: pick.position)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Text(pick.position)
-                                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                        .frame(width: 30, height: 18).background(positionColor(pick.position))
-                                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(pick.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                        HStack(spacing: 4) {
-                                            Text([pick.team, viewModel.byeLabel(pick.team)].compactMap { $0 }.joined(separator: " · "))
-                                                .foregroundStyle(.secondary)
-                                            if let ownership = viewModel.ownershipLabel(for: pick.playerID) {
-                                                Text("·").foregroundStyle(.secondary)
-                                                Text("\(ownership) owned")
-                                                    .fontWeight(.semibold)
-                                                    .foregroundStyle(brandPurple)
-                                                    .accessibilityLabel("\(ownership) tournament ownership")
-                                            }
-                                        }
-                                        .font(.caption2)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
-                                    }
-                                    Spacer(minLength: 0)
+// MARK: - Entry detail
+
+struct BBTEntryDetailView: View {
+    @Bindable var viewModel: BestBallTournamentViewModel
+    @State private var pollingOwner = UUID()
+    let standing: BBTStanding
+    @State private var showEditor = false
+    @State private var detailPlayer: BBPlayerRef?
+    @Environment(\.dynamicTypeSize) private var textSize
+    // A pushed detail keeps following live updates rather than freezing the tapped score.
+    private var current: BBTStanding { viewModel.standings.first { $0.id == standing.id } ?? standing }
+    private var seasonByPlayer: [String: Double] { BBTSeasonStyle.playerTotals(viewModel.weekPoints) }
+    private var rosterPositions: [String] {
+        viewModel.config.positions + Set(current.entry.picks.map(\.position)).subtracting(viewModel.config.positions).sorted()
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 20) {
+                entryHeader
+                VStack(alignment: .leading, spacing: 14) {
+                    DuelSectionHeading(title: "Season roster", subtitle: viewModel.ownershipAvailable
+                                       ? "Rostered across \(viewModel.ownership.entryCount.formatted()) entries, including bots"
+                                       : "Roster percentages appear when the full field loads")
+                    let totals = seasonByPlayer
+                    ForEach(rosterPositions, id: \.self) { position in
+                        let picks = current.entry.picks.filter { $0.position == position }.sorted { $0.price > $1.price }
+                        if !picks.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack {
+                                    Text(BBTSeasonStyle.positionName(position)).font(.subheadline.weight(.bold))
+                                    Text("\(picks.count)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("SEASON PTS").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                                }.padding(.vertical, 12)
+                                .overlay(alignment: .bottom) { Divider() }
+                                ForEach(picks, id: \.playerID) { pick in
+                                    Button {
+                                        detailPlayer = BBPlayerRef(playerID: pick.playerID, name: pick.name, team: pick.team, position: pick.position)
+                                    } label: {
+                                        BBTSeasonRosterRow(pick: pick, points: totals[pick.playerID] ?? 0,
+                                                           ownership: viewModel.ownershipLabel(for: pick.playerID), bye: viewModel.byeLabel(pick.team))
+                                            .contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                    if pick.playerID != picks.last?.playerID { Divider().padding(.leading, 59) }
                                 }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Text("$\(pick.price)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Text(String(format: "%.1f", seasonByPlayer[pick.playerID] ?? 0))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .frame(width: 52, alignment: .trailing)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        Divider().padding(.leading, 56)
-                    }
-                }
-                .background(Color.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-
-                if !standing.weeklyPoints.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Weekly").font(.headline)
-                            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
-                        ForEach(standing.weeklyPoints.keys.sorted(), id: \.self) { week in
-                            HStack {
-                                Text("Week \(week)").font(.subheadline)
-                                Spacer()
-                                Text(String(format: "%.1f", standing.weeklyPoints[week] ?? 0))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                            }
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                            Divider().padding(.leading, 16)
+                            }.padding(.horizontal, 14)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+                            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
                         }
                     }
-                    .background(Color.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
-            }
-            .padding(16)
+                if !current.weeklyPoints.isEmpty {
+                    BBTWeeklyScorecard(points: current.weeklyPoints, currentWeek: viewModel.currentWeek, settled: viewModel.isSettled)
+                }
+            }.padding(16).padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("Entry")
+        .background(DuelStyle.page.ignoresSafeArea())
+        .navigationTitle("\(viewModel.config.sport) entry")
         .toolbar {
-            if !viewModel.isLocked, standing.entry.isCurrentUser {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { showEditor = true }
-                }
+            if !viewModel.isLocked, current.entry.isCurrentUser {
+                ToolbarItem(placement: .topBarTrailing) { Button("Edit roster") { showEditor = true }.tint(DuelStyle.purple) }
             }
         }
-        .navigationDestination(isPresented: $showEditor) {
-            BBTBuilderView(viewModel: viewModel, editing: standing.entry)
-        }
+        .navigationDestination(isPresented: $showEditor) { BBTBuilderView(viewModel: viewModel, editing: current.entry) }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $detailPlayer) { ref in
             BestBallPlayerDetailSheet(viewModel: nil, player: ref, sportOverride: viewModel.config.sport)
         }
-        .task { await viewModel.loadByeWeeksIfNeeded() }
+        .task {
+            await viewModel.loadByeWeeksIfNeeded()
+            if !Task.isCancelled { viewModel.startLivePolling(owner: pollingOwner) }
+        }
+        .onDisappear { viewModel.stopLivePolling(owner: pollingOwner) }
     }
 
-    private func positionColor(_ pos: String) -> Color {
-        switch pos {
-        case "QB": return .red
-        case "RB": return Color(red: 0.2, green: 0.6, blue: 0.9)
-        case "WR": return .green
-        case "TE", "C": return .orange
-        case "G": return Color(red: 0.2, green: 0.6, blue: 0.9)
-        case "F": return .green
-        default: return .gray
-        }
+    private var entryHeader: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                DuelEyebrow(text: "\(viewModel.config.sport) / ENTRY \(String(format: "%02d", current.entry.entryNumber))", color: DuelStyle.lime)
+                Spacer(minLength: 4)
+                FantasyCompetitionBadge(status: viewModel.isSettled ? .settled : (viewModel.isLocked ? .live : .open), onHero: true)
+            }
+            Text(current.entry.entryName).font(.title.weight(.heavy)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+            layout {
+                BBTSeasonMetric(value: viewModel.isLocked && !viewModel.bots.isEmpty ? "#\(current.rank.formatted())" : "—", label: viewModel.isSettled ? "Final rank" : "Rank", onHero: true, highlighted: true)
+                BBTSeasonMetric(value: String(format: "%.1f", current.totalPoints), label: "Season points", onHero: true)
+                BBTSeasonMetric(value: "$\(current.entry.spent)", label: "of $\(viewModel.config.budget) budget", onHero: true)
+            }
+            Label("\(current.entry.picks.count) players · Best lineup scores automatically", systemImage: "bolt.fill")
+                .font(.caption2).foregroundStyle(.white.opacity(0.7))
+        }.padding(20).background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 24))
     }
 }
 
@@ -427,7 +284,7 @@ struct BBTBuilderView: View {
     @State private var positionFilter: String = "ALL"
     @State private var search = ""
     @State private var showSubmitted = false
-    private var brandPurple: Color { Color(red: 0.48, green: 0.23, blue: 0.93) }
+    private var brandPurple: Color { DuelStyle.purple }
 
     private var spent: Int { picks.reduce(0) { $0 + $1.price } }
     private var remaining: Int { viewModel.config.budget - spent }
@@ -514,26 +371,38 @@ struct BBTBuilderView: View {
 
     private var rosterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(picks) { p in
-                    HStack(spacing: 4) {
-                        Text(p.position).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 4).padding(.vertical, 2).background(brandPurple).clipShape(Capsule())
-                        Text(p.name.split(separator: " ").last.map(String.init) ?? p.name).font(.caption.weight(.medium)).lineLimit(1)
-                        Text("$\(p.price)").font(.caption2).foregroundStyle(.secondary)
-                        Button { picks.removeAll { $0.id == p.id } } label: {
-                            Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.secondary)
-                        }
+            HStack(spacing: 9) {
+                ForEach(picks) { player in
+                    VStack(spacing: 5) {
+                        Button {
+                            detailPlayer = BBPlayerRef(playerID: player.id, name: player.name, team: player.team, position: player.position)
+                        } label: {
+                            VStack(spacing: 6) {
+                                PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 40)
+                                Text(player.name.split(separator: " ").last.map(String.init) ?? player.name)
+                                    .font(.caption2.weight(.bold)).lineLimit(1)
+                            }.frame(width: 78).padding(.top, 13)
+                        }.buttonStyle(.plain).accessibilityLabel("View \(player.name)")
+                        Text("\(player.position) · $\(player.price)").font(.system(size: 10)).foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(Color.chip)
-                    .clipShape(Capsule())
+                    .padding(.bottom, 10)
+                    .background(DuelStyle.page, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(DuelStyle.border))
+                    .overlay(alignment: .topTrailing) {
+                        Button { picks.removeAll { $0.id == player.id } } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 17, weight: .semibold))
+                                .symbolRenderingMode(.palette).foregroundStyle(.white, DuelStyle.logoPurple)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).offset(x: 12, y: -10)
+                            .accessibilityLabel("Remove \(player.name)")
+                    }
+                    .padding(.trailing, 3)
                 }
                 if picks.isEmpty {
-                    Text("Tap players to add them").font(.caption).foregroundStyle(.secondary)
+                    Label("Your team starts here. Add players below.", systemImage: "person.crop.rectangle.stack")
+                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 14)
                 }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            }.padding(.horizontal, 16).padding(.vertical, 10)
         }
         .background(Color.card)
     }
@@ -553,8 +422,8 @@ struct BBTBuilderView: View {
                             }
                         }
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(positionFilter == pos ? brandPurple : Color.chip)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(positionFilter == pos ? DuelStyle.logoPurple : Color.chip)
                         .foregroundStyle(positionFilter == pos ? .white : .primary)
                         .clipShape(Capsule())
                     }
@@ -600,12 +469,10 @@ struct BBTBuilderView: View {
                             detailPlayer = BBPlayerRef(playerID: p.id, name: p.name, team: p.team, position: p.position)
                         } label: {
                             HStack(spacing: 10) {
-                                Text(p.position).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                    .frame(width: 30, height: 18).background(selected ? brandPurple : Color(.systemGray3))
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                PlayerPortrait(playerID: p.id, name: p.name, team: p.team, position: p.position, size: 44)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(p.name).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
-                                    Text([p.team,
+                                    Text(p.name).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                    Text([p.position, p.team,
                                           p.adp.map { "ADP \(String(format: "%.0f", $0))" },
                                           viewModel.byeLabel(p.team)].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption2).foregroundStyle(.secondary)
@@ -627,12 +494,15 @@ struct BBTBuilderView: View {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "plus.circle")
                                     .foregroundStyle(selected ? brandPurple : (blocker == nil ? Color.secondary : Color(.systemGray4)))
                             }
-                            .padding(.vertical, 6)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!selected && blocker != nil)
+                        .accessibilityLabel(selected ? "Remove \(p.name)" : "Add \(p.name), \(p.price) draft dollars")
+                        .accessibilityHint(blocker ?? "")
                     }
+                    .padding(.vertical, 4)
                     .listRowBackground(selected ? brandPurple.opacity(0.06) : Color.card)
                 }
             }
@@ -663,7 +533,7 @@ struct BBTBuilderView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(violation == nil && !viewModel.isSubmitting ? brandPurple : Color(.systemGray4))
+                    .background(violation == nil && !viewModel.isSubmitting ? DuelStyle.logoPurple : Color(.systemGray4))
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }

@@ -54,6 +54,7 @@ final class BestBallTournamentViewModel {
     private let playerProvider = ESPNBestBallPlayerProvider()
     private let scoringProvider = ESPNBestBallWeeklyScoringProvider()
     private var scoringTask: Task<Void, Never>?
+    private var pollingOwner: UUID?
 
     // MARK: - Derived
 
@@ -295,12 +296,14 @@ final class BestBallTournamentViewModel {
         }
     }
 
-    func startLivePolling() {
+    func startLivePolling(owner: UUID? = nil) {
         stopLivePolling()
+        pollingOwner = owner
         scoringTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                guard let self, self.isLive else { continue }
+                do { try await Task.sleep(nanoseconds: 60_000_000_000) }
+                catch { return }
+                guard !Task.isCancelled, let self, self.isLive else { continue }
                 if !self.ownershipAvailable {
                     await self.loadEntries()
                     await self.loadOrGenerateBots()
@@ -310,9 +313,12 @@ final class BestBallTournamentViewModel {
         }
     }
 
-    func stopLivePolling() {
+    func stopLivePolling(owner: UUID? = nil) {
+        // The outgoing screen must not stop the incoming screen’s new poller.
+        if let owner, owner != pollingOwner { return }
         scoringTask?.cancel()
         scoringTask = nil
+        pollingOwner = nil
     }
 
     // MARK: - Entry
