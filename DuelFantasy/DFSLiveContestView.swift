@@ -316,6 +316,10 @@ struct DFSLiveContestView: View {
                 .font(.title3.weight(.heavy)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            if let tournament = viewModel.tournament, let game = viewModel.gameSummary(for: tournament) {
+                DFSGameScoreboard(summary: game, isHero: true)
+            }
+
             // PGA round indicators (R1-R4)
             if isPGA {
                 HStack(spacing: 8) {
@@ -459,8 +463,11 @@ struct DFSLiveContestView: View {
                         ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
                             let mvp = viewModel.tournament?.isSingleGame == true && index == 0
                             Button { inspectedPlayer = player } label: {
-                                DFSLineupPlayerTile(playerID: player.id, name: player.name, team: player.team, position: player.position,
-                                    value: String(format: "%.1f FPTS", (viewModel.livePlayerPoints[player.id] ?? 0) * (mvp ? 1.5 : 1)), isMVP: mvp)
+                                VStack(spacing: 4) {
+                                    DFSLineupPlayerTile(playerID: player.id, name: player.name, team: player.team, position: player.position,
+                                        value: String(format: "%.1f FPTS", (viewModel.livePlayerPoints[player.id] ?? 0) * (mvp ? 1.5 : 1)), isMVP: mvp)
+                                    DFSGameScoreLine(summary: viewModel.gameSummary(for: player))
+                                }.frame(width: viewModel.showsTeamGameScores ? 100 : 76)
                             }.buttonStyle(.plain)
                         }
                     }.padding(.top, 4)
@@ -555,18 +562,8 @@ struct DFSLiveContestView: View {
             }
             if !hidden {
                 VStack(alignment: .leading, spacing: 3) {
-                    if isFootball || isSoccer {
-                        DFSGameScoreLine(info: gameID.flatMap { viewModel.liveGameInfo[$0] },
-                            game: viewModel.slateGames.first(where: { $0.id == gameID }), team: player.team, fontSize: 10)
-                    } else if isMLB, let stats {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                Text(stats.gameStatus).font(.caption2.weight(.medium))
-                                    .foregroundStyle(stats.gameFinal ? .green : .secondary)
-                                Text("·").foregroundStyle(.tertiary)
-                                mlbStatLine(stats: stats, position: player.position)
-                            }.fixedSize(horizontal: true, vertical: false)
-                        }
+                    if viewModel.showsTeamGameScores {
+                        DFSGameScoreLine(summary: viewModel.gameSummary(for: player), fontSize: 10)
                     } else {
                         let status = stats?.gameStatus ?? (state == "post" ? "Final" : (state == "in" ? "Live" : "Upcoming"))
                         if !status.isEmpty {
@@ -574,7 +571,7 @@ struct DFSLiveContestView: View {
                                 .foregroundStyle(stats?.gameFinal == true || state == "post" ? .green : .secondary)
                         }
                     }
-                    if let stats, !isMLB {
+                    if let stats {
                         scoreboardStats(stats, position: player.position)
                     } else if stats == nil && started {
                         Text("Stats pending").font(.caption2).foregroundStyle(.secondary)
@@ -1604,67 +1601,31 @@ struct DFSLiveContestView: View {
 /// Shared by the live contest rows and the settled standings rows; renders
 /// nothing when neither game info nor a slate game is known.
 struct DFSGameScoreLine: View {
-    let info: DFSGameLiveInfo?
-    let game: DFSSlateGame?
-    let team: String?
+    let summary: DFSGameSummary?
     var fontSize: CGFloat = 9
 
-    private static let kickoffFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.dateFormat = "EEE h:mm a"
-        return f
-    }()
+    init(summary: DFSGameSummary?, fontSize: CGFloat = 9) {
+        self.summary = summary
+        self.fontSize = fontSize
+    }
+
+    init(info: DFSGameLiveInfo?, game: DFSSlateGame?, team: String?, fontSize: CGFloat = 9) {
+        self.init(summary: DFSGameSummary(info: info, game: game, team: team), fontSize: fontSize)
+    }
 
     var body: some View {
-        if let line = composed {
-            line
-                .font(.system(size: fontSize, weight: .medium))
+        if let summary {
+            let color: Color = summary.isPostponed ? .orange : summary.state == "post" ? .green : summary.state == "in" ? .red : .secondary
+            let status = Text(summary.statusAndScore).foregroundStyle(color)
+            let matchup: Text = summary.hasKnownSide
+                ? Text(summary.team).fontWeight(.bold) + Text(summary.isHome ? " vs \(summary.opponent)" : " @ \(summary.opponent)")
+                : Text(summary.matchup)
+            (status + (summary.matchup.isEmpty ? Text("") : Text(" ") + matchup))
+                .font(.system(size: fontSize, weight: .medium)).monospacedDigit()
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var composed: Text? {
-        let away = (info?.awayTeam ?? game?.awayTeam ?? "").uppercased()
-        let home = (info?.homeTeam ?? game?.homeTeam ?? "").uppercased()
-        guard info != nil || game != nil else { return nil }
-        let mine = (team ?? "").uppercased()
-        let isHome = !mine.isEmpty && mine == home
-        let isAway = !mine.isEmpty && mine == away
-        let sideKnown = isHome || isAway
-
-        let state = info?.state ?? game?.state ?? "pre"
-        let status: Text
-        if info?.isPostponed == true {
-            status = Text("PPD").foregroundStyle(Color.orange)
-        } else if let info, state == "post" || state == "in" {
-            let own = isHome ? info.homeScore : info.awayScore
-            let opp = isHome ? info.awayScore : info.homeScore
-            let score = "\(own)-\(opp)"
-            if state == "post" {
-                let wl = sideKnown ? (own > opp ? " W" : own < opp ? " L" : " T") : ""
-                status = Text("Final\(wl) \(score)").foregroundStyle(Color.green)
-            } else {
-                status = Text("\(info.displayStatus) \(score)").foregroundStyle(Color.red)
-            }
-        } else if let kickoff = game?.startTime, state == "pre" {
-            status = Text(Self.kickoffFormatter.string(from: kickoff)).foregroundStyle(Color.secondary)
-        } else {
-            status = Text(state == "post" ? "Final" : (state == "in" ? "Live" : "Pre"))
-                .foregroundStyle(state == "post" ? Color.green : (state == "in" ? Color.red : Color.secondary))
-        }
-
-        guard !away.isEmpty, !home.isEmpty else { return status }
-        let matchup: Text
-        if sideKnown {
-            let opp = isHome ? away : home
-            matchup = Text(mine).fontWeight(.bold) + Text(isHome ? " vs \(opp)" : " @ \(opp)")
-        } else {
-            matchup = Text("\(away) @ \(home)")
-        }
-        return status + Text(" ") + matchup
     }
 }

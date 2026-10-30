@@ -87,6 +87,7 @@ struct DFSActiveContestSnapshot {
     let players: [DFSContestPlayerPreview]
     let payout: DFSContestPayoutPosition?
     var identity: String = ""
+    var game: DFSGameSummary? = nil
 
     var liveCount: Int { players.filter { $0.state == .live }.count }
     var upcomingCount: Int { players.filter { $0.state == .upcoming }.count }
@@ -148,7 +149,8 @@ extension DFSViewModel {
             ? (DFSTournamentType.windowLabel(for: tournament.id) ?? "Main slate") : "Main slate"
         return DFSActiveContestSnapshot(title: tournament.title, format: "\(size) · \(slate)", lineupNumber: lineupNumber,
             entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
-            identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))")
+            identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))",
+            game: gameSummary(for: tournament))
     }
 }
 

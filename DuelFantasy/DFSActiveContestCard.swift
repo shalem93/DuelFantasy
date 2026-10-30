@@ -60,6 +60,7 @@ struct DFSActiveContestCard: View {
                 }
                 Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary).padding(.top, 13)
             }
+            if let game = snapshot.game { DFSGameScoreboard(summary: game) }
             ViewThatFits(in: .horizontal) {
                 HStack {
                     placementSummary
