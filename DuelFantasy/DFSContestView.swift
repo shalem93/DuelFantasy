@@ -2432,6 +2432,21 @@ struct DFSContestView: View {
         + ncaamActiveEntries + wnbaActiveEntries + nascarActiveEntries
     }
 
+    /// Live cards lead across every sport and entry source. Preserve the
+    /// existing order within each group and use the card's own lock-time rule.
+    private var liveFirstEntries: [DFSEntryRecord] {
+        var live: [DFSEntryRecord] = []
+        var upcoming: [DFSEntryRecord] = []
+        var seen = Set<String>()
+        for entry in allActiveEntries + previousInProgressEntries {
+            // A restored entry may become current during the same session.
+            guard seen.insert(entry.id).inserted else { continue }
+            if isEntryUpcoming(entry) { upcoming.append(entry) }
+            else { live.append(entry) }
+        }
+        return live + upcoming
+    }
+
     private var hasAnyActiveEntry: Bool {
         !allActiveEntries.isEmpty || !previousInProgressEntries.isEmpty
     }
@@ -2711,13 +2726,9 @@ struct DFSContestView: View {
                             crossSportInvitesSection(pendingInvitesAll)
                         }
 
-                        // Active contest cards for each entered tournament per sport
-                        ForEach(allActiveEntries, id: \.id) { entry in
-                            inProgressContestCard(entry)
-                        }
-
-                        // In-progress entries from previous days / other sources
-                        ForEach(previousInProgressEntries) { entry in
+                        // All live contests precede upcoming entries, including
+                        // restored lineups from previous days and other sources.
+                        ForEach(liveFirstEntries, id: \.id) { entry in
                             inProgressContestCard(entry)
                         }
 
