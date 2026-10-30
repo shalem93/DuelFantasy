@@ -585,7 +585,7 @@ final class BestBallViewModel {
         defer { isLoading = false }
         do {
             let records = try await SupabaseService.shared.fetchOpenLeagues(sport: sportFilter, accessToken: token)
-            openLeagues = records.map { $0.toModel() }
+            openLeagues = records.map { $0.toModel() }.filter { Self.isLeagueOpenForJoining($0) }
             // Fetch actual member counts from the members table
             let leagueIDs = openLeagues.map { $0.id }
             if !leagueIDs.isEmpty {
@@ -938,18 +938,8 @@ final class BestBallViewModel {
 
     func createLeague(title: String, sport: String, isPrivate: Bool = false, maxMembers: Int = 12, rosterSize: Int = 12, pitcherSlots: Int = 2, batterSlots: Int = 6, scoringMode: BestBallScoringMode = .normal, nflQB: Int = 1, nflRB: Int = 2, nflWR: Int = 2, nflTE: Int = 1, nflFLEX: Int = 2, nflSFLEX: Int = 0, entryFee: Int = 10, nbaPG: Int? = nil, nbaSG: Int? = nil, nbaSF: Int? = nil, nbaPF: Int? = nil, nbaC: Int? = nil, nbaFLEX: Int? = nil, eplGK: Int? = nil, eplDEF: Int? = nil, eplMID: Int? = nil, eplFWD: Int? = nil, eplFLEX: Int? = nil, cfbPool: String? = nil, pickTimerSeconds: Int = 30) async -> BestBallLeague? {
         guard let uid = userID, let token = accessToken else { return nil }
-        guard Self.isSportOpenForNewLeagues(sport) else {
-            if sport == "NBA", Self.isSportJoinable(sport) {
-                self.error = "NBA leagues open October 1 — check back closer to tip-off."
-            } else {
-                self.error = "The \(sport) season has already started — leagues for the next season open after it wraps."
-            }
-            return nil
-        }
-        let format = BestBallPlayoffFormat(teams: maxMembers)
-        if BestBallSeasonHelper.allowsMidSeasonLeagues(sport),
-           BestBallSeasonHelper.currentWeekNumber(for: sport) > BestBallSeasonHelper.totalWeeks(for: sport) - format.weeks {
-            self.error = "This season needs at least one regular-season week plus \(format.weeks) playoff weeks."
+        guard Self.isSportOpenForNewLeagues(sport, teams: maxMembers) else {
+            self.error = Self.signupUnavailableReason(sport: sport, teams: maxMembers)
             return nil
         }
         if let reason = entryDenialReason(fee: entryFee, sport: sport) {
@@ -1059,29 +1049,43 @@ final class BestBallViewModel {
         myLeagues.filter { $0.entryFee == fee && $0.sport == sport && $0.status != "completed" }.count
     }
 
-    /// nil = allowed; otherwise a user-facing reason (shared by join+create).
-    /// A sport is joinable until the day before its season starts —
-    /// mid-season entries (e.g. MLB in August) draft against a schedule
-    /// that's already half burned.
-    static func isSportJoinable(_ sport: String) -> Bool {
-        Date() < BestBallSeasonHelper.joinDeadline(for: sport)
-            || BestBallSeasonHelper.midSeasonEntryOpen(for: sport)
+    /// Preserve each sport's entry window, with a shared four-week buffer
+    /// before playoffs for both public lobbies and invite codes.
+    static func isSportJoinable(_ sport: String, teams: Int = 12, totalWeeks: Int? = nil, now: Date = Date()) -> Bool {
+        let timing = BestBallPlayoffTiming(sport: sport, teams: teams, totalWeeks: totalWeeks ?? BestBallSeasonHelper.totalWeeks(for: sport))
+        guard now < timing.signupClosesOn else { return false }
+        return now < BestBallSeasonHelper.joinDeadline(for: sport)
+            || BestBallSeasonHelper.midSeasonEntryOpen(for: sport, teams: teams, totalWeeks: totalWeeks, now: now)
+    }
+
+    static func isLeagueOpenForJoining(_ league: BestBallLeague, now: Date = Date()) -> Bool {
+        league.status == "open" && isSportJoinable(league.sport, teams: league.maxMembers, totalWeeks: league.totalWeeks, now: now)
+    }
+
+    static func signupUnavailableReason(sport: String, teams: Int, totalWeeks: Int? = nil, now: Date = Date()) -> String {
+        let timing = BestBallPlayoffTiming(sport: sport, teams: teams, totalWeeks: totalWeeks ?? BestBallSeasonHelper.totalWeeks(for: sport))
+        if now >= timing.signupClosesOn {
+            return "\(sport) signups for \(teams)-team leagues are closed for this season. Signups close four weeks before playoffs."
+        }
+        if isSportJoinable(sport, teams: teams, totalWeeks: totalWeeks, now: now) {
+            return "\(sport) leagues open September 15 — check back closer to the season."
+        }
+        return "The \(sport) season has already started — this league can no longer be joined."
     }
 
     /// Whether the sport should be offered for NEW leagues right now.
-    /// Joinable is necessary but not sufficient: NBA stays hidden until
-    /// Oct 1 — offering an NBA draft in August, months before rosters
-    /// settle and 3+ weeks before tip-off, made no sense.
-    static func isSportOpenForNewLeagues(_ sport: String) -> Bool {
-        guard isSportJoinable(sport) else { return false }
+    /// Joinable is necessary but not sufficient: basketball and hockey
+    /// stay hidden until September 15, closer to rosters settling.
+    static func isSportOpenForNewLeagues(_ sport: String, teams: Int = 12, now: Date = Date()) -> Bool {
+        guard isSportJoinable(sport, teams: teams, now: now) else { return false }
         // NBA/NHL open for drafting from Sep 15 — rosters are set, camps
         // are on, and the user asked to draft ahead of tip-off / puck drop.
         if bbIsBasketball(sport) || sport == "NHL" {
             let calendar = Calendar(identifier: .gregorian)
-            let year = calendar.component(.year, from: Date())
-            let opens = calendar.date(from: DateComponents(year: year, month: 9, day: 15)) ?? Date()
+            let year = calendar.component(.year, from: now)
+            let opens = calendar.date(from: DateComponents(year: year, month: 9, day: 15)) ?? now
             // January–June is the back half of a season that opened last fall.
-            return Date() >= opens || calendar.component(.month, from: Date()) < 7
+            return now >= opens || calendar.component(.month, from: now) < 7
         }
         return true
     }
@@ -1295,8 +1299,10 @@ final class BestBallViewModel {
 
     func joinLeague(_ league: BestBallLeague) async -> Bool {
         guard let uid = userID, let token = accessToken else { return false }
-        guard Self.isSportJoinable(league.sport) else {
-            self.error = "The \(league.sport) season has already started — this league can no longer be joined."
+        guard Self.isLeagueOpenForJoining(league) else {
+            self.error = league.status == "open"
+                ? Self.signupUnavailableReason(sport: league.sport, teams: league.maxMembers, totalWeeks: league.totalWeeks)
+                : "League is no longer open"
             return false
         }
         if let reason = entryDenialReason(fee: league.entryFee, sport: league.sport) {

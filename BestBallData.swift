@@ -4764,7 +4764,8 @@ enum BestBallSeasonHelper {
 
     // MARK: Mid-season leagues
 
-    /// NBA and NFL take new leagues all season. A league drafted after
+    /// NBA and NFL allow new leagues after the season starts, until the
+    /// pre-playoff signup cutoff below. A league drafted after
     /// opening night starts on its first game day: the draft day itself if
     /// it wraps before that day's first game, else the next day. Weeks
     /// before that are empty; the first week counts only games from then on.
@@ -4772,9 +4773,10 @@ enum BestBallSeasonHelper {
         sport == "NBA" || sport == "NFL"
     }
 
-    /// Mid-season leagues stop opening once fewer than three weeks remain.
-    static func midSeasonEntryOpen(for sport: String) -> Bool {
-        allowsMidSeasonLeagues(sport) && currentWeekNumber(for: sport) <= totalWeeks(for: sport) - 2
+    /// Leave four full calendar weeks before the league's first playoff round.
+    static func midSeasonEntryOpen(for sport: String, teams: Int = 12, totalWeeks: Int? = nil, now: Date = Date()) -> Bool {
+        let timing = BestBallPlayoffTiming(sport: sport, teams: teams, totalWeeks: totalWeeks ?? self.totalWeeks(for: sport))
+        return allowsMidSeasonLeagues(sport) && now < timing.signupClosesOn
     }
 
     static func dayKey(_ date: Date) -> String {

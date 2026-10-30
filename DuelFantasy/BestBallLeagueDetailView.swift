@@ -19,11 +19,11 @@ struct BestBallLeagueDetailView: View {
         case myMatchup = "Matchup"
         case leaders = "Leaders"
 
-        static func tabs(for league: BestBallLeague?) -> [LeagueTab] {
-            if league?.isDingersOnly == true {
-                return league?.hasPlayoffs == true ? allCases : [.standings, .myTeam, .leaders]
-            }
-            return league?.hasPlayoffs == true ? allCases : allCases.filter { $0 != .playoffs }
+        static func tabs(for league: BestBallLeague?, teams: Int? = nil, now: Date = Date()) -> [LeagueTab] {
+            let base: [LeagueTab] = league?.isDingersOnly == true && league?.hasPlayoffs != true
+                ? [.standings, .myTeam, .leaders] : allCases
+            let showPlayoffs = league.map { BestBallPlayoffTiming.showsPlayoffs(for: $0, teams: teams, now: now) } ?? false
+            return base.filter { $0 != .playoffs || showPlayoffs }
         }
     }
 
@@ -165,6 +165,17 @@ struct BestBallLeagueDetailView: View {
     @State private var isCatchingUp = false
 
     private var activeLeagueContent: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let tabs = LeagueTab.tabs(for: league, teams: viewModel.currentMembers.count >= 4 ? viewModel.currentMembers.count : nil,
+                                      now: context.date)
+            activeLeagueTabs(tabs)
+                .onChange(of: tabs, initial: true) { _, available in
+                    if !available.contains(selectedTab) { selectedTab = .standings }
+                }
+        }
+    }
+
+    private func activeLeagueTabs(_ tabs: [LeagueTab]) -> some View {
         VStack(spacing: 0) {
             // Catch-up scoring runs silently in the background — the old
             // purple "Scoring past weeks..." banner on every league open
@@ -173,7 +184,7 @@ struct BestBallLeagueDetailView: View {
 
             // Segmented control
             HStack(spacing: 0) {
-                ForEach(LeagueTab.tabs(for: viewModel.currentLeague), id: \.self) { tab in
+                ForEach(tabs, id: \.self) { tab in
                     Button {
                         Haptics.light()
                         selectedTab = tab

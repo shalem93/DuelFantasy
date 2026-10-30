@@ -10,6 +10,31 @@ struct BestBallPlayoffFormat: Equatable {
     func regularSeasonEnd(totalWeeks: Int) -> Int { totalWeeks - weeks }
 }
 
+/// Calendar milestones follow the league's actual bracket, including the
+/// earlier quarterfinal week in leagues with 14 or more teams.
+struct BestBallPlayoffTiming {
+    let firstWeek: Int
+    let startsOn: Date
+    let previewOpensOn: Date
+    let signupClosesOn: Date
+
+    init(sport: String, teams: Int, totalWeeks: Int) {
+        firstWeek = BestBallPlayoffFormat(teams: teams).regularSeasonEnd(totalWeeks: totalWeeks) + 1
+        startsOn = BestBallSeasonHelper.weekDateRange(sport: sport, week: firstWeek).start
+        let calendar = Calendar(identifier: .gregorian)
+        previewOpensOn = calendar.date(byAdding: .day, value: -14, to: startsOn)!
+        signupClosesOn = calendar.date(byAdding: .day, value: -28, to: startsOn)!
+    }
+
+    static func showsPlayoffs(for league: BestBallLeague, teams: Int? = nil, now: Date = Date()) -> Bool {
+        guard league.hasPlayoffs else { return false }
+        // Keep finished brackets and leagues already playing their playoffs
+        // accessible, including after the sport rolls into its next season.
+        let timing = Self(sport: league.sport, teams: teams ?? league.maxMembers, totalWeeks: league.totalWeeks)
+        return league.status == "completed" || league.currentWeek >= timing.firstWeek || now >= timing.previewOpensOn
+    }
+}
+
 /// Whole RR amounts, with largest-remainder rounding so every RR is awarded.
 struct BestBallPrizePlan: Equatable {
     let pool: Int

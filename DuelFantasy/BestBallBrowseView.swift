@@ -55,13 +55,19 @@ struct BestBallBrowseView: View {
         Color(red: 0.48, green: 0.23, blue: 0.93)
     }
 
-    // Sports are offered ONLY until the day before their season starts:
-    // a Best Ball drafted mid-season plays against a half-burned schedule.
-    // NBA re-enters the list automatically ahead of its October tip-off,
-    // MLB drops out after Opening Day, NFL/CFB run up to kickoff week.
+    // Keep the sport's existing opening window, then close new signups
+    // four weeks before its playoffs. Larger brackets close a week sooner.
     private let allSports = ["NFL", "CFB", "EPL", "MLB", "NBA", "NCAAB", "NHL"]
     private var sports: [String] {
         allSports.filter { BestBallViewModel.isSportOpenForNewLeagues($0) }
+    }
+
+    private var joinableLeagues: [BestBallLeague] {
+        viewModel.openLeagues.filter { BestBallViewModel.isLeagueOpenForJoining($0) }
+    }
+
+    private var newLeagueSignupOpen: Bool {
+        BestBallViewModel.isSportOpenForNewLeagues(newLeagueSport, teams: newLeagueSize)
     }
 
     /// Display metadata for the create-sheet sport cards.
@@ -295,6 +301,7 @@ struct BestBallBrowseView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 13))
                         .shadow(color: brandPurple.opacity(0.35), radius: 8, y: 4)
                     }
+                    .disabled(sports.isEmpty)
 
                     Button {
                         Haptics.medium()
@@ -321,12 +328,9 @@ struct BestBallBrowseView: View {
                 if viewModel.isLoading && viewModel.openLeagues.isEmpty {
                     ProgressView()
                         .padding(.top, 40)
-                } else if viewModel.openLeagues.isEmpty {
+                } else if joinableLeagues.isEmpty {
                     emptyState
                 } else {
-                    let joinableLeagues = viewModel.openLeagues.filter {
-                        BestBallViewModel.isSportJoinable($0.sport)
-                    }
                     HStack {
                         Text("OPEN LEAGUES")
                             .font(.caption.weight(.bold))
@@ -399,7 +403,9 @@ struct BestBallBrowseView: View {
                 .foregroundStyle(brandPurple.opacity(0.5))
             Text("No open leagues right now")
                 .font(.subheadline.weight(.semibold))
-            Text("Start one and the lobby fills from here — or grab an invite code from a friend.")
+            Text(sports.isEmpty
+                 ? "Signups are closed for the current seasons. Your existing leagues are in My Leagues."
+                 : "Start one and the lobby fills from here — or grab an invite code from a friend.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -619,6 +625,10 @@ struct BestBallBrowseView: View {
 
                 Section("League Settings") {
                     Stepper("League Size: \(newLeagueSize)", value: $newLeagueSize, in: 4...16, step: 2)
+                    if !newLeagueSignupOpen {
+                        Label(BestBallViewModel.signupUnavailableReason(sport: newLeagueSport, teams: newLeagueSize), systemImage: "calendar.badge.exclamationmark")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     BestBallPlayoffRules(teams: newLeagueSize, totalWeeks: BestBallSeasonHelper.totalWeeks(for: newLeagueSport))
                     LabeledContent("Pick clock", value: "30 seconds")
                     Label("Auto-pick takes over if you leave or time runs out.", systemImage: "bolt.shield.fill")
@@ -846,6 +856,8 @@ struct BestBallBrowseView: View {
                 // stale sport from a previous open on some entry paths.
                 if let filter = viewModel.sportFilter, sports.contains(filter) {
                     newLeagueSport = filter
+                } else if !sports.contains(newLeagueSport), let first = sports.first {
+                    newLeagueSport = first
                 }
             }
             .navigationTitle("Create League")
@@ -943,7 +955,7 @@ struct BestBallBrowseView: View {
                             Text("Create")
                         }
                     }
-                    .disabled(newLeagueTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isCreatingLeague)
+                    .disabled(newLeagueTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isCreatingLeague || !newLeagueSignupOpen)
                 }
             }
         }
