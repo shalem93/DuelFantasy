@@ -458,6 +458,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             guard showdownOnlyIDs.contains(gid), let sd = perGameShowdown[gid] else { return false }
             return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd) != nil
         }
+        let showdownExtras = CFBShowdownPricing.additionalPlayers(
+            roster: rawPool, classicPool: coveredPlayers, perGameSalaries: perGameShowdown)
 
         // Windows: DK's own extra classic slates when we have them,
         // otherwise the ET-hour heuristic over the covered games.
@@ -489,7 +491,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             mainWindowGameIDs: primaryGameIDs ?? (showdownOnlyGames.isEmpty ? nil : coveredGames.map(\.id)),
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,
-            buildMainSlate: !showdownOnlyDay
+            buildMainSlate: !showdownOnlyDay,
+            showdownOnlyPlayers: showdownExtras
         )
         guard !tournaments.isEmpty else {
             throw NSError(domain: "CFBDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's CFB slate"])

@@ -535,6 +535,7 @@ nonisolated struct DFSShowdownPriceCurve {
 }
 
 func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
+    if league == "CFB" { return CFBShowdownPricing.salary(from: mainSalary) }
     // MLB uses a dedicated conversion — see mlbShowdownSalary()
     if league == "MLB" {
         return mlbShowdownSalary(from: mainSalary)
@@ -697,6 +698,10 @@ func buildMultiTournamentSlate(
         // Build single-game player pool — use real showdown salaries if available,
         // otherwise fall back to singleGameSalary() transform
         let sgPool = (mainPlayers + showdownOnlyPlayers.filter { $0.gameID == game.id })
+            .filter { player in
+                guard league == "CFB", let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
+                return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
+            }
             .filter { player in
                 // MLB showdown matches DK: the two probable starters are in
                 // the pool (the main pool only carries probable SPs), but no
@@ -2589,9 +2594,13 @@ actor RotoGrindersSalaryProvider {
         sport: String,
         awayHashtag: String,
         homeHashtag: String,
-        startTime: Date? = nil
+        startTime: Date? = nil,
+        session: URLSession = .shared
     ) async -> [String: Int] {
-        let master = await fetchSlateMaster(sport: sport, date: Date())
+        // Entering tomorrow's game must read tomorrow's board, including
+        // late-night games which still belong to the prior fantasy day.
+        let day = startTime.map { $0.addingTimeInterval(-4 * 3600) } ?? Self.slateDayDate()
+        let master = await fetchSlateMaster(sport: sport, date: day, session: session)
         guard !master.isEmpty else { return [:] }
 
         let awayN = awayHashtag.uppercased()
@@ -2642,7 +2651,7 @@ actor RotoGrindersSalaryProvider {
             print("[LineupHQ-Slate] Using series-level showdown for \(sport.uppercased()) \(awayHashtag)@\(homeHashtag) (no single-game variant published)")
         }
 
-        let records = await fetchSlateDetail(slatePath: path)
+        let records = await fetchSlateDetail(slatePath: path, session: session)
         guard !records.isEmpty else { return [:] }
 
         // Showdown: 2 salary entries per player (CPT higher, UTIL lower).
@@ -2654,7 +2663,7 @@ actor RotoGrindersSalaryProvider {
                   let salaries = record.schedule?.salaries, !salaries.isEmpty else { continue }
             let name = "\(first) \(last)".trimmingCharacters(in: .whitespaces)
             // Lower of the two = UTIL (the higher one is CPT at 1.5x).
-            let util = salaries.compactMap(\.salary).min() ?? 0
+            let util = salaries.compactMap(\.salary).filter { $0 > 0 }.min() ?? 0
             guard util > 0 else { continue }
             let key = Self.normalizeName(name)
             if let existing = byName[key], existing <= util { continue }

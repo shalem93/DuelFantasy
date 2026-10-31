@@ -1089,30 +1089,50 @@ final class DFSViewModel {
             let same = shared.filter { server[$0] == mainByID[$0] && local[$0] != mainByID[$0] }.count
             return same * 10 >= shared.count * 8
         }()
-        // NBA games DK doesn't run were priced with a $4,000 floor before
-        // the DK-shaped curve; those snapshots can't hold a $1,000 bench.
-        let snapshotIsOldNBAFloor = sport == "NBA"
-            && local.filter { server[$0.key] == 4000 && $0.value < 4000 }.count >= 3
-        guard realShowdownGameIDs.contains(gid) || snapshotIsClassic || snapshotIsOldNBAFloor else { return nil }
+        // Older NBA/CFB fallback snapshots used a $4,000 floor and cannot
+        // hold the corrected $1,000 bench prices before lock.
+        let snapshotIsOldFloor = (sport == "NBA" || sport == "CFB")
+            && CFBShowdownPricing.hasObsoleteFloor(canonical: server, current: local)
+        // CFB fixes are pre-lock only, including when called by historical
+        // settlement. A new price curve must never rewrite a finished field.
+        if sport == "CFB", isTournamentLocked(t) { return nil }
+        guard realShowdownGameIDs.contains(gid) || snapshotIsClassic || snapshotIsOldFloor else { return nil }
         let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
         guard moved >= 3 else { return nil }
+        if sport == "CFB", snapshotIsOldFloor, !realShowdownGameIDs.contains(gid) {
+            return CFBShowdownPricing.repairingFloor(canonical: server, current: local)
+        }
         print("[DFS-\(sport)] \(tournamentID): server price snapshot is stale (\(moved) players differ from DK showdown) — replacing pre-lock")
         return local
     }
 
-    /// Pre-lock single-game contest whose stored prices are just the CLASSIC
-    /// main-slate prices (the NBA pricing bug froze entered WSH@NY lineups at
-    /// Towns $8,600). Callers then use the live showdown pool instead.
-    func canonicalIsClassicLeak(_ canonical: [String: Int], tournamentID: String) -> Bool {
+    /// Recognized pre-lock pricing bugs must not pin a newly loaded builder
+    /// or submitted lineup to classic prices or the obsolete $4K bench floor.
+    func canonicalNeedsShowdownRefresh(_ canonical: [String: Int], tournamentID: String) -> Bool {
         guard let t = tournaments.first(where: { $0.id == tournamentID }), t.isSingleGame,
               let gid = t.gameID, !isTournamentLocked(t),
               let pool = singleGamePlayers[gid], !pool.isEmpty else { return false }
         let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        if (sport == "CFB" || sport == "NBA"), CFBShowdownPricing.hasObsoleteFloor(canonical: canonical, current: local) {
+            return true
+        }
         let mainByID = Dictionary(players.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
         let shared = local.keys.filter { canonical[$0] != nil && mainByID[$0] != nil }
         guard shared.count >= 3 else { return false }
         let same = shared.filter { canonical[$0] == mainByID[$0] && local[$0] != mainByID[$0] }.count
         return same * 10 >= shared.count * 8
+    }
+
+    private func effectiveCanonicalSalaries(_ canonical: [String: Int], tournamentID: String) -> [String: Int] {
+        guard canonicalNeedsShowdownRefresh(canonical, tournamentID: tournamentID) else { return canonical }
+        if sport == "CFB", let t = tournaments.first(where: { $0.id == tournamentID }),
+           let gid = t.gameID, !realShowdownGameIDs.contains(gid), let pool = singleGamePlayers[gid] {
+            let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { first, _ in first })
+            if CFBShowdownPricing.hasObsoleteFloor(canonical: canonical, current: local) {
+                return CFBShowdownPricing.repairingFloor(canonical: canonical, current: local)
+            }
+        }
+        return [:] // Known classic-price leak or real DK showdown now available.
     }
 
     private func pushCanonicalSalaries(_ salaries: [String: Int], tournament t: DFSTournament, token: String) async {
@@ -1141,16 +1161,16 @@ final class DFSViewModel {
         // navigated into. Skip the override here so the lobby always shows
         // today's raw RG prices for unentered tournaments.
         guard enteredTournamentIDs.contains(tid) else { return pool }
-        let canonical: [String: Int]
+        let rawCanonical: [String: Int]
         if let slate = tournamentPlayerSalaries[tid], !slate.isEmpty {
-            canonical = slate
+            rawCanonical = slate
         } else if let entry = self.entryRecord(for: tid, lineupNumber: activeLineupNumber),
                   let saved = entry.lineupPlayerSalaries, !saved.isEmpty {
-            canonical = saved
+            rawCanonical = saved
         } else {
             return pool
         }
-        if canonicalIsClassicLeak(canonical, tournamentID: tid) { return pool }
+        let canonical = effectiveCanonicalSalaries(rawCanonical, tournamentID: tid)
         // DK's MLB batter ceiling — a real hitter never prices above this.
         let mlbBatterSlots: Set<String> = ["C", "1B", "2B", "3B", "SS", "OF", "UTIL"]
         return pool.map { p in
@@ -1764,8 +1784,8 @@ final class DFSViewModel {
             }
             return [:]
         }()
-        let canonicalSalaries = (activeTournamentID.map { canonicalIsClassicLeak(rawCanonicalSalaries, tournamentID: $0) } ?? false)
-            ? [:] : rawCanonicalSalaries
+        let canonicalSalaries = activeTournamentID.map { effectiveCanonicalSalaries(rawCanonicalSalaries, tournamentID: $0) }
+            ?? rawCanonicalSalaries
         if !canonicalSalaries.isEmpty {
             pool = pool.map { p in
                 guard let draftSalary = canonicalSalaries[p.id] else { return p }

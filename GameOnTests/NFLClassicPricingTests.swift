@@ -174,7 +174,9 @@ private final class NFLClassicFixtureProtocol: URLProtocol, @unchecked Sendable 
         let url = request.url!
         Self.requested.append(url.absoluteString)
         let isMaster = url.path.hasSuffix("nfl-master.json")
-        let found = isMaster ? !(Self.missingFutureMaster && url.path.contains("/09/13/"))
+        // The lookup can walk back two day files before trying listingDate.
+        // In this scenario only Sep 10 exists; Sep 11–13 must all be absent.
+        let found = isMaster ? !(Self.missingFutureMaster && !url.path.contains("/09/10/"))
             : (!Self.missingDetail && url.path.hasSuffix("/07/151307.json"))
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: found ? 200 : 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: found ? (isMaster ? Self.master : Self.detail) : Data("{}".utf8))
