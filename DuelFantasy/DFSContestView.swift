@@ -140,6 +140,7 @@ struct DFSContestView: View {
     @State private var upcomingEditorViewModel: DFSViewModel?
     @State private var showUpcomingEditor = false
     @State private var upcomingEditError: String?
+    @State private var isRefreshingMyContests = false
     @State private var selectedTab: DFSTab = .today
     // Open on the highest-priority IN-SEASON sport (the off-season ones sort to
     // the back), so the tab never lands on a dead pill like NBA in June showing
@@ -381,6 +382,10 @@ struct DFSContestView: View {
                     Button {
                         Haptics.light()
                         Task {
+                            if selectedTab == .myContests {
+                                await refreshMyContests()
+                                return
+                            }
                             await refreshAuthAndSync()
                             switch selectedSport {
                             case .pga:
@@ -2706,35 +2711,37 @@ struct DFSContestView: View {
         }()
         return ZStack {
             DuelStyle.page.ignoresSafeArea()
-            if allHistory.isEmpty && allPrivates.isEmpty && !hasAnyActiveEntry && pendingInvitesAll.isEmpty {
-                VStack(spacing: 14) {
-                    Image(systemName: "trophy")
-                        .font(.system(size: 44))
-                        .foregroundStyle(brandPurple.opacity(0.35))
-                    Text("No Past Results")
-                        .font(.title3.weight(.semibold))
-                    Text("Enter a DFS tournament\nto see your results here.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+            ScrollView {
+                if allHistory.isEmpty && allPrivates.isEmpty && !hasAnyActiveEntry && pendingInvitesAll.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "trophy")
+                            .font(.system(size: 44))
+                            .foregroundStyle(brandPurple.opacity(0.35))
+                        Text("No Past Results")
+                            .font(.title3.weight(.semibold))
+                        Text("Enter a DFS tournament\nto see your results here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
 
-                    Button {
-                        Haptics.light()
-                        selectedTab = .today
-                    } label: {
-                        Text("View Today's Slate")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 10)
-                            .background(brandPurple)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
+                        Button {
+                            Haptics.light()
+                            selectedTab = .today
+                        } label: {
+                            Text("View Today's Slate")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .background(brandPurple)
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                        }
+                        .padding(.top, 4)
                     }
-                    .padding(.top, 4)
-                }
-                .offset(y: -30)
-            } else {
-                ScrollView {
+                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.vertical)
+                    .offset(y: -30)
+                } else {
                     VStack(spacing: 16) {
                         if !pendingInvitesAll.isEmpty {
                             crossSportInvitesSection(pendingInvitesAll)
@@ -2825,6 +2832,8 @@ struct DFSContestView: View {
                     .containerRelativeFrame(.horizontal)
                 }
             }
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .refreshable { await refreshMyContests() }
         }
         .task {
             // Compute the user's final FPTS for each past private contest by
@@ -3290,6 +3299,40 @@ struct DFSContestView: View {
             if tid.hasPrefix("cfb-") { return cfbViewModel }
         }
         return viewModel
+    }
+
+    /// Refresh the unified list's sports without switching its selected sport
+    /// or clearing the cards while their live scores are being fetched.
+    private func refreshMyContests() async {
+        guard !isRefreshingMyContests else { return }
+        isRefreshingMyContests = true
+        defer { isRefreshingMyContests = false }
+
+        await refreshAuthAndSync()
+        await loadPreviousInProgressEntries()
+        let allVMs = [viewModel, nhlViewModel, mlbViewModel, pgaViewModel,
+                      eplViewModel, uclViewModel, wcViewModel, ufcViewModel,
+                      nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel,
+                      nascarViewModel]
+        let activeSports = Set(liveFirstEntries.map { sportLabelForTournament($0.tournamentID) })
+        let activeVMs = allVMs.filter { activeSports.contains($0.sport) }
+        // Keep CPU-heavy field work serial, as in the initial load pipeline.
+        for vm in activeVMs {
+            guard !Task.isCancelled else { return }
+            await vm.loadSlateIfNeeded()
+            await vm.fetchEntriesIfNeeded()
+            await vm.refreshLive()
+            await vm.preCacheAllEnteredTournaments()
+        }
+        if let userID = auth.userID, let token = auth.accessToken {
+            await DFSViewModel.syncAllSportsHistoryFromServer(vms: allVMs, userID: userID, accessToken: token)
+        }
+        await loadPreviousInProgressEntries()
+        // Settlement can outlast the score refresh; retain the toolbar's
+        // background retry without holding the pull-to-refresh spinner.
+        for vm in activeVMs {
+            Task.detached { [vm] in await vm.checkAndSettleUnsettledTournaments() }
+        }
     }
 
     private func refreshAuthAndSync() async {
