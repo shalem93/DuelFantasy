@@ -30,6 +30,12 @@ struct PlayerPortraitFallback: View {
             }
         }
         .frame(width: size, height: size)
+        .background {
+            if let luminance = colorLuminance, luminance > 0.8 {
+                RoundedRectangle(cornerRadius: size * 0.25)
+                    .fill(Color(uiColor: .systemGray4))
+            }
+        }
     }
 
     private var jerseyLabel: some View {
@@ -41,17 +47,21 @@ struct PlayerPortraitFallback: View {
     }
 
     private var jerseyLabelColor: Color {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return .white }
-        func linear(_ channel: CGFloat) -> Double {
-            let value = Double(channel)
-            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        guard let luminance = colorLuminance else { return .white }
         // Use fixed black or white ink based on contrast with the jersey, in either app theme.
         let blackContrast = (luminance + 0.05) / 0.05
         let whiteContrast = 1.05 / (luminance + 0.05)
         return blackContrast >= whiteContrast ? .black : .white
+    }
+
+    private var colorLuminance: Double? {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        func linear(_ channel: CGFloat) -> Double {
+            let value = Double(channel)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 
     private var mmaGlove: some View {
