@@ -87,19 +87,6 @@ actor PlayerIdentityStore {
     }
 }
 
-private struct PlayerJersey: Shape {
-    func path(in rect: CGRect) -> Path {
-        let points: [CGPoint] = [.init(x: 0.30, y: 0.06), .init(x: 0.40, y: 0.13), .init(x: 0.60, y: 0.13),
-            .init(x: 0.70, y: 0.06), .init(x: 1, y: 0.25), .init(x: 0.85, y: 0.47), .init(x: 0.73, y: 0.39),
-            .init(x: 0.73, y: 0.94), .init(x: 0.27, y: 0.94), .init(x: 0.27, y: 0.39),
-            .init(x: 0.15, y: 0.47), .init(x: 0, y: 0.25)]
-        var path = Path()
-        path.addLines(points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
-        path.closeSubpath()
-        return path
-    }
-}
-
 struct PlayerPortrait: View {
     let playerID: String
     let name: String
@@ -122,9 +109,9 @@ struct PlayerPortrait: View {
                 if matchingPlayer, let url = identity?.headshot {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image { image.resizable().scaledToFill() }
-                        else { jerseyFallback }
+                        else { portraitFallback }
                     }.frame(width: size, height: size).clipped()
-                } else { jerseyFallback }
+                } else { portraitFallback }
             }
             .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.25))
             if matchingTeam, let number = identity?.jersey, size >= 48 {
@@ -144,13 +131,10 @@ struct PlayerPortrait: View {
 }
 
 private extension PlayerPortrait {
-    var jerseyFallback: some View {
-        ZStack {
-            PlayerJersey().fill(teamColor).padding(size * 0.13)
-            Text(matchingTeam ? (identity?.jersey ?? position) : position)
-                .font(.system(size: size * 0.23, weight: .black, design: .rounded))
-                .foregroundStyle(.white).offset(y: size * 0.06)
-        }
+    var portraitFallback: some View {
+        PlayerPortraitFallback(playerID: playerID,
+                               label: matchingTeam ? (identity?.jersey ?? position) : position,
+                               color: teamColor, size: size)
     }
 }
 
