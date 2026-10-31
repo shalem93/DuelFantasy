@@ -171,6 +171,7 @@ struct DFSUpcomingContestSummary: View {
     let lockTime: Date?
     let entryCount: Int
     var players: [DFSContestPlayerPreview] = []
+    let edit: () -> Void
     let withdraw: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -212,8 +213,23 @@ struct DFSUpcomingContestSummary: View {
                 }
             }
             .font(.caption2).foregroundStyle(.secondary)
-            Label(lockLabel, systemImage: "clock.arrow.circlepath")
-                .font(.caption.weight(.semibold)).foregroundStyle(.primary)
+            let actionsLayout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 10))
+            actionsLayout {
+                Label(lockLabel, systemImage: "clock.arrow.circlepath")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: edit) {
+                    Label("Edit", systemImage: "pencil")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .foregroundStyle(DuelStyle.purple)
+                        .background(DuelStyle.purple.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit lineup \(lineupNumber) for \(title)")
+            }
             if !players.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 7) {

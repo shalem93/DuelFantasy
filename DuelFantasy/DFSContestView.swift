@@ -137,6 +137,9 @@ struct DFSContestView: View {
     /// A past result the admin is confirming deletion of.
     @State private var pendingDeletion: DFSResult?
     @State private var pendingWithdrawal: DFSEntryRecord?
+    @State private var upcomingEditorViewModel: DFSViewModel?
+    @State private var showUpcomingEditor = false
+    @State private var upcomingEditError: String?
     @State private var selectedTab: DFSTab = .today
     // Open on the highest-priority IN-SEASON sport (the off-season ones sort to
     // the back), so the tab never lands on a dead pill like NBA in June showing
@@ -341,6 +344,17 @@ struct DFSContestView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: DFSResult.self) { result in
                 DFSPastStandingsView(viewModel: viewModelForResult(result), result: result)
+            }
+            .navigationDestination(isPresented: $showUpcomingEditor) {
+                if let vm = upcomingEditorViewModel { DFSLineupBuilderView(viewModel: vm) }
+            }
+            .alert("Unable to edit lineup", isPresented: Binding(
+                get: { upcomingEditError != nil },
+                set: { if !$0 { upcomingEditError = nil } }
+            )) {
+                Button("OK", role: .cancel) { upcomingEditError = nil }
+            } message: {
+                Text(upcomingEditError ?? "Please try again.")
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -3633,10 +3647,18 @@ struct DFSContestView: View {
                     DFSUpcomingContestSummary(title: fullTitle,
                         sport: displaySportLabel(sportLabelForTournament(entry.tournamentID)),
                         format: preview?.format ?? typeLabel, lineupNumber: lineupNumber,
-                        lockTime: lockTime, entryCount: entryCount, players: preview?.players ?? []) {
+                        lockTime: lockTime, entryCount: entryCount, players: preview?.players ?? [], edit: {
+                            Haptics.light()
+                            if vm.prepareUpcomingLineupEdit(entry) {
+                                upcomingEditorViewModel = vm
+                                showUpcomingEditor = true
+                            } else {
+                                upcomingEditError = vm.error ?? "This lineup is no longer available to edit."
+                            }
+                        }, withdraw: {
                             Haptics.light()
                             pendingWithdrawal = entry
-                        }
+                        })
                     DFSContestFriendsButton(viewModel: vm, tournamentIDs: [entry.tournamentID])
                     DFSChallengeFriendsButton(viewModel: vm, tournamentID: entry.tournamentID,
                                               includeInstances: false)

@@ -1483,6 +1483,37 @@ final class DFSViewModel {
         }
     }
 
+    /// Open a public upcoming entry as an update to its stored lineup number.
+    /// My Contests can hold a server-restored entry before this VM has cached it.
+    func prepareUpcomingLineupEdit(_ entry: DFSEntryRecord) -> Bool {
+        guard let userID, entry.userID.caseInsensitiveCompare(userID) == .orderedSame,
+              entry.tournamentID.hasPrefix("\(sport.lowercased())-") else {
+            error = "This lineup isn't available for the signed-in account."
+            return false
+        }
+        if let target = tournaments.first(where: { $0.id == entry.tournamentID }), isTournamentLocked(target) {
+            error = "This contest has locked."
+            return false
+        }
+        let saved = userEntryRecords[entry.tournamentID]?.first(where: { $0.id == entry.id }) ?? entry
+        let number = saved.lineupNumber ?? 1
+        if userEntryRecords[saved.tournamentID]?.contains(where: { $0.id == saved.id }) != true {
+            var entries = userEntryRecords[saved.tournamentID] ?? []
+            entries.removeAll { ($0.lineupNumber ?? 1) == number }
+            entries.append(saved)
+            userEntryRecords[saved.tournamentID] = entries
+        }
+        selectTournament(saved.tournamentID, lineupNumber: number)
+        guard let tournament, !isTournamentLocked(tournament) else {
+            error = "This contest has locked."
+            return false
+        }
+        editingLineupNumber = number
+        loadLineupFromEntry(saved)
+        error = nil
+        return true
+    }
+
     /// Begin a LATE SWAP of an already-submitted lineup. Enters edit mode so the
     /// re-submit UPDATES the existing entry (not a new one), preloads the current
     /// lineup, and relies on `isPlayerLocked` to freeze spots whose games have
