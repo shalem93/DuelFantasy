@@ -602,7 +602,7 @@ struct ContentView: View {
     /// props, 1st-half/F5 rows) — just game winners. A calmer view for
     /// users who find the full board overwhelming.
     @AppStorage("pickem_simple_mode") private var pickemSimpleMode: Bool = false
-    @AppStorage("dark_mode") private var darkMode: Bool = false
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     private var winRate: Int {
         let total = wins + losses
@@ -2170,11 +2170,8 @@ struct ContentView: View {
                     }
                 }
                 .tint(brandPurple)
-                Toggle(isOn: $darkMode) {
-                    Text("Dark Mode")
-                        .font(.subheadline.weight(.medium))
-                }
-                .tint(brandPurple)
+                Divider().padding(.vertical, 4)
+                AppAppearancePicker(selection: $appearance)
             }
             .profileSurface()
 
