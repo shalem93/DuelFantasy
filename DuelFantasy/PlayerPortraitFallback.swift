@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Sport-specific artwork for missing headshots, shared by every player portrait.
 struct PlayerPortraitFallback: View {
@@ -33,9 +34,24 @@ struct PlayerPortraitFallback: View {
 
     private var jerseyLabel: some View {
         Text(label)
-            .font(.system(size: size * 0.23, weight: .black, design: .rounded))
-            .fixedSize()
-            .foregroundStyle(.white).offset(y: size * 0.06)
+            .font(.system(size: (size * 0.23).rounded(), weight: .black, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.4)
+            .frame(width: size * 0.34, height: size * 0.32)
+            .foregroundStyle(jerseyLabelColor).offset(y: size * 0.06)
+    }
+
+    private var jerseyLabelColor: Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return .white }
+        func linear(_ channel: CGFloat) -> Double {
+            let value = Double(channel)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        // Use fixed black or white ink based on contrast with the jersey, in either app theme.
+        let blackContrast = (luminance + 0.05) / 0.05
+        let whiteContrast = 1.05 / (luminance + 0.05)
+        return blackContrast >= whiteContrast ? .black : .white
     }
 
     private var mmaGlove: some View {
