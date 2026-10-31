@@ -2963,6 +2963,7 @@ struct ContentView: View {
         if matchID.contains("|prop|") { return "prop" }
         if matchID.contains("|h1") { return "first_half" }
         if matchID.contains("|f5") { return "first_five" }
+        if PickemTeamTotalMarket(id: matchID) != nil { return "team_total" }
         if matchID.contains("|sprd|") { return "spread" }
         if matchID.contains("|tot|") { return "total" }
         return "moneyline"
@@ -3053,9 +3054,10 @@ struct ContentView: View {
             Text(label)
                 .font(.system(size: 8, weight: .heavy))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
                 .minimumScaleFactor(0.6)
                 .frame(width: 42, alignment: .leading)
+                .accessibilityLabel(PickemTeamTotalMarket.displayName(for: market) ?? label)
             ForEach(market.options) { option in
                 compactPickButton(match: market, option: option, width: nil)
             }
@@ -3127,14 +3129,7 @@ struct ContentView: View {
                         let playerRows = props.filter { $0.id.contains("|prop|") }
                         VStack(spacing: 6) {
                             ForEach(f5Rows) { market in
-                                // Team totals label with the team ("CARDINALS"),
-                                // not a generic tag — two rows would otherwise
-                                // be indistinguishable.
-                                let label: String = market.id.contains("|ttot|")
-                                    ? (market.awayTeam
-                                        .replacingOccurrences(of: " Total", with: "")
-                                        .split(separator: " ").last.map { String($0).uppercased() } ?? "TEAM")
-                                    : f5MarketLabel(market.id)
+                                let label = PickemTeamTotalMarket.compactLabel(for: market) ?? f5MarketLabel(market.id)
                                 compactMarketRow(market, label: label)
                             }
                             ForEach(playerRows) { prop in
@@ -5040,6 +5035,7 @@ private func matchDisplayName(for match: Match) -> String {
     if match.id.contains("|prop|") {
         return match.awayTeam   // "Player — Stat 0.5"
     }
+    if let teamTotal = PickemTeamTotalMarket.displayName(for: match) { return teamTotal }
     if match.id.contains("|f5ml") {
         return "\(match.awayTeam) @ \(match.homeTeam) — 1st 5 Innings"
     }
@@ -5057,9 +5053,6 @@ private func matchDisplayName(for match: Match) -> String {
     }
     if match.id.contains("|h1tot|") {
         return "\(match.awayTeam) @ \(match.homeTeam) — 1st Half Total"
-    }
-    if match.id.contains("|ttot|") {
-        return match.awayTeam   // "Cardinals Total"
     }
     if match.id.contains("|sprd|") {
         return "\(match.awayTeam) @ \(match.homeTeam) — Margin"

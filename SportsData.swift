@@ -773,6 +773,12 @@ struct ESPNTodayGameProvider: GameProvider {
 /// Pairs arrive as [over, under] in feed order; RR quotes are juice-scaled
 /// with the same math as moneylines.
 nonisolated struct ESPNPropBoardProvider {
+    private let session: URLSession
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
     struct PropStatType {
         let espnName: String
         let key: String
@@ -934,7 +940,7 @@ nonisolated struct ESPNPropBoardProvider {
         // 1. The odds item carries a $ref to its propBets collection.
         let oddsURL = "https://sports.core.api.espn.com/v2/sports/\(sport.sportPath)/leagues/\(sport.leaguePath)/events/\(eventID)/competitions/\(eventID)/odds"
         guard let url = URL(string: oddsURL),
-              let (data, _) = try? await URLSession.shared.data(from: url),
+              let (data, _) = try? await session.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = json["items"] as? [[String: Any]] else { return [] }
         guard let propRef = items.compactMap({ ($0["propBets"] as? [String: Any])?["$ref"] as? String }).first,
@@ -944,7 +950,7 @@ nonisolated struct ESPNPropBoardProvider {
         refItems.append(URLQueryItem(name: "limit", value: "1000"))
         refComponents.queryItems = refItems
         guard let propURL = refComponents.url,
-              let (propData, _) = try? await URLSession.shared.data(from: propURL),
+              let (propData, _) = try? await session.data(from: propURL),
               let propJSON = try? JSONSerialization.jsonObject(with: propData) as? [String: Any],
               let propItems = propJSON["items"] as? [[String: Any]] else { return [] }
 
@@ -972,10 +978,6 @@ nonisolated struct ESPNPropBoardProvider {
         var milestonesByKey: [String: [(athleteID: String, target: Double, odds: Double)]] = [:]
         // 1st Half game markets (basketball / football).
         var h1MLByTeam: [String: Double] = [:]
-        // Team totals: per (team, line) → [over odds?, under odds?] in
-        // feed order. Mode line = the one appearing most (alt lines list
-        // the primary twice on some boards); prefer priced pairs.
-        var teamTotalItems: [(teamID: String, line: Double, odds: Double?)] = []
         // odds are nil when the book has posted the line but not yet the
         // prices (preseason boards) — those mint with flat +10/-10.
         var h1SpreadByTeam: [String: (line: Double, odds: Double?)] = [:]
@@ -1022,12 +1024,6 @@ nonisolated struct ESPNPropBoardProvider {
                     if let tid = teamID(from: item),
                        let line = ((item["current"] as? [String: Any])?["target"] as? [String: Any])?["value"] as? Double {
                         h1SpreadByTeam[tid] = (line, americanOdds(item))
-                    }
-                    continue
-                case "Team Total Points", "Team Total Runs", "Team Total Goals":
-                    if let tid = teamID(from: item),
-                       let line = ((item["current"] as? [String: Any])?["target"] as? [String: Any])?["value"] as? Double {
-                        teamTotalItems.append((tid, line, americanOdds(item)))
                     }
                     continue
                 case "1st Half Total":
@@ -1116,8 +1112,14 @@ nonisolated struct ESPNPropBoardProvider {
             $0.line != nil && $0.overOdds != nil && $0.underOdds != nil
         }
         let hasF5 = !f5MLByTeam.isEmpty || !f5RunLines.isEmpty || !f5TotalsByLine.isEmpty
-        let hasH1 = !h1MLByTeam.isEmpty || !h1SpreadByTeam.isEmpty || !h1TotalSides.isEmpty
-            || !teamTotalItems.isEmpty
+        let teamTotals: [Match]
+        if Self.supportsFirstHalf(sportKey: sportKey), let homeTeamID, let awayTeamID {
+            teamTotals = PickemTeamTotalBoard.matches(for: match, items: propItems, awayTeamID: awayTeamID, homeTeamID: homeTeamID)
+        } else {
+            teamTotals = []
+        }
+        let hasH1 = !h1MLByTeam.isEmpty || !h1SpreadByTeam.isEmpty || !h1TotalSides.isEmpty || h1TotalLine != nil
+            || !teamTotals.isEmpty
         let hasMilestones = milestonesByKey.values.contains { !$0.isEmpty }
         guard !complete.isEmpty || hasMilestones || hasF5 || hasH1 else { return [] }
 
@@ -1135,7 +1137,7 @@ nonisolated struct ESPNPropBoardProvider {
                 group.addTask {
                     let urlStr = "https://sports.core.api.espn.com/v2/sports/\(sport.sportPath)/leagues/\(sport.leaguePath)/athletes/\(id)"
                     guard let url = URL(string: urlStr),
-                          let (data, _) = try? await URLSession.shared.data(from: url),
+                          let (data, _) = try? await session.data(from: url),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                           let name = (json["displayName"] as? String) ?? (json["fullName"] as? String) else { return nil }
                     return (id, name)
@@ -1280,39 +1282,8 @@ nonisolated struct ESPNPropBoardProvider {
             }
         }
 
-        // Team totals: one row per team at its most-posted line.
-        if !teamTotalItems.isEmpty, let homeID = homeTeamID, let awayID = awayTeamID {
-            for (tid, teamName) in [(awayID, match.awayTeam), (homeID, match.homeTeam)] {
-                let mine = teamTotalItems.filter { $0.teamID == tid }
-                guard !mine.isEmpty else { continue }
-                var countByLine: [Double: Int] = [:]
-                for item in mine { countByLine[item.line, default: 0] += 1 }
-                guard let line = countByLine.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) })?.key else { continue }
-                let prices = mine.filter { $0.line == line }.compactMap(\.odds)
-                let fmt = pickemFormatLine(line)
-                var options: [PickOption] = []
-                if prices.count >= 2 {
-                    options = pickemTwoWayQuotes(
-                        nameA: "Over \(fmt)", oddsA: prices[0],
-                        nameB: "Under \(fmt)", oddsB: prices[1]
-                    )
-                }
-                if options.count != 2 {
-                    options = [PickOption(team: "Over \(fmt)", gainRR: 10, lossRR: 10),
-                               PickOption(team: "Under \(fmt)", gainRR: 10, lossRR: 10)]
-                }
-                out.append(Match(
-                    id: "\(match.id)|ttot|\(tid)|\(fmt)",
-                    league: match.league,
-                    awayTeam: "\(teamName) Total",
-                    homeTeam: "",
-                    startsAt: match.startsAt, state: match.state,
-                    statusDetail: match.statusDetail,
-                    awayScore: nil, homeScore: nil,
-                    options: options
-                ))
-            }
-        }
+        // Period-specific team totals; ambiguous unpriced alternate ladders stay off the board.
+        out.append(contentsOf: teamTotals)
 
         // Total: most balanced over/under pair ([over, under] feed order),
         // quoted from its real prices (devigged).
@@ -1742,8 +1713,16 @@ func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) 
 nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            ESPNFallbackURLProtocol.install(in: config)
+            config.timeoutIntervalForRequest = 10
+            config.timeoutIntervalForResource = 15
+            self.session = URLSession(configuration: config)
+        }
     }
 
     @concurrent func fetchCompletedWinners(matchIDs: Set<String>) async throws -> [String: String] {
@@ -1755,12 +1734,7 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
         }
         let dateKeys = ESPNDateKeys.yesterdayTodayTomorrow
 
-        // Short timeout session so a single slow endpoint doesn't block everything.
-        let config = URLSessionConfiguration.default
-        ESPNFallbackURLProtocol.install(in: config)
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 15
-        let timedSession = URLSession(configuration: config)
+        let timedSession = session
 
         // Fetch all sport/date combos in parallel instead of sequentially.
         var winnersByMatchID: [String: String] = await withTaskGroup(
@@ -1922,6 +1896,13 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                                 let ids = byEvent[eventID] ?? []
                                 for mid in ids {
                                     let parts = mid.components(separatedBy: "|")
+
+                                    if let total = PickemTeamTotalMarket(id: mid), total.period == .firstHalf {
+                                        // Missing period scores remain pending for the next refresh.
+                                        // The final team score must never grade a first-half pick.
+                                        if let winner = total.firstHalfWinner(summary: json) { results[mid] = winner }
+                                        continue
+                                    }
 
                                     // Partial-game markets (F5 innings /
                                     // 1st half) grade from the linescores;
