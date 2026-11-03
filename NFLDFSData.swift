@@ -149,6 +149,20 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             games: classicGames, date: slateDate, session: session
         )
 
+        async let perGameShowdownTask = withTaskGroup(of: (String, [String: Int]).self) { group in
+            for game in includedGames where !carryOverIDs.contains(game.id) {
+                group.addTask {
+                    let prices = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
+                        sport: "nfl", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam,
+                        startTime: game.startTime, session: self.session)
+                    return (game.id, prices)
+                }
+            }
+            var prices: [String: [String: Int]] = [:]
+            for await (id, board) in group where !board.isEmpty { prices[id] = board }
+            return prices
+        }
+
         // Depth charts are independent of pricing and production. Fetch once
         // per team, then attach roles after salary constructors have run.
         async let depthChartsTask: [String: NFLDFSDepthChart] = withTaskGroup(of: (String, NFLDFSDepthChart?).self) { group in
@@ -272,7 +286,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             let pricedIDs = Set(priced.map(\.id))
             showdownOnlyPlayers = mainPlayers.filter { player in
                 !pricedIDs.contains(player.id)
-                    && RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) != nil
+                    && (player.position == "K" || RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: dkShowdownSalaries) != nil)
             }
             print("[NFL-DFS] DK classic slate \(classic.id): \(priced.count) exact salaries, \(mainPlayers.count - priced.count) unlisted players excluded, \(showdownOnlyPlayers.count) kept for showdowns only")
         } else if !dkShowdownSalaries.isEmpty {
@@ -366,6 +380,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             windowSlates.append(DFSWindowSlate(token: "aft", title: "Afternoon Only", gameIDs: afternoonGames.map(\.id)))
         }
 
+        let perGameShowdown = await perGameShowdownTask
         let (tournaments, sgPlayers) = buildMultiTournamentSlate(
             baseID: tournamentID,
             league: "NFL",
@@ -377,7 +392,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: dkShowdownSalaries.isEmpty ? nil : dkShowdownSalaries,
+            perGameShowdownSalaries: perGameShowdown,
             mainWindowGameIDs: mainWindow,
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,
@@ -392,7 +407,8 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             tournaments: tournaments,
             includedGames: includedGames,
             players: sortedPlayers,
-            singleGamePlayers: sgPlayers
+            singleGamePlayers: sgPlayers,
+            realShowdownGameIDs: Set(perGameShowdown.keys)
         )
         if !DFSSlateDateScope.isExplicit { NFLSlateCache.shared.set(slate) }
         return slate

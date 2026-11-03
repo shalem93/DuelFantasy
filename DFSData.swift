@@ -546,6 +546,7 @@ nonisolated struct DFSShowdownPriceCurve {
 
 func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
     if league == "CFB" { return CFBShowdownPricing.salary(from: mainSalary) }
+    if league == "NFL" { return NFLShowdownPricing.salary(from: mainSalary) }
     // MLB uses a dedicated conversion — see mlbShowdownSalary()
     if league == "MLB" {
         return mlbShowdownSalary(from: mainSalary)
@@ -715,7 +716,7 @@ func buildMultiTournamentSlate(
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
             .filter { player in
-                guard ["EPL", "UCL", "WC"].contains(league),
+                guard ["NFL", "EPL", "UCL", "WC"].contains(league),
                       let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
@@ -741,7 +742,9 @@ func buildMultiTournamentSlate(
                 } else if isMLBSlate && player.position.uppercased() == "SP" {
                     sgSalary = mlbShowdownPitcherSalary(from: player.salary)
                 } else {
-                    sgSalary = singleGameSalary(from: player.salary, league: league)
+                    sgSalary = league == "NFL"
+                        ? NFLShowdownPricing.salary(from: player.salary, position: player.position)
+                        : singleGameSalary(from: player.salary, league: league)
                 }
                 var sgPlayer = DFSPlayer(
                     id: player.id, name: player.name, team: player.team,
@@ -862,7 +865,7 @@ func buildMultiTournamentSlate(
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd) != nil
             }
             .filter { player in
-                guard ["EPL", "UCL", "WC"].contains(league), let prices = perGameShowdownSalaries?[game.id] else { return true }
+                guard ["NFL", "EPL", "UCL", "WC"].contains(league), let prices = perGameShowdownSalaries?[game.id] else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
             // MLB showdown matches DK: include the game's two probable
@@ -883,7 +886,9 @@ func buildMultiTournamentSlate(
                 } else if isMLBSlate && player.position.uppercased() == "SP" {
                     sgSalary = mlbShowdownPitcherSalary(from: player.salary)
                 } else {
-                    sgSalary = singleGameSalary(from: player.salary, league: league)
+                    sgSalary = league == "NFL"
+                        ? NFLShowdownPricing.salary(from: player.salary, position: player.position)
+                        : singleGameSalary(from: player.salary, league: league)
                 }
                 var sgPlayer = DFSPlayer(
                     id: player.id, name: player.name, team: player.team,

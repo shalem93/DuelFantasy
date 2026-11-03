@@ -18,6 +18,10 @@ struct DFSLobbyView: View {
     @Bindable var viewModel: DFSViewModel
     @State private var selectedMainSize: Int = 2000
     @State private var selectedEveningSize: Int = 2000
+    @State private var editorModel: DFSViewModel?
+    @State private var showEditor = false
+    @State private var editError: String?
+    @State private var openingEntry: String?
     @State private var selectedSingleGameSizes: [String: Int] = [:]  // gameID → selected size
     /// Sticky gameID → kickoff cache: keeps the Single Game card order
     /// stable through the transient renders while a slate reload is
@@ -104,6 +108,12 @@ struct DFSLobbyView: View {
                 InviteFriendsSheet(viewModel: viewModel, tournamentID: tournamentID)
             }
         }
+        .navigationDestination(isPresented: $showEditor) {
+            if let editorModel { DFSUpcomingEntryEditorView(model: editorModel, source: viewModel) }
+        }
+        .alert("Unable to edit lineup", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
+            Button("OK", role: .cancel) { editError = nil }
+        } message: { Text(editError ?? "") }
         .task {
             guard viewModel.browsedSlateDate == nil else { return }
             // Compute final scores for past private contests so Recent Results
@@ -302,7 +312,7 @@ struct DFSLobbyView: View {
         DFSTournamentCard(
             viewModel: viewModel,
             title: matchupTitle,
-            startLabel: viewModel.slateGames.first(where: { $0.id == gameID }).map { startTimeLabel($0.startTime) },
+            startLabel: tournaments.first.map { viewModel.upcomingStartLabel(for: $0) },
             icon: "bolt.fill",
             tournaments: tournaments,
             selectedSize: Binding(
@@ -416,34 +426,30 @@ struct DFSLobbyView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     DuelEyebrow(text: "\(dynamicTypeLabel(tournament: tournament)) / Lineup \(lineupNumber)")
                     Text(tournament.title).font(.headline.weight(.bold)).lineLimit(2)
-                    Label(isLocked ? "Locked" : viewModel.lockTimeForTournament(tournament).formatted(date: .omitted, time: .shortened),
+                    Label(isLocked ? "Locked" : viewModel.upcomingStartLabel(for: tournament),
                           systemImage: isLocked ? "lock.fill" : "clock")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 if !isLocked {
                     Button {
-                        if viewModel.activeTournamentID != tournament.id {
-                            viewModel.selectTournament(tournament.id)
+                        openingEntry = entry.id
+                        Task {
+                            defer { openingEntry = nil }
+                            do {
+                                let next = try await viewModel.editorForUpcomingEntry(entry)
+                                guard !Task.isCancelled else { return }
+                                editorModel = next
+                                showEditor = true
+                            } catch { editError = error.localizedDescription }
                         }
-                        viewModel.loadLineupFromEntry(entry)
-                        // Edit/upsert by the entry's REAL stored lineup_number,
-                        // NOT the `lineupNumber` shown on the card. That display
-                        // number is re-derived each render by sorting entries on
-                        // submittedAt (see globalLineupNumbers), and editing bumps
-                        // submittedAt — so the display order drifts away from the
-                        // stored number. Submitting against a drifted number makes
-                        // the (tournament_id, user_id, lineup_number) upsert write a
-                        // NEW row in that instance instead of replacing this one,
-                        // leaving an orphaned duplicate (3 lineups → 6 cards).
-                        viewModel.editingLineupNumber = entry.lineupNumber ?? lineupNumber
-                        viewModel.showLineupBuilder = true
                     }
                     label: { Label("Edit", systemImage: "pencil").font(.caption.weight(.bold))
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .background(brandPurple.opacity(0.1), in: Capsule()) }
                     .foregroundStyle(brandPurple)
                     .accessibilityLabel("Edit lineup \(lineupNumber), \(tournament.title)")
+                    .disabled(openingEntry != nil)
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {

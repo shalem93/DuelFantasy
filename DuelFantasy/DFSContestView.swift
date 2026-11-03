@@ -138,6 +138,7 @@ struct DFSContestView: View {
     @State private var pendingDeletion: DFSResult?
     @State private var pendingWithdrawal: DFSEntryRecord?
     @State private var upcomingEditorViewModel: DFSViewModel?
+    @State private var upcomingEditorSource: DFSViewModel?
     @State private var showUpcomingEditor = false
     @State private var upcomingEditError: String?
     @State private var isRefreshingMyContests = false
@@ -376,7 +377,7 @@ struct DFSContestView: View {
                 DFSPastStandingsView(viewModel: viewModelForResult(result), result: result)
             }
             .navigationDestination(isPresented: $showUpcomingEditor) {
-                if let vm = upcomingEditorViewModel { DFSLineupBuilderView(viewModel: vm) }
+                if let vm = upcomingEditorViewModel, let source = upcomingEditorSource { DFSUpcomingEntryEditorView(model: vm, source: source) }
             }
             .alert("Unable to edit lineup", isPresented: Binding(
                 get: { upcomingEditError != nil },
@@ -3729,11 +3730,13 @@ struct DFSContestView: View {
                         format: preview?.format ?? typeLabel, lineupNumber: lineupNumber,
                         lockTime: lockTime, entryCount: entryCount, players: preview?.players ?? [], edit: {
                             Haptics.light()
-                            if vm.prepareUpcomingLineupEdit(entry) {
-                                upcomingEditorViewModel = vm
-                                showUpcomingEditor = true
-                            } else {
-                                upcomingEditError = vm.error ?? "This lineup is no longer available to edit."
+                            Task {
+                                do {
+                                    let editor = try await vm.editorForUpcomingEntry(entry)
+                                    upcomingEditorSource = vm
+                                    upcomingEditorViewModel = editor
+                                    showUpcomingEditor = true
+                                } catch { upcomingEditError = error.localizedDescription }
                             }
                         }, withdraw: {
                             Haptics.light()

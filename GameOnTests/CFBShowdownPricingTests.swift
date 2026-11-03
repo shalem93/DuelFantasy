@@ -103,7 +103,7 @@ struct CFBShowdownPricingTests {
             #expect(price >= last && price >= 1000 && price <= 16000 && price % 200 == 0)
             last = price
         }
-        #expect(singleGameSalary(from: 3000, league: "NFL") == 4500)
+        #expect(singleGameSalary(from: 3000, league: "NFL") == 200)
         #expect(singleGameSalary(from: 3000, league: "NBA") == 1000)
     }
 

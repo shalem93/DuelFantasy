@@ -311,6 +311,8 @@ final class DFSViewModel {
     /// compute a `.distantFuture` lock and get stuck showing "Upcoming" forever
     /// even after their game ended.
     var serverLockTimes: [String: Date] = [:]
+    var upcomingContestGames: [String: DFSSlateGame] = [:]
+    @ObservationIgnored var upcomingScheduleCheckedAt: [Date: Date] = [:]
     /// Cached live ranks keyed by "tournamentID-lineupNumber" for display on Active Contests cards.
     var cachedLiveRanks: [String: Int] = [:]
     var livePlayerStats: [String: DFSPlayerLiveStats] = [:]
@@ -1212,14 +1214,18 @@ final class DFSViewModel {
         }()
         // Older NBA/CFB fallback snapshots used a $4,000 floor and cannot
         // hold the corrected $1,000 bench prices before lock.
-        let snapshotIsOldFloor = (sport == "NBA" || sport == "CFB")
-            && CFBShowdownPricing.hasObsoleteFloor(canonical: server, current: local)
+        let snapshotIsOldFloor = sport == "NFL"
+            ? NFLShowdownPricing.hasObsoleteFloor(canonical: server, current: local)
+            : (sport == "NBA" || sport == "CFB") && CFBShowdownPricing.hasObsoleteFloor(canonical: server, current: local)
         // CFB fixes are pre-lock only, including when called by historical
         // settlement. A new price curve must never rewrite a finished field.
-        if sport == "CFB", isTournamentLocked(t) { return nil }
+        if (sport == "CFB" || sport == "NFL"), isTournamentLocked(t) { return nil }
         guard realShowdownGameIDs.contains(gid) || snapshotIsClassic || snapshotIsOldFloor else { return nil }
         let moved = local.filter { server[$0.key] != nil && server[$0.key] != $0.value }.count
         guard moved >= 3 else { return nil }
+        if sport == "NFL", snapshotIsOldFloor, !realShowdownGameIDs.contains(gid) {
+            return NFLShowdownPricing.repairingFloor(canonical: server, current: local)
+        }
         if sport == "CFB", snapshotIsOldFloor, !realShowdownGameIDs.contains(gid) {
             return CFBShowdownPricing.repairingFloor(canonical: server, current: local)
         }
@@ -1234,6 +1240,7 @@ final class DFSViewModel {
               let gid = t.gameID, !isTournamentLocked(t),
               let pool = singleGamePlayers[gid], !pool.isEmpty else { return false }
         let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+        if sport == "NFL", NFLShowdownPricing.hasObsoleteFloor(canonical: canonical, current: local) { return true }
         if (sport == "CFB" || sport == "NBA"), CFBShowdownPricing.hasObsoleteFloor(canonical: canonical, current: local) {
             return true
         }
@@ -1246,6 +1253,13 @@ final class DFSViewModel {
 
     private func effectiveCanonicalSalaries(_ canonical: [String: Int], tournamentID: String) -> [String: Int] {
         guard canonicalNeedsShowdownRefresh(canonical, tournamentID: tournamentID) else { return canonical }
+        if sport == "NFL", let t = tournaments.first(where: { $0.id == tournamentID }),
+           let gid = t.gameID, !realShowdownGameIDs.contains(gid), let pool = singleGamePlayers[gid] {
+            let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { first, _ in first })
+            if NFLShowdownPricing.hasObsoleteFloor(canonical: canonical, current: local) {
+                return NFLShowdownPricing.repairingFloor(canonical: canonical, current: local)
+            }
+        }
         if sport == "CFB", let t = tournaments.first(where: { $0.id == tournamentID }),
            let gid = t.gameID, !realShowdownGameIDs.contains(gid), let pool = singleGamePlayers[gid] {
             let local = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { first, _ in first })
@@ -2343,9 +2357,21 @@ final class DFSViewModel {
            slateDay < Self.currentSlateDayET() {
             return .distantPast
         }
-        if t.tournamentType == .singleGame, let gid = t.gameID,
-           let game = slateGames.first(where: { $0.id == gid }) {
-            return game.startTime
+        if t.isSingleGame, let gid = singleGameID(for: t) {
+            if let game = slateGames.first(where: { $0.id == gid }) ?? upcomingContestGames[gid] { return game.startTime }
+            // A reconstructed future game must never inherit another game's
+            // kickoff. Its exact persisted lock is a fallback until verified.
+            if let stored = serverLockTimes[t.id], Self.embeddedSlateDay(from: t.id).map({ DFSSlateDateScope.slateDay(stored) == $0 }) != false { return stored }
+            return .distantFuture
+        }
+        if let day = Self.embeddedSlateDay(from: t.id),
+           !slateGames.contains(where: { DFSSlateDateScope.slateDay($0.startTime) == day }) {
+            if let ids = t.windowGameIDs {
+                let games = upcomingContestGames.values.filter { ids.contains($0.id) }
+                if Set(games.map(\.id)) == Set(ids), let start = games.map(\.startTime).min() { return start }
+            }
+            if let stored = serverLockTimes[t.id], DFSSlateDateScope.slateDay(stored) == day { return stored }
+            return .distantFuture
         }
         // Window-scoped slates lock at their window's first kickoff.
         if let windowIDs = t.windowGameIDs {
@@ -2443,7 +2469,14 @@ final class DFSViewModel {
         // arrived). Nothing is enterable without the slate — show none.
         guard !slateGames.isEmpty else { return [] }
         let now = Date()
-        return tournaments.filter { now < lockTimeForTournament($0) && !isTournamentSettledOrSibling($0.id) }
+        return tournaments.filter { t in
+            // Entered future placeholders are preview/edit routes, not a
+            // license to build a future lineup from today's player pool.
+            if t.isSingleGame, let gid = singleGameID(for: t), !slateGames.contains(where: { $0.id == gid }) { return false }
+            if !t.isSingleGame, let day = Self.embeddedSlateDay(from: t.id),
+               !slateGames.contains(where: { DFSSlateDateScope.slateDay($0.startTime) == day }) { return false }
+            return now < lockTimeForTournament(t) && !isTournamentSettledOrSibling(t.id)
+        }
     }
 
     /// A locked public contest only has Today content for users who entered it.
@@ -3217,6 +3250,7 @@ final class DFSViewModel {
                     windowGameIDs: record?.windowGameIDs
                 ))
             }
+            await refreshUpcomingContestSchedules()
     }
 
     func fetchEntriesIfNeeded(force: Bool = false) async {
