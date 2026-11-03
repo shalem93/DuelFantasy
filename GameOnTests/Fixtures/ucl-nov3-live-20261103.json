@@ -1,0 +1,541 @@
+{
+  "source": "LineupHQ soc-master and ESPN UCL scoreboard/summary, captured Nov 3 2026 during ROMA @ MAN second half. Summary retains the six reported lineup players; defensive core-stat responses are intentionally excluded.",
+  "boards": {
+    "155760": {
+      "name": "2026-11-03 12:45pm (UCL Early)",
+      "games": [
+        {
+          "teamAwayHashtag": "VFB",
+          "teamHomeHashtag": "GAL",
+          "date": "2026-11-03 17:45:00"
+        },
+        {
+          "teamAwayHashtag": "SCP",
+          "teamHomeHashtag": "SHK",
+          "date": "2026-11-03 17:45:00"
+        }
+      ]
+    },
+    "155762": {
+      "name": "2026-11-03 3:00pm (UCL)",
+      "games": [
+        {
+          "teamAwayHashtag": "PSG",
+          "teamHomeHashtag": "VIL",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "AVL",
+          "teamHomeHashtag": "BAR",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "BAY",
+          "teamHomeHashtag": "ATL",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "SLO",
+          "teamHomeHashtag": "ASK",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "LIL",
+          "teamHomeHashtag": "BOD",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "ROM",
+          "teamHomeHashtag": "MU",
+          "date": "2026-11-03 20:00:00"
+        },
+        {
+          "teamAwayHashtag": "INT",
+          "teamHomeHashtag": "FEY",
+          "date": "2026-11-03 20:00:00"
+        }
+      ]
+    }
+  },
+  "games": [
+    {
+      "id": "401915311",
+      "away": "VFB",
+      "home": "GAL",
+      "start": "2026-11-03T17:45Z",
+      "state": "post"
+    },
+    {
+      "id": "401915310",
+      "away": "SCP",
+      "home": "SHK",
+      "start": "2026-11-03T17:45Z",
+      "state": "post"
+    },
+    {
+      "id": "401915386",
+      "away": "MUN",
+      "home": "ATM",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915387",
+      "away": "AVL",
+      "home": "BAR",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915384",
+      "away": "LILL",
+      "home": "BODO",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915307",
+      "away": "INT",
+      "home": "FEY",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915385",
+      "away": "SLB",
+      "home": "LAS",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915308",
+      "away": "ROMA",
+      "home": "MAN",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    },
+    {
+      "id": "401915309",
+      "away": "PSG",
+      "home": "VIL",
+      "start": "2026-11-03T20:00Z",
+      "state": "in"
+    }
+  ],
+  "summary": {
+    "header": {
+      "competitions": [
+        {
+          "status": {
+            "displayClock": "58'",
+            "period": 2,
+            "type": {
+              "state": "in"
+            }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "0"
+            },
+            {
+              "homeAway": "away",
+              "score": "2"
+            }
+          ]
+        }
+      ]
+    },
+    "rosters": [
+      {
+        "homeAway": "home",
+        "team": {
+          "id": "360",
+          "abbreviation": "MAN"
+        },
+        "roster": [
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "LB"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 2.0,
+                "displayValue": "2"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalGoals",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalShots",
+                "value": 0.0,
+                "displayValue": "0"
+              }
+            ],
+            "athlete": {
+              "id": "238902",
+              "displayName": "Diogo Dalot"
+            },
+            "plays": []
+          },
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "AM"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 2.0,
+                "displayValue": "2"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "totalGoals",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalShots",
+                "value": 3.0,
+                "displayValue": "3"
+              }
+            ],
+            "plays": [],
+            "athlete": {
+              "id": "124091",
+              "displayName": "Bruno Fernandes"
+            }
+          },
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "F"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 2.0,
+                "displayValue": "2"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalGoals",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalShots",
+                "value": 0.0,
+                "displayValue": "0"
+              }
+            ],
+            "athlete": {
+              "id": "271170",
+              "displayName": "Bryan Mbeumo"
+            },
+            "plays": []
+          }
+        ]
+      },
+      {
+        "homeAway": "away",
+        "team": {
+          "id": "104",
+          "abbreviation": "ROMA"
+        },
+        "roster": [
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "G"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "saves",
+                "value": 2.0,
+                "displayValue": "2"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalGoals",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalShots",
+                "value": 0.0,
+                "displayValue": "0"
+              }
+            ],
+            "athlete": {
+              "id": "234300",
+              "displayName": "Devis Vásquez"
+            },
+            "plays": []
+          },
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "CM-R"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalGoals",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "totalShots",
+                "value": 0.0,
+                "displayValue": "0"
+              }
+            ],
+            "athlete": {
+              "id": "169213",
+              "displayName": "Bryan Cristante"
+            },
+            "plays": []
+          },
+          {
+            "active": true,
+            "starter": true,
+            "subbedIn": false,
+            "subbedOut": false,
+            "position": {
+              "abbreviation": "F"
+            },
+            "stats": [
+              {
+                "name": "foulsCommitted",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "foulsSuffered",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "redCards",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "yellowCards",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "goalsConceded",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "goalAssists",
+                "value": 0.0,
+                "displayValue": "0"
+              },
+              {
+                "name": "shotsOnTarget",
+                "value": 2.0,
+                "displayValue": "2"
+              },
+              {
+                "name": "totalGoals",
+                "value": 1.0,
+                "displayValue": "1"
+              },
+              {
+                "name": "totalShots",
+                "value": 2.0,
+                "displayValue": "2"
+              }
+            ],
+            "plays": [],
+            "athlete": {
+              "id": "259481",
+              "displayName": "Donyell Malen"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

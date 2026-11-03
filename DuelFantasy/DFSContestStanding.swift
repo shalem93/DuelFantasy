@@ -203,8 +203,10 @@ struct DFSActiveContestSnapshot {
     var liveCount: Int { players.filter { $0.state == .live }.count }
     var upcomingCount: Int { players.filter { $0.state == .upcoming }.count }
     var finalCount: Int { players.filter { $0.state == .final }.count }
-    var isLive: Bool { slateGameStates.contains("in") || liveCount > 0 }
+    var isUpcoming: Bool = false
+    var isLive: Bool { !isUpcoming && (slateGameStates.contains("in") || liveCount > 0) }
     var status: String {
+        if isUpcoming { return "UPCOMING" }
         if isLive { return "LIVE" }
         return !slateGameStates.isEmpty && slateGameStates.allSatisfy { $0 == "post" } ? "FINALIZING" : "IN PROGRESS"
     }
@@ -231,7 +233,7 @@ extension DFSViewModel {
 
     private func contestGameStates(for tournament: DFSTournament) -> [String?] {
         func state(_ id: String) -> String? {
-            liveGameInfo[id]?.state ?? slateGames.first { $0.id == id }?.state
+            liveGameInfo[id]?.state ?? slateGames.first { $0.id == id }?.state ?? upcomingContestGames[id]?.state
         }
         if tournament.isSingleGame {
             return singleGameID(for: tournament).map { [state($0)] } ?? []
@@ -253,14 +255,25 @@ extension DFSViewModel {
 
     func activeContestSnapshot(tournament: DFSTournament, lineupNumber: Int, savedEntry: DFSEntryRecord? = nil) -> DFSActiveContestSnapshot {
         let entry = savedEntry ?? entryRecord(for: tournament.id, lineupNumber: lineupNumber)
-        let pool = Dictionary(((tournament.gameID.flatMap { singleGamePlayers[$0] } ?? []) + players)
+        let singleGame = singleGameID(for: tournament)
+        let scope: Set<String>?
+        if let singleGame { scope = [singleGame] }
+        else if let window = tournament.windowGameIDs { scope = Set(window) }
+        else if !slateGames.isEmpty, let day = Self.embeddedSlateDay(from: tournament.id) {
+            scope = Set(slateGames.filter { DFSSlateDateScope.slateDay($0.startTime) == day }.map(\.id))
+        } else { scope = nil } // Unknown schedule/event-based sports retain known metadata.
+        let current = ((singleGame.flatMap { singleGamePlayers[$0] } ?? []) + players)
+            .filter { scope?.contains($0.gameID ?? "") ?? true }
+        let saved = userID.flatMap { submittedPlayerStore.players(userID: $0, tournamentID: tournament.id) } ?? [:]
+        let pool = Dictionary((current + saved.values.map(\.player))
             .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let hasCurrentScores = livePointsBelongToSlate(ofParentTournamentID: tournament.id)
+        let upcoming = !isTournamentLocked(tournament)
+        let hasCurrentScores = !upcoming && livePointsBelongToSlate(ofParentTournamentID: tournament.id)
         var games: [(state: String?, info: DFSGameLiveInfo?)] = []
         let previews: [DFSContestPlayerPreview] = (entry?.lineupPlayerIDs ?? []).enumerated().map { index, id in
             let player = pool[id]
-            let gameID = player?.gameID ?? tournament.gameID
-            let gameState = gameID.flatMap { gid in liveGameInfo[gid]?.state ?? slateGames.first(where: { $0.id == gid })?.state }
+            let gameID = singleGame ?? player?.gameID
+            let gameState = gameID.flatMap { gid in liveGameInfo[gid]?.state ?? slateGames.first(where: { $0.id == gid })?.state ?? upcomingContestGames[gid]?.state }
             games.append((gameState, gameID.flatMap { liveGameInfo[$0] }))
             let status: DFSContestPlayerPreview.State = gameState == "in" ? .live : gameState == "post" ? .final : gameState == "pre" ? .upcoming : .unknown
             let mvp = tournament.isSingleGame && index == 0
@@ -292,7 +305,7 @@ extension DFSViewModel {
             entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
             identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))",
             game: gameSummary(for: tournament), timeRemaining: DFSTimeRemaining.total(sport: sport, games: games),
-            slateGameStates: contestGameStates(for: tournament))
+            slateGameStates: contestGameStates(for: tournament), isUpcoming: upcoming)
     }
 }
 

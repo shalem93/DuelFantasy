@@ -57,7 +57,7 @@ nonisolated enum SoccerTeamCodes {
         let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return ["MU": "MAN", "MUN": "BAY", "ATL": "ATM", "SLO": "SLB", "ASK": "LAS",
                 "MCI": "MNC", "ROM": "ROMA", "COM": "COMO", "LEN": "RCL", "BVB": "DOR",
-                "CLU": "BRU", "VIK": "VFK", "POR": "FCP", "SLA": "SLP"][code] ?? code
+                "CLU": "BRU", "VIK": "VFK", "POR": "FCP", "SLA": "SLP", "LIL": "LILL", "BOD": "BODO"][code] ?? code
     }
     static func match(_ a: String, _ b: String) -> Bool {
         !a.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && key(a) == key(b)

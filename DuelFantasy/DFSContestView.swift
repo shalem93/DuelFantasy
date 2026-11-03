@@ -1997,7 +1997,12 @@ struct DFSContestView: View {
             return EntryItem(id: "\(row.tournament.id)-\(num)", tournament: row.tournament, lineupNumber: num)
         }
 
+        // Entered future placeholders share this list with today's contests.
+        // Classify each by its own kickoff, never by the loaded slate's lock.
+        let liveEntries = allEntries.filter { vm.isTournamentLocked($0.tournament) }
+        let upcomingEntries = allEntries.filter { !vm.isTournamentLocked($0.tournament) }
         let activePrivateContests = vm.activePrivateContests
+        let activeCount = liveEntries.count + activePrivateContests.count
 
         let totalItems = allEntries.count + activePrivateContests.count
         // Per-card readiness: each card flips out of shimmer as soon as its
@@ -2012,15 +2017,17 @@ struct DFSContestView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
-                        HStack {
-                            Text("Active Contests").font(.headline)
-                            Spacer()
-                            Text("\(totalItems) \(totalItems == 1 ? "entry" : "entries")").font(.caption).foregroundStyle(.secondary)
+                        if activeCount > 0 {
+                            HStack {
+                                Text("Active Contests").font(.headline)
+                                Spacer()
+                                Text("\(activeCount) \(activeCount == 1 ? "entry" : "entries")").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
 
-                        ForEach(allEntries) { item in
+                        ForEach(liveEntries) { item in
                             lockedContestCard(tournament: item.tournament, lineupNumber: item.lineupNumber, viewModel: vm)
                         }
 
@@ -2037,6 +2044,20 @@ struct DFSContestView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                        }
+
+                        if !upcomingEntries.isEmpty {
+                            Text("Upcoming Lineups")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                            ForEach(upcomingEntries) { item in
+                                if let entry = vm.entryRecord(for: item.tournament.id, lineupNumber: item.lineupNumber) {
+                                    inProgressContestCard(entry)
+                                        .padding(.horizontal, 16)
+                                }
+                            }
                         }
                     }
                     .padding(.bottom, 24)
