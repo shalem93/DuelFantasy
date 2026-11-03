@@ -20,36 +20,38 @@ struct DFSUpcomingContestsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(DFSSlateDateScope.label(day, template: "EEEE MMM d"))
                             .font(.headline).foregroundStyle(.secondary)
-                        NavigationLink {
-                            DFSUpcomingSlateView(source: source, day: day, published: posted)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 14) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "sportscourt.fill")
-                                        .font(.title3).foregroundStyle(DuelStyle.purple)
-                                        .frame(width: 46, height: 46)
-                                        .background(DuelStyle.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(title(posted)).font(.headline).foregroundStyle(.primary)
-                                        Text("\(displaySportLabel(source.sport)) · \(posted.count) priced \(posted.count == 1 ? "slate" : "slates")")
-                                            .font(.subheadline).foregroundStyle(.secondary)
+                        if let prepared = catalog.slate(sport: source.sport, day: day, now: clock) {
+                            NavigationLink {
+                                DFSUpcomingSlateView(source: source, day: day, prepared: prepared, catalog: catalog)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "sportscourt.fill")
+                                            .font(.title3).foregroundStyle(DuelStyle.purple)
+                                            .frame(width: 46, height: 46)
+                                            .background(DuelStyle.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(title(posted)).font(.headline).foregroundStyle(.primary)
+                                            Text("\(displaySportLabel(source.sport)) · \(posted.count) priced \(posted.count == 1 ? "slate" : "slates")")
+                                                .font(.subheadline).foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 4)
+                                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                                     }
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                                    HStack {
+                                        Label("Salaries posted", systemImage: "checkmark.circle.fill")
+                                            .font(.caption.weight(.semibold)).foregroundStyle(.green)
+                                        Spacer()
+                                        Text("View contests").font(.subheadline.weight(.semibold)).foregroundStyle(DuelStyle.purple)
+                                    }
                                 }
-                                HStack {
-                                    Label("Salaries posted", systemImage: "checkmark.circle.fill")
-                                        .font(.caption.weight(.semibold)).foregroundStyle(.green)
-                                    Spacer()
-                                    Text("View contests").font(.subheadline.weight(.semibold)).foregroundStyle(DuelStyle.purple)
-                                }
+                                .padding(16)
+                                .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+                                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DuelStyle.border))
                             }
-                            .padding(16)
-                            .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-                            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DuelStyle.border))
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("dfs-upcoming-\(DFSSlateDateScope.key(day))")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("dfs-upcoming-\(DFSSlateDateScope.key(day))")
                     }
                 }
             }
@@ -72,7 +74,7 @@ struct DFSUpcomingContestsView: View {
 
     private func refresh(force: Bool = true) async {
         clock = Date()
-        await catalog.refresh(sport: source.sport, force: force)
+        await catalog.refresh(source: source, force: force)
     }
 }
 
@@ -80,10 +82,10 @@ struct DFSUpcomingContestsView: View {
 private struct DFSUpcomingSlateView: View {
     let source: DFSViewModel
     let day: Date
-    let published: [DFSUpcomingSlate]
+    let prepared: DFSSlate
+    let catalog: DFSUpcomingCatalog
+    @Environment(\.dismiss) private var dismiss
     @State private var model: DFSViewModel?
-    @State private var isLoading = true
-    @State private var loadError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,11 +96,9 @@ private struct DFSUpcomingSlateView: View {
                 }
                 Spacer()
             }.padding(16)
-            if isLoading {
-                Spacer(); ProgressView("Loading contests…"); Spacer()
-            } else if let model {
+            if let model {
                 DFSLobbyView(viewModel: model)
-                    .refreshable { await load() }
+                    .refreshable { await refresh() }
                     .onChange(of: model.rrScore) { _, value in source.rrScore = value }
                     .onChange(of: model.dfsHistoryData) { _, value in source.dfsHistoryData = value }
                     .onChange(of: model.settledTournamentData) { _, value in source.settledTournamentData = value }
@@ -109,40 +109,31 @@ private struct DFSUpcomingSlateView: View {
                     .onChange(of: model.showLineupBuilder) { _, shown in if !shown { refreshEntries() } }
                     .onDisappear { refreshEntries() }
             } else {
-                ContentUnavailableView {
-                    Label("Couldn’t load contests", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(loadError ?? "Please try again.")
-                } actions: {
-                    Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
-                }
+                Spacer(); ProgressView("Loading contests…"); Spacer()
             }
         }
         .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle("\(displaySportLabel(source.sport)) contests")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: source.userID) { await load() }
+        .task(id: source.userID) { await load(prepared) }
     }
 
-    private func load() async {
-        isLoading = true
-        model = nil
-        loadError = nil
+    private func load(_ slate: DFSSlate) async {
         let viewerID = source.userID
-        let next = source.modelForSlateDate(day)
+        let next = source.modelForSlateDate(day, preparedSlate: slate)
         await next.loadSlate(force: true)
         guard !Task.isCancelled, source.userID == viewerID else { return }
-        let scoped = DFSSlate(tournaments: next.tournaments, includedGames: next.slateGames,
-            players: next.players, singleGamePlayers: next.singleGamePlayers)
-        let supported = DFSUpcomingSlate.supportedTournaments(in: scoped, published: published.filter { $0.start > Date() })
-        if let first = supported.first {
-            next.tournaments = supported
-            if !supported.contains(where: { $0.id == next.activeTournamentID }) { next.selectTournament(first.id) }
-            model = next
-        } else {
-            loadError = "These posted slates couldn’t be loaded. Refresh to try again."
+        model = next
+    }
+
+    private func refresh() async {
+        await catalog.refresh(source: source, force: true)
+        guard !Task.isCancelled else { return }
+        guard let slate = catalog.slate(sport: source.sport, day: day) else {
+            dismiss()
+            return
         }
-        isLoading = false
+        await load(slate)
     }
 
     private func refreshEntries() {

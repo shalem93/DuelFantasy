@@ -50,6 +50,42 @@ enum SoccerLeague: String, Sendable {
     }
 }
 
+/// A day can have nine fixtures while DK has priced only the early two.
+/// Resolve complete published boards against this competition before loading
+/// rosters or checking price coverage. Unpriced later games are not the slate.
+nonisolated struct SoccerPublishedClassicScope {
+    let mainGameIDs: [String]
+    let windows: [DFSWindowSlate]
+    let gameIDs: Set<String>
+    let salaries: [String: Int]
+
+    init?(boards: [RotoGrindersSalaryProvider.DKClassicSlate], games: [DFSSlateGame], sport: String) {
+        let matched = boards.compactMap { board -> (RotoGrindersSalaryProvider.DKClassicSlate, [String])? in
+            guard board.games.count >= 2, !board.salaries.isEmpty,
+                  board.games.allSatisfy({ $0.start != nil }) else { return nil }
+            let published = DFSUpcomingSlate(id: board.id, sport: sport, name: board.name, isSingleGame: false,
+                start: board.start ?? board.games[0].start!,
+                games: board.games.map { .init(away: $0.away, home: $0.home, start: $0.start!) }, playerCount: board.salaries.count)
+            guard let ids = published.gameIDs(in: games) else { return nil }
+            return (board, ids.sorted())
+        }.sorted {
+            if $0.1.count != $1.1.count { return $0.1.count > $1.1.count }
+            return ($0.0.start ?? .distantFuture) < ($1.0.start ?? .distantFuture)
+        }
+        guard let main = matched.first else { return nil }
+        mainGameIDs = main.1
+        gameIDs = Set(matched.flatMap { $0.1 })
+        var seen: Set<Set<String>> = [Set(main.1)]
+        windows = matched.dropFirst().compactMap { board, ids in
+            guard seen.insert(Set(ids)).inserted else { return nil }
+            return DFSWindowSlate(token: "dk-\(board.id)", title: board.name, gameIDs: ids)
+        }
+        salaries = matched.reduce(into: [:]) { prices, pair in
+            prices.merge(pair.0.salaries) { first, _ in first }
+        }
+    }
+}
+
 /// A lobby may already show the next matchday while an entered contest is
 /// still awaiting settlement. Its date and game IDs remain authoritative.
 enum SoccerContestScope {
@@ -217,7 +253,21 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
         }
 
         // 1. Fetch today's fixtures
-        let events = try await fetchTodayFixtures()
+        var events = try await fetchTodayFixtures()
+        var publishedClassic: SoccerPublishedClassicScope?
+        if DFSSlateDateScope.isExplicit {
+            let boards = await RotoGrindersSalaryProvider.shared.fetchClassicSlates(
+                sport: "soc", date: RotoGrindersSalaryProvider.slateDayDate(), session: session)
+            let games: [DFSSlateGame] = events.compactMap { event in
+                guard let competition = event.competitions.first,
+                      let away = competition.competitors.first(where: { $0.homeAway == "away" }),
+                      let home = competition.competitors.first(where: { $0.homeAway == "home" }),
+                      let start = parseESPNDate(event.date) else { return nil }
+                return .init(id: event.id, awayTeam: away.team.abbreviation, homeTeam: home.team.abbreviation, startTime: start)
+            }
+            publishedClassic = SoccerPublishedClassicScope(boards: boards, games: games, sport: league.displayName)
+            if let publishedClassic { events = events.filter { publishedClassic.gameIDs.contains($0.id) } }
+        }
         guard !events.isEmpty else {
             throw NSError(domain: "SoccerDFS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No \(league.displayName) fixtures found today"])
         }
@@ -348,10 +398,14 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
         // which meant EPL/INTL prices could leak into a World Cup pool
         // when names collided. Using the per-league filter scopes the
         // lookup to slates whose RG name contains the tag (e.g. "(WC)").
-        let socClassicSalaries = await RotoGrindersSalaryProvider.shared.fetchClassicSalariesFromMaster(
-            sport: "soc",
-            nameContains: league.rgSlateNameFilter
-        )
+        let socClassicSalaries: [String: Int]
+        if let publishedClassic {
+            socClassicSalaries = publishedClassic.salaries
+        } else {
+            socClassicSalaries = await RotoGrindersSalaryProvider.shared.fetchClassicSalariesFromMaster(
+                sport: "soc", nameContains: league.rgSlateNameFilter
+            )
+        }
 
         // Phase 2: pull RG's per-match showdown salaries for THIS league.
         // Match by the slate's team abbreviations (RG names showdown slates
@@ -465,7 +519,9 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: socShowdownSalaries.isEmpty ? nil : socShowdownSalaries
+            showdownSalaries: socShowdownSalaries.isEmpty ? nil : socShowdownSalaries,
+            mainWindowGameIDs: publishedClassic?.mainGameIDs,
+            windowSlates: publishedClassic?.windows ?? []
         )
 
         let slate = DFSSlate(

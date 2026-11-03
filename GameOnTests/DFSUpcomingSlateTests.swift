@@ -80,6 +80,89 @@ struct DFSUpcomingSlateTests {
         #expect(slates.first?.salaries.count == 12)
     }
 
+    @Test func failedOrEmptyProviderNeverPublishesAnUpcomingLink() async {
+        let board = posted()
+        let catalog = DFSUpcomingCatalog { _ in [board] }
+        await catalog.refresh(sport: "NBA", now: now) { _ in throw URLError(.cannotConnectToHost) }
+        #expect(catalog.slates["NBA"]?.isEmpty == true)
+        #expect(catalog.slate(sport: "NBA", day: board.day, now: now) == nil)
+        await catalog.refresh(sport: "NBA", force: true, now: now) { _ in
+            DFSSlate(tournaments: [], includedGames: [], players: [])
+        }
+        #expect(catalog.slates["NBA"]?.isEmpty == true)
+    }
+
+    @Test func catalogPublishesOnlyPlayableFormatsAndReusesTheirSnapshot() async throws {
+        let board = posted()
+        let unsupported = posted("unsupported", single: true, games: [.init(away: "E", home: "F", start: tomorrow)])
+        let catalog = DFSUpcomingCatalog { _ in [board, unsupported] }
+        let slate = playableSlate()
+        var loads = 0
+        await catalog.refresh(sport: "NBA", now: now) { _ in loads += 1; return slate }
+        #expect(catalog.slates["NBA"]?.map(\.id) == [board.id])
+        let ready = try #require(catalog.slate(sport: "NBA", day: board.day, now: now))
+        #expect(ready.tournaments.map(\.id) == ["main"])
+        #expect(ready.players.map(\.id) == slate.players.map(\.id))
+        await catalog.refresh(sport: "NBA", now: now) { _ in Issue.record("Cached navigation reloaded provider"); return slate }
+        #expect(loads == 1)
+        #expect(catalog.slate(sport: "NBA", day: board.day, now: tomorrow) == nil)
+        #expect(DFSSlateDateScope.selectedDate == nil)
+    }
+
+    @Test func withdrawnOrUnbuildableBoardIsRemovedOnRefresh() async {
+        let board = posted()
+        let catalog = DFSUpcomingCatalog { _ in [board] }
+        await catalog.refresh(sport: "NBA", now: now) { _ in playableSlate() }
+        #expect(catalog.slates["NBA"]?.count == 1)
+        await catalog.refresh(sport: "NBA", force: true, now: now) { _ in throw URLError(.badServerResponse) }
+        #expect(catalog.slates["NBA"]?.isEmpty == true)
+        #expect(catalog.slate(sport: "NBA", day: board.day, now: now) == nil)
+        await catalog.refresh(sport: "NBA", force: true, now: now) { _ in
+            let slate = playableSlate()
+            return DFSSlate(tournaments: slate.tournaments, includedGames: slate.includedGames, players: Array(slate.players.prefix(7)))
+        }
+        #expect(catalog.slates["NBA"]?.isEmpty == true)
+    }
+
+    @Test func wednesdayUCLEarlyBoardDoesNotRequireSevenUnpricedLaterMatches() throws {
+        let start = date("2026-11-04T17:45:00Z")
+        let later = date("2026-11-04T20:00:00Z")
+        let games = [game("401915383", away: "RMA", home: "AEK", start: start), game("401915382", away: "LIV", home: "FEN", start: start)]
+            + (1...7).map { game("late-\($0)", away: "A\($0)", home: "H\($0)", start: later) }
+        let board = RotoGrindersSalaryProvider.DKClassicSlate(id: "155764", name: "2026-11-04 12:45pm (UCL Early)", start: start,
+            games: [("RMA", "AEK", start), ("LIV", "FEN", start)], salaries: ["mohamed salah": 10400])
+        let scope = try #require(SoccerPublishedClassicScope(boards: [board], games: games, sport: "UCL"))
+        #expect(Set(scope.mainGameIDs) == ["401915383", "401915382"])
+        #expect(scope.gameIDs.count == 2 && scope.windows.isEmpty)
+        let published = posted("UCL-155764", sport: "UCL", start: start,
+            games: [.init(away: "RMA", home: "AEK", start: start), .init(away: "LIV", home: "FEN", start: start)])
+        let built = buildMultiTournamentSlate(baseID: "ucl-20261104", league: "UCL", mainSalaryCap: 50000,
+            mainLineupSize: 8, mainRosterSlots: nil, isSingleGameSlate: false, includedGames: games.filter { scope.gameIDs.contains($0.id) },
+            mainPlayers: [], mainWindowGameIDs: scope.mainGameIDs)
+        let slate = DFSSlate(tournaments: built.tournaments, includedGames: games, players: [])
+        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [published]).count == 5)
+        #expect(SoccerPublishedClassicScope(boards: [board], games: Array(games.dropFirst()), sport: "UCL") == nil)
+        #expect(SoccerPublishedClassicScope(boards: [board], games: games.map { .init(id: $0.id, awayTeam: $0.awayTeam, homeTeam: $0.homeTeam, startTime: $0.startTime.addingTimeInterval(86400)) }, sport: "UCL") == nil)
+    }
+
+    @Test func publishedSoccerMainAndEarlyWindowsRetainSeparateGameScopes() throws {
+        let games = [game("early1", away: "A", home: "B"), game("early2", away: "C", home: "D"),
+                     game("late1", away: "E", home: "F"), game("late2", away: "G", home: "H"), game("late3", away: "I", home: "J")]
+        func board(_ id: String, _ games: [DFSSlateGame]) -> RotoGrindersSalaryProvider.DKClassicSlate {
+            .init(id: id, name: id, start: tomorrow, games: games.map { ($0.awayTeam, $0.homeTeam, $0.startTime) }, salaries: ["player": 4000])
+        }
+        let scope = try #require(SoccerPublishedClassicScope(boards: [board("early", Array(games.prefix(2))), board("main", Array(games.suffix(3)))], games: games, sport: "UCL"))
+        #expect(Set(scope.mainGameIDs) == ["late1", "late2", "late3"])
+        #expect(scope.windows.count == 1 && Set(scope.windows[0].gameIDs) == ["early1", "early2"])
+        #expect(scope.gameIDs.count == 5)
+    }
+
+    private func playableSlate() -> DFSSlate {
+        let games = [game("one", away: "A", home: "B"), game("two", away: "C", home: "D")]
+        return DFSSlate(tournament: .init(id: "main", title: "Main", league: "NBA", entryCount: 2000, lineupSize: 8, salaryCap: 50000), includedGames: games,
+            players: (1...8).map { .init(id: "p\($0)", name: "Player \($0)", team: "A", position: "PG", salary: 4000, projectedPoints: 20, gameID: "one") })
+    }
+
     private func fixtureSession(empty: Bool = false, advance: Bool = false) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UpcomingSlateFixtureProtocol.self]

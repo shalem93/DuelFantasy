@@ -723,9 +723,14 @@ final class DFSViewModel {
     }
 
     /// Keep date browsing independent of the active slate and its live polling.
-    func modelForSlateDate(_ date: Date) -> DFSViewModel {
+    func fetchSlateForDate(_ date: Date) async throws -> DFSSlate {
+        let provider = DFSDateScopedSlateProvider(provider: slateProvider, date: date)
+        return try await withDFSTimeout(seconds: 45) { try await provider.fetchSlate() }
+    }
+
+    func modelForSlateDate(_ date: Date, preparedSlate: DFSSlate? = nil) -> DFSViewModel {
         let model = DFSViewModel(sport: sport,
-            slateProvider: DFSDateScopedSlateProvider(provider: slateProvider, date: date),
+            slateProvider: DFSDateScopedSlateProvider(provider: preparedSlate.map { PreloadedDFSSlateProvider(slate: $0) as any DFSSlateProvider } ?? slateProvider, date: date),
             scoringProvider: scoringProvider)
         model.browsedSlateDate = DFSSlateDateScope.day(date)
         model.userID = userID

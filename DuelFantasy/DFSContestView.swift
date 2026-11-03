@@ -458,7 +458,7 @@ struct DFSContestView: View {
                                 await nascarViewModel.refreshLive()
                             }
                             upcomingClock = Date()
-                            await upcomingCatalog.refresh(sport: selectedSport.rawValue, force: true)
+                            await upcomingCatalog.refresh(source: selectedSportViewModel, force: true)
                             // Retry settlement for ended-but-unsettled contests
                             // across ALL sports. Settlement otherwise only runs
                             // once on cold launch — so a contest whose games
@@ -517,7 +517,7 @@ struct DFSContestView: View {
             await selectedSportViewModel.loadSlateIfNeeded()
             while !Task.isCancelled {
                 upcomingClock = Date()
-                if scenePhase == .active { await upcomingCatalog.refresh(sport: selectedSport.rawValue) }
+                if scenePhase == .active { await upcomingCatalog.refresh(source: selectedSportViewModel) }
                 do { try await Task.sleep(for: .seconds(60)) } catch { break }
             }
         }

@@ -69,17 +69,75 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
     }
 }
 
-/// Discovery is read-only and independent of all live contest VMs.
+/// Discovery loads the real provider before advertising a date. Navigation
+/// reuses that snapshot rather than making a second, fallible slate request.
 @MainActor @Observable
 final class DFSUpcomingCatalog {
+    typealias Discovery = @Sendable (String) async -> [DFSUpcomingSlate]
     private(set) var slates: [String: [DFSUpcomingSlate]] = [:]
+    @ObservationIgnored private var prepared: [String: [Date: DFSSlate]] = [:]
     @ObservationIgnored private var checkedAt: [String: Date] = [:]
+    @ObservationIgnored private var revisions: [String: UUID] = [:]
+    @ObservationIgnored private let discover: Discovery
 
-    func refresh(sport: String, force: Bool = false) async {
-        guard force || Date().timeIntervalSince(checkedAt[sport] ?? .distantPast) >= 300 else { return }
-        checkedAt[sport] = Date()
-        let posted = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: sport)
-        guard !Task.isCancelled else { checkedAt[sport] = nil; return }
-        slates[sport] = posted
+    init(discover: @escaping Discovery = { await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: $0) }) {
+        self.discover = discover
+    }
+
+    func slate(sport: String, day: Date, now: Date = Date()) -> DFSSlate? {
+        guard let loaded = prepared[sport]?[day] else { return nil }
+        return Self.prepare(loaded, published: slates[sport] ?? [], now: now)
+    }
+
+    func refresh(source: DFSViewModel, force: Bool = false) async {
+        await refresh(sport: source.sport, force: force) { try await source.fetchSlateForDate($0) }
+    }
+
+    func refresh(sport: String, force: Bool = false, now: Date = Date(),
+                 load: @MainActor (Date) async throws -> DFSSlate) async {
+        guard force || now.timeIntervalSince(checkedAt[sport] ?? .distantPast) >= 300 else { return }
+        let revision = UUID()
+        revisions[sport] = revision
+        checkedAt[sport] = now
+        let posted = await discover(sport).filter { $0.sport == sport && $0.isUpcoming(at: now) }
+        var ready: [Date: DFSSlate] = [:]
+        var available: [DFSUpcomingSlate] = []
+        for day in Set(posted.map(\.day)).sorted() {
+            guard !Task.isCancelled, revisions[sport] == revision else { return }
+            let boards = posted.filter { $0.day == day }
+            do {
+                let loaded = try await load(day)
+                guard let supported = Self.prepare(loaded, published: boards, now: now) else { continue }
+                ready[day] = supported
+                available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
+            } catch {
+                // A posted board is not an offer until the app can build it.
+                print("[DFS-Upcoming] \(sport) \(DFSSlateDateScope.key(day)) unavailable: \(error.localizedDescription)")
+            }
+        }
+        guard !Task.isCancelled, revisions[sport] == revision else {
+            if revisions[sport] == revision { checkedAt[sport] = nil }
+            return
+        }
+        prepared[sport] = ready
+        slates[sport] = available
+    }
+
+    private static func prepare(_ slate: DFSSlate, published: [DFSUpcomingSlate], now: Date) -> DFSSlate? {
+        let supported = DFSUpcomingSlate.supportedTournaments(in: slate, published: published.filter { $0.start > now })
+            .filter { tournament in
+                let pool: [DFSPlayer]
+                if let id = tournament.gameID {
+                    pool = slate.singleGamePlayers[id] ?? []
+                } else if let ids = tournament.windowGameIDs {
+                    pool = slate.players.filter { ids.contains($0.gameID ?? "") }
+                } else {
+                    pool = slate.players
+                }
+                return Set(pool.filter { $0.salary > 0 }.map(\.id)).count >= tournament.lineupSize
+            }
+        guard !supported.isEmpty else { return nil }
+        return DFSSlate(tournaments: supported, includedGames: slate.includedGames, players: slate.players,
+                        singleGamePlayers: slate.singleGamePlayers, realShowdownGameIDs: slate.realShowdownGameIDs)
     }
 }
