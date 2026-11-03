@@ -58,7 +58,7 @@ struct DFSUpcomingSlateTests {
         let tournaments = [t("main", scope: ["one", "two"]), t("wrong-main"), t("one", single: "one"), t("two", single: "two"), t("unpriced", single: "unpriced")]
         let slate = DFSSlate(tournaments: tournaments, includedGames: games, players: [])
         let single = posted("single", single: true, games: [.init(away: "A", home: "B", start: tomorrow)])
-        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [posted(), single]).map(\.id) == ["main", "one"])
+        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [posted(), single]).map(\.id) == ["main", "one", "two"])
         #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: []).isEmpty)
         #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [posted(sport: "NFL")]).isEmpty)
     }
@@ -134,6 +134,7 @@ struct DFSUpcomingSlateTests {
         let scope = try #require(SoccerPublishedClassicScope(boards: [board], games: games, sport: "UCL"))
         #expect(Set(scope.mainGameIDs) == ["401915383", "401915382"])
         #expect(scope.gameIDs.count == 2 && scope.windows.isEmpty)
+        #expect(scope.mainLabel == "Early Only Main Slate")
         let published = posted("UCL-155764", sport: "UCL", start: start,
             games: [.init(away: "RMA", home: "AEK", start: start), .init(away: "LIV", home: "FEN", start: start)])
         let built = buildMultiTournamentSlate(baseID: "ucl-20261104", league: "UCL", mainSalaryCap: 50000,
@@ -155,6 +156,35 @@ struct DFSUpcomingSlateTests {
         #expect(Set(scope.mainGameIDs) == ["late1", "late2", "late3"])
         #expect(scope.windows.count == 1 && Set(scope.windows[0].gameIDs) == ["early1", "early2"])
         #expect(scope.gameIDs.count == 5)
+    }
+
+    @Test func eachPricedClassicGameKeepsItsSingleGamesWithoutAShowdownListing() async throws {
+        let board = posted()
+        let catalog = DFSUpcomingCatalog { _ in [board] }
+        let games = [game("one", away: "A", home: "B"), game("two", away: "C", home: "D"), game("unpriced", away: "E", home: "F")]
+        let players: [DFSPlayer] = games.enumerated().flatMap { index, game in
+            (1...8).map { n in .init(id: "p\(index)-\(n)", name: "Player \(index) \(n)", team: game.awayTeam,
+                                  position: "PG", salary: 4000, projectedPoints: 20, gameID: game.id) }
+        }
+        let built = buildMultiTournamentSlate(baseID: "nba-20990108", league: "NBA", mainSalaryCap: 50000,
+            mainLineupSize: 8, mainRosterSlots: nil, isSingleGameSlate: false, includedGames: games,
+            mainPlayers: players, mainWindowGameIDs: ["one", "two"])
+        await catalog.refresh(sport: "NBA", now: now) { _ in
+            DFSSlate(tournaments: built.tournaments, includedGames: games, players: players, singleGamePlayers: built.singleGamePlayers)
+        }
+        let ready = try #require(catalog.slate(sport: "NBA", day: board.day, now: now))
+        #expect(ready.tournaments.filter { !$0.isSingleGame }.count == 5)
+        #expect(ready.tournaments.filter(\.isSingleGame).count == 10)
+        #expect(Set(ready.tournaments.filter(\.isSingleGame).compactMap(\.gameID)) == ["one", "two"])
+    }
+
+    @Test func soccerClubAliasesKeepBayernAndManchesterUnitedDistinct() {
+        let games = [game("bayern", away: "MUN", home: "ATM"), game("united", away: "ROMA", home: "MAN"), game("slovan", away: "SLB", home: "LAS")]
+        let board = posted(sport: "UCL", games: [.init(away: "BAY", home: "ATL", start: tomorrow),
+            .init(away: "ROM", home: "MU", start: tomorrow), .init(away: "SLO", home: "ASK", start: tomorrow)])
+        #expect(board.gameIDs(in: games) == ["bayern", "united", "slovan"])
+        let wrong = posted(sport: "UCL", games: [.init(away: "MU", home: "ATL", start: tomorrow)])
+        #expect(wrong.gameIDs(in: games) == nil)
     }
 
     private func playableSlate() -> DFSSlate {

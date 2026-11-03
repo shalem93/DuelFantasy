@@ -56,8 +56,10 @@ struct DFSTournament: Equatable {
     /// SNF, "Afternoon Only", CFB "Night Only"). nil = the whole slate.
     /// Drives the player pool, lock time, and bot pool.
     let windowGameIDs: [String]?
+    /// Published slate label for the lobby; independent of the stable contest ID.
+    let slateLabel: String?
 
-    init(id: String, title: String, league: String, entryCount: Int, lineupSize: Int, salaryCap: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, tournamentType: DFSTournamentType = .main, gameID: String? = nil, entryFee: Int = 10, windowGameIDs: [String]? = nil) {
+    init(id: String, title: String, league: String, entryCount: Int, lineupSize: Int, salaryCap: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, tournamentType: DFSTournamentType = .main, gameID: String? = nil, entryFee: Int = 10, windowGameIDs: [String]? = nil, slateLabel: String? = nil) {
         self.id = id
         self.title = title
         self.league = league
@@ -70,6 +72,7 @@ struct DFSTournament: Equatable {
         self.gameID = gameID
         self.entryFee = entryFee
         self.windowGameIDs = windowGameIDs
+        self.slateLabel = slateLabel
     }
 }
 
@@ -690,7 +693,9 @@ func buildMultiTournamentSlate(
     buildMainSlate: Bool = true,
     // Players priced only in a game's showdown (NFL kickers, classic-slate
     // omissions). Added to that game's single-game pool, never to main.
-    showdownOnlyPlayers: [DFSPlayer] = []
+    showdownOnlyPlayers: [DFSPlayer] = [],
+    mainSlateLabel: String? = nil,
+    mainSlateToken: String? = nil
 ) -> (tournaments: [DFSTournament], singleGamePlayers: [String: [DFSPlayer]]) {
     var tournaments: [DFSTournament] = []
     var sgPlayers: [String: [DFSPlayer]] = [:]
@@ -707,6 +712,11 @@ func buildMultiTournamentSlate(
         let sgPool = (mainPlayers + showdownOnlyPlayers.filter { $0.gameID == game.id })
             .filter { player in
                 guard league == "CFB", let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
+                return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
+            }
+            .filter { player in
+                guard ["EPL", "UCL", "WC"].contains(league),
+                      let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
             .filter { player in
@@ -782,7 +792,7 @@ func buildMultiTournamentSlate(
     let mainIsCaptain = mainRosterSlots?.first == "MVP"
     for size in fieldSizes where buildMainSlate {
         tournaments.append(DFSTournament(
-            id: "\(baseID)-\(size)",
+            id: "\(baseID)\(mainSlateToken.map { "-\($0)" } ?? "")-\(size)",
             title: tournamentTitle(for: size, league: league),
             league: league,
             entryCount: size,
@@ -791,7 +801,8 @@ func buildMultiTournamentSlate(
             rosterSlots: mainRosterSlots,
             isSingleGame: mainIsCaptain,
             tournamentType: .main,
-            windowGameIDs: mainWindowGameIDs
+            windowGameIDs: mainWindowGameIDs,
+            slateLabel: mainSlateLabel
         ))
     }
 
@@ -821,7 +832,8 @@ func buildMultiTournamentSlate(
                 rosterSlots: mainRosterSlots,
                 isSingleGame: mainIsCaptain,
                 tournamentType: .evening,
-                windowGameIDs: window.gameIDs
+                windowGameIDs: window.gameIDs,
+                slateLabel: "\(window.title) Slate"
             ))
         }
     }
@@ -848,6 +860,10 @@ func buildMultiTournamentSlate(
             .filter { player in
                 guard league.uppercased() == "CFB", let sd = perGameShowdownSalaries?[game.id] else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd) != nil
+            }
+            .filter { player in
+                guard ["EPL", "UCL", "WC"].contains(league), let prices = perGameShowdownSalaries?[game.id] else { return true }
+                return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
             // MLB showdown matches DK: include the game's two probable
             // starters (the main pool only carries probable SPs) but no

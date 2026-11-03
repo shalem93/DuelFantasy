@@ -198,7 +198,7 @@ struct DFSLobbyView: View {
         return order.compactMap { key -> ClassicSlateGroup? in
             guard let ts = byKey[key], let first = ts.first else { return nil }
             let isMain = first.tournamentType == .main
-            let label = isMain ? "Main" : (DFSTournamentType.windowLabel(for: first.id) ?? "Evening")
+            let label = first.slateLabel ?? (isMain ? "Main Slate" : "\(DFSTournamentType.windowLabel(for: first.id) ?? "Evening") Slate")
             return ClassicSlateGroup(key: key, isMain: isMain, label: label,
                                      lock: viewModel.lockTimeForTournament(first), tournaments: ts)
         }.sorted { a, b in
@@ -219,7 +219,7 @@ struct DFSLobbyView: View {
                         ? "Locks \(startTimeLabel(group.lock))"
                         : nil
                     slateCard(
-                        title: "Main Slate",
+                        title: group.label,
                         subtitle: subtitle,
                         icon: "sportscourt.fill",
                         tournaments: group.tournaments,
@@ -227,13 +227,13 @@ struct DFSLobbyView: View {
                     )
                 } else {
                     let label = group.label
-                    let night = label == "Night Only" || label == "Evening"
+                    let night = label == "Night Only Slate" || label == "Evening Slate"
                     slateCard(
-                        title: label == "Evening" ? "Evening Slate" : "\(label) Slate",
+                        title: label,
                         subtitle: group.lock == .distantFuture
                             ? "Locks at first game"
                             : "\(startVerb) \(startTimeLabel(group.lock))",
-                        icon: night ? "moon.stars.fill" : (label == "Early Only" ? "sunrise.fill" : "sun.max.fill"),
+                        icon: night ? "moon.stars.fill" : (label == "Early Only Slate" ? "sunrise.fill" : "sun.max.fill"),
                         tournaments: group.tournaments,
                         selectedSize: $selectedEveningSize
                     )

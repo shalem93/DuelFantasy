@@ -249,7 +249,9 @@ final class DFSViewModel {
                 isSingleGame: baseTournament.isSingleGame,
                 tournamentType: baseTournament.tournamentType,
                 gameID: baseTournament.gameID,
-                entryFee: baseTournament.entryFee
+                entryFee: baseTournament.entryFee,
+                windowGameIDs: baseTournament.windowGameIDs,
+                slateLabel: baseTournament.slateLabel
             )
             tournaments.append(instanceTournament)
         }
@@ -3343,6 +3345,9 @@ final class DFSViewModel {
                 // A blanket $3K floor incorrectly raised $2K defenses and
                 // $2.5K tight ends (and can also distort showdown prices).
                 if sport == "NFL", p.salary > 0 { return p }
+                // Soccer pools now contain only identities matched to a
+                // published DK board, including legitimate sub-$3,500 prices.
+                if isSoccer, p.salary > 0 { return p }
                 let minSal: Int
                 if sport == "PGA" {
                     minSal = 6000
@@ -4739,7 +4744,7 @@ final class DFSViewModel {
             id: t.id, title: t.title, league: t.league, entryCount: t.entryCount,
             lineupSize: t.lineupSize, salaryCap: t.salaryCap, rosterSlots: t.rosterSlots,
             isSingleGame: t.isSingleGame, tournamentType: t.tournamentType,
-            gameID: t.gameID, entryFee: t.entryFee, windowGameIDs: windowIDs
+            gameID: t.gameID, entryFee: t.entryFee, windowGameIDs: windowIDs, slateLabel: t.slateLabel
         )
     }
 
@@ -5282,7 +5287,8 @@ final class DFSViewModel {
                         rosterSlots: persistedSG ? ["MVP", "FLEX", "FLEX", "FLEX", "FLEX", "FLEX"] : tournament.rosterSlots,
                         isSingleGame: persistedSG,
                         tournamentType: tournament.tournamentType,
-                        gameID: tournament.gameID, entryFee: tournament.entryFee
+                        gameID: tournament.gameID, entryFee: tournament.entryFee,
+                        windowGameIDs: tournament.windowGameIDs, slateLabel: tournament.slateLabel
                     )
                     if let idx = tournaments.firstIndex(where: { $0.id == tournament.id }) {
                         tournaments[idx] = corrected
@@ -7826,7 +7832,9 @@ final class DFSViewModel {
                             isSingleGame: tournament.isSingleGame,
                             tournamentType: tournament.tournamentType,
                             gameID: tournament.gameID,
-                            entryFee: tournament.entryFee
+                            entryFee: tournament.entryFee,
+                            windowGameIDs: tournament.windowGameIDs,
+                            slateLabel: tournament.slateLabel
                         )
                         tournaments.append(instanceTournament)
                     }

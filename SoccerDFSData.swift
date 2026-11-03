@@ -55,6 +55,8 @@ enum SoccerLeague: String, Sendable {
 /// rosters or checking price coverage. Unpriced later games are not the slate.
 nonisolated struct SoccerPublishedClassicScope {
     let mainGameIDs: [String]
+    let mainToken: String
+    let mainLabel: String
     let windows: [DFSWindowSlate]
     let gameIDs: Set<String>
     let salaries: [String: Int]
@@ -74,14 +76,53 @@ nonisolated struct SoccerPublishedClassicScope {
         }
         guard let main = matched.first else { return nil }
         mainGameIDs = main.1
+        mainToken = "dk-\(main.0.id)"
+        mainLabel = Self.windowLabel(main.0.name).map { "\($0) Main Slate" } ?? "Main Slate"
         gameIDs = Set(matched.flatMap { $0.1 })
         var seen: Set<Set<String>> = [Set(main.1)]
         windows = matched.dropFirst().compactMap { board, ids in
             guard seen.insert(Set(ids)).inserted else { return nil }
-            return DFSWindowSlate(token: "dk-\(board.id)", title: board.name, gameIDs: ids)
+            let label = Self.windowLabel(board.name) ?? "Additional"
+            return DFSWindowSlate(token: "dk-\(board.id)", title: label, gameIDs: ids)
         }
         salaries = matched.reduce(into: [:]) { prices, pair in
             prices.merge(pair.0.salaries) { first, _ in first }
+        }
+    }
+
+    private static func windowLabel(_ name: String) -> String? {
+        let name = name.lowercased()
+        if name.contains("early") { return "Early Only" }
+        if name.contains("late") { return "Late Only" }
+        return nil
+    }
+}
+
+/// Only roster identities with a price on this day's exact game boards enter
+/// the pools. Showdown-only prices never leak into a classic lineup.
+nonisolated struct SoccerPublishedPlayerPools {
+    let classic: [DFSPlayer]
+    let showdownOnly: [DFSPlayer]
+
+    init(players: [DFSPlayer], scope: SoccerPublishedClassicScope?, showdown: [String: [String: Int]],
+         projection: (DFSPlayer, Int) -> Double) {
+        func repriced(_ p: DFSPlayer, _ salary: Int) -> DFSPlayer {
+            var result = DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position,
+                salary: salary, projectedPoints: projection(p, salary), gameID: p.gameID,
+                injuryStatus: p.injuryStatus, isConfirmedActive: p.isConfirmedActive, gamesPlayed: p.gamesPlayed)
+            result.playedRecently = p.playedRecently
+            return result
+        }
+        classic = players.compactMap { player in
+            guard let scope, let id = player.gameID, scope.gameIDs.contains(id),
+                  let salary = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: scope.salaries) else { return nil }
+            return repriced(player, salary)
+        }.sorted { $0.salary > $1.salary }
+        let classicIDs = Set(classic.map(\.id))
+        showdownOnly = players.compactMap { player in
+            guard !classicIDs.contains(player.id), let id = player.gameID, let prices = showdown[id],
+                  let salary = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) else { return nil }
+            return repriced(player, salary)
         }
     }
 }
@@ -252,25 +293,40 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
             return cached
         }
 
-        // 1. Fetch today's fixtures
+        // Published DK boards define both today's and advance slates.
+        // A separately priced showdown can exist outside the classic window.
         var events = try await fetchTodayFixtures()
-        var publishedClassic: SoccerPublishedClassicScope?
-        if DFSSlateDateScope.isExplicit {
-            let boards = await RotoGrindersSalaryProvider.shared.fetchClassicSlates(
-                sport: "soc", date: RotoGrindersSalaryProvider.slateDayDate(), session: session)
-            let games: [DFSSlateGame] = events.compactMap { event in
-                guard let competition = event.competitions.first,
-                      let away = competition.competitors.first(where: { $0.homeAway == "away" }),
-                      let home = competition.competitors.first(where: { $0.homeAway == "home" }),
-                      let start = parseESPNDate(event.date) else { return nil }
-                return .init(id: event.id, awayTeam: away.team.abbreviation, homeTeam: home.team.abbreviation, startTime: start)
-            }
-            publishedClassic = SoccerPublishedClassicScope(boards: boards, games: games, sport: league.displayName)
-            if let publishedClassic { events = events.filter { publishedClassic.gameIDs.contains($0.id) } }
-        }
         guard !events.isEmpty else {
             throw NSError(domain: "SoccerDFS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No \(league.displayName) fixtures found today"])
         }
+        let games: [DFSSlateGame] = events.compactMap { event in
+            guard let competition = event.competitions.first,
+                  let away = competition.competitors.first(where: { $0.homeAway == "away" }),
+                  let home = competition.competitors.first(where: { $0.homeAway == "home" }),
+                  let start = parseESPNDate(event.date) else { return nil }
+            return .init(id: event.id, awayTeam: away.team.abbreviation, homeTeam: home.team.abbreviation, startTime: start)
+        }
+        async let classicBoards = RotoGrindersSalaryProvider.shared.fetchClassicSlates(
+            sport: "soc", date: RotoGrindersSalaryProvider.slateDayDate(), session: session)
+        let perGameShowdown = await withTaskGroup(of: (String, [String: Int]).self) { group in
+            for game in games {
+                group.addTask {
+                    let prices = await RotoGrindersSalaryProvider.shared.fetchShowdownSalariesForGame(
+                        sport: "soc", awayHashtag: game.awayTeam, homeHashtag: game.homeTeam,
+                        startTime: game.startTime, session: self.session)
+                    return (game.id, prices)
+                }
+            }
+            var result: [String: [String: Int]] = [:]
+            for await (id, prices) in group where !prices.isEmpty { result[id] = prices }
+            return result
+        }
+        let publishedClassic = SoccerPublishedClassicScope(boards: await classicBoards, games: games, sport: league.displayName)
+        let pricedGames = (publishedClassic?.gameIDs ?? []).union(perGameShowdown.keys)
+        guard !pricedGames.isEmpty else {
+            throw NSError(domain: "SoccerDFS", code: 4, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for the \(league.displayName) slate"])
+        }
+        events = events.filter { pricedGames.contains($0.id) }
 
         // 2. Build team abbreviation → event ID mapping
         var teamToGameID: [String: String] = [:]
@@ -393,122 +449,14 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
         let tournamentID = "\(league.tournamentIDPrefix)\(slateDateKey(for: slateDate))"
         let isSingleGame = includedGames.count == 1
 
-        // Phase 1: pull RG LineupHQ main-slate DK salaries for THIS league
-        // only. Previously we merged across every soccer slate today,
-        // which meant EPL/INTL prices could leak into a World Cup pool
-        // when names collided. Using the per-league filter scopes the
-        // lookup to slates whose RG name contains the tag (e.g. "(WC)").
-        let socClassicSalaries: [String: Int]
-        if let publishedClassic {
-            socClassicSalaries = publishedClassic.salaries
-        } else {
-            socClassicSalaries = await RotoGrindersSalaryProvider.shared.fetchClassicSalariesFromMaster(
-                sport: "soc", nameContains: league.rgSlateNameFilter
-            )
+        let pools = SoccerPublishedPlayerPools(players: markedPlayers, scope: publishedClassic, showdown: perGameShowdown) { player, salary in
+            projectedSoccerPoints(position: player.position, salary: salary,
+                athleteID: String(player.id.dropFirst(league.playerIDPrefix.count)))
         }
-
-        // Phase 2: pull RG's per-match showdown salaries for THIS league.
-        // Match by the slate's team abbreviations (RG names showdown slates
-        // with the matchup, e.g. "(MEX vs RSA)", not the league tag — the
-        // name filter alone never matched them); the league name filter
-        // stays as a fallback for any oddly-tagged slates. Fetched BEFORE the
-        // classic gate below because one-game days need it as the fallback.
-        let slateTeams = Set(includedGames.flatMap { [$0.awayTeam.uppercased(), $0.homeTeam.uppercased()] })
-        let socShowdownSalaries = await RotoGrindersSalaryProvider.shared.fetchAllShowdownSalaries(
-            sport: "soc",
-            nameContains: league.rgSlateNameFilter,
-            teamFilter: slateTeams.isEmpty ? nil : slateTeams
-        )
-
-        // Pricing attempts run in order: classic feed first, then (for a
-        // one-game day) the per-match showdown feed. Each attempt only
-        // sticks if it covers >=25% of THIS slate's pool — a feed for a
-        // DIFFERENT slate must fall through, not hide the slate: RG's
-        // Friday master carries the WEEKEND "(EPL)" classic slates, which
-        // matched ~0% of the Friday IPS/LIV pool and the old guard threw
-        // "waiting for salary data" without ever trying the showdown feed
-        // that had the game's real prices.
-        var pricedPool: [DFSPlayer]? = nil
-        if !socClassicSalaries.isEmpty {
-            var applied = 0
-            let candidate: [DFSPlayer] = markedPlayers.map { player in
-                guard let realSalary = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: socClassicSalaries) else {
-                    return player
-                }
-                applied += 1
-                // Recompute the projection from the REAL DK salary. The
-                // creation-time projection is derived from a *synthetic*
-                // salary built off ESPN season stats, which are sparse for
-                // national-team players — leaving stars like Pulisic
-                // ($9.8K DK) with a stale low projection that doesn't match
-                // their price. DK pricing is the better expected-output
-                // signal, so re-derive from it once we have it.
-                let athleteID = String(player.id.dropFirst(league.playerIDPrefix.count))
-                let realProjection = projectedSoccerPoints(
-                    position: player.position,
-                    salary: realSalary,
-                    athleteID: athleteID
-                )
-                var updated = DFSPlayer(
-                    id: player.id, name: player.name, team: player.team,
-                    position: player.position, salary: realSalary,
-                    projectedPoints: realProjection,
-                    gameID: player.gameID, injuryStatus: player.injuryStatus
-                )
-                updated.isConfirmedActive = player.isConfirmedActive
-                updated.playedRecently = player.playedRecently
-                return updated
-            }
-            print("[Soccer-DFS] LineupHQ applied: \(applied)/\(markedPlayers.count) players matched DK prices")
-            let matchRate = Double(applied) / Double(max(1, markedPlayers.count))
-            if matchRate >= 0.25 {
-                pricedPool = candidate
-            } else {
-                print("[Soccer-DFS] Classic feed matches only \(Int(matchRate * 100))% of this slate — trying showdown pricing")
-            }
-        }
-        if pricedPool == nil, isSingleGame, !socShowdownSalaries.isEmpty {
-            // One-game day (WC semifinal/3rd-place/final): DK doesn't post a
-            // CLASSIC slate for a single game — only a Showdown — so the
-            // classic master is legitimately empty and gating on it hid the
-            // slate entirely. Price the pool from the showdown salaries.
-            var applied = 0
-            let candidate: [DFSPlayer] = markedPlayers.map { player in
-                guard let dkPrice = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: socShowdownSalaries) else {
-                    return player
-                }
-                applied += 1
-                let athleteID = String(player.id.dropFirst(league.playerIDPrefix.count))
-                let realProjection = projectedSoccerPoints(
-                    position: player.position,
-                    salary: dkPrice,
-                    athleteID: athleteID
-                )
-                var updated = DFSPlayer(
-                    id: player.id, name: player.name, team: player.team,
-                    position: player.position, salary: dkPrice,
-                    projectedPoints: realProjection,
-                    gameID: player.gameID, injuryStatus: player.injuryStatus
-                )
-                updated.isConfirmedActive = player.isConfirmedActive
-                updated.playedRecently = player.playedRecently
-                return updated
-            }
-            print("[Soccer-DFS] One-game day — showdown prices applied: \(applied)/\(markedPlayers.count)")
-            // Same this-slate coverage gate as the classic branch.
-            let matchRate = Double(applied) / Double(max(1, markedPlayers.count))
-            if matchRate >= 0.25 {
-                pricedPool = candidate
-            } else {
-                print("[Soccer-DFS] Showdown feed matches only \(Int(matchRate * 100))% of this slate — not offering it")
-            }
-        }
-        // No LineupHQ/DraftKings prices covering THIS slate — don't offer a
-        // slate built on synthetic salaries. Wait until DK posts it.
-        guard let playersWithRealSalaries = pricedPool else {
+        let sortedPlayers = pools.classic
+        guard !sortedPlayers.isEmpty || !pools.showdownOnly.isEmpty else {
             throw NSError(domain: "SoccerDFS", code: 4, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for the \(league.displayName) slate"])
         }
-        let sortedPlayers = playersWithRealSalaries.sorted(by: { $0.salary > $1.salary })
 
         let (tournaments, sgPlayers) = buildMultiTournamentSlate(
             baseID: tournamentID,
@@ -519,16 +467,21 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
             isSingleGameSlate: isSingleGame,
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
-            showdownSalaries: socShowdownSalaries.isEmpty ? nil : socShowdownSalaries,
+            perGameShowdownSalaries: perGameShowdown,
             mainWindowGameIDs: publishedClassic?.mainGameIDs,
-            windowSlates: publishedClassic?.windows ?? []
+            windowSlates: publishedClassic?.windows ?? [],
+            buildMainSlate: publishedClassic != nil,
+            showdownOnlyPlayers: pools.showdownOnly,
+            mainSlateLabel: publishedClassic?.mainLabel,
+            mainSlateToken: publishedClassic?.mainToken
         )
 
         let slate = DFSSlate(
             tournaments: tournaments,
             includedGames: includedGames,
             players: sortedPlayers,
-            singleGamePlayers: sgPlayers
+            singleGamePlayers: sgPlayers,
+            realShowdownGameIDs: Set(perGameShowdown.keys)
         )
         if !DFSSlateDateScope.isExplicit { SoccerSlateCache.shared.set(slate, key: cacheKey) }
         return slate

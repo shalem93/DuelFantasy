@@ -66,6 +66,16 @@ struct DFSSlateDateTests {
         #expect(source.activeTournamentID == "nfl-live" && source.selectedPlayerIDs == ["live-player"])
     }
 
+    @Test func publishedSoccerPricesAreNotRaisedByTheGenericSalaryFloor() async {
+        let player = DFSPlayer(id: "ucl-keeper", name: "Published keeper", team: "AEK", position: "GK", salary: 2500, projectedPoints: 4, gameID: "early")
+        let game = DFSSlateGame(id: "early", awayTeam: "RMA", homeTeam: "AEK", startTime: day)
+        let tournament = DFSTournament(id: "ucl-20990107-dk-early-2000", title: "Early", league: "UCL", entryCount: 2000, lineupSize: 8, salaryCap: 50000)
+        let model = DFSViewModel(sport: "UCL").modelForSlateDate(day,
+            preparedSlate: DFSSlate(tournament: tournament, includedGames: [game], players: [player]))
+        await model.loadSlate(force: true)
+        #expect(model.players.first?.salary == 2500)
+    }
+
     @Test func publicationFilesMustMatchTheSelectedSlatesActualLockDay() {
         DFSSlateDateScope.$selectedDate.withValue(day) {
             #expect(DFSSlateDateScope.matchesListing(start: "2099-01-07T19:00:00", gameStarts: []))

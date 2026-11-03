@@ -29,17 +29,22 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
         for published in self.games {
             let hits = games.filter { game in
                 abs(game.startTime.timeIntervalSince(published.start)) < 300
-                    && ((Self.sameTeam(game.awayTeam, published.away) && Self.sameTeam(game.homeTeam, published.home))
-                        || (Self.sameTeam(game.awayTeam, published.home) && Self.sameTeam(game.homeTeam, published.away)))
+                    && ((sameTeam(game.awayTeam, published.away) && sameTeam(game.homeTeam, published.home))
+                        || (sameTeam(game.awayTeam, published.home) && sameTeam(game.homeTeam, published.away)))
             }
             guard hits.count == 1, ids.insert(hits[0].id).inserted else { return nil }
         }
         return ids
     }
 
-    private static func sameTeam(_ a: String, _ b: String) -> Bool {
+    private func sameTeam(_ a: String, _ b: String) -> Bool {
         func key(_ s: String) -> String {
             let s = s.uppercased()
+            if ["EPL", "UCL", "WC"].contains(sport) {
+                // ESPN MUN is Bayern; MAN is Manchester United. Keep them
+                // distinct while resolving DK's MU/BAY and other club codes.
+                return ["MU": "MAN", "MUN": "BAY", "ATL": "ATM", "SLO": "SLB", "ASK": "LAS", "MCI": "MNC"][s] ?? s
+            }
             return ["JAC": "JAX", "WAS": "WSH", "LA": "LAR", "BKN": "BRK", "PHO": "PHX", "MU": "MUN", "MAN": "MUN", "MCI": "MNC" ][s] ?? s
         }
         return RotoGrindersSalaryProvider.teamCodesMatch(key(a), key(b))
@@ -61,8 +66,10 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
                         && slate.includedGames.contains { DFSSlateDateScope.slateDay($0.startTime) == posted.day }
                 }
                 guard let ids = posted.gameIDs(in: slate.includedGames) else { return false }
-                if posted.isSingleGame { return tournament.isSingleGame && tournament.gameID.map(ids.contains) == true }
-                guard !tournament.isSingleGame else { return false }
+                // Every game with published classic prices can supply a
+                // showdown pool, even when DK hasn't posted a showdown board.
+                if tournament.isSingleGame { return tournament.gameID.map(ids.contains) == true }
+                guard !posted.isSingleGame else { return false }
                 return Set(tournament.windowGameIDs ?? slate.includedGames.map(\.id)) == ids
             }
         }
