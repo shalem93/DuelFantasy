@@ -1015,12 +1015,14 @@ private final class ESPNRosterCache {
     private let ttl: TimeInterval = 300  // 5 minute cache
 
     func getSlate(key: String = "nba") -> DFSSlate? {
+        guard !DFSSlateDateScope.isExplicit else { return nil }
         guard let cached = cachedSlates[key],
               Date().timeIntervalSince(cached.fetchedAt) < ttl else { return nil }
         return cached.slate
     }
 
     func setSlate(_ slate: DFSSlate, key: String = "nba") {
+        guard !DFSSlateDateScope.isExplicit else { return }
         cachedSlates[key] = CachedSlate(slate: slate, fetchedAt: Date())
     }
 
@@ -1198,7 +1200,7 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
         }
 
         let slateDate = events.first?.date ?? Date()
-        let tournamentID = "nba-\(dateKey(for: slateDate))"
+        let tournamentID = "nba-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
 
         let includedGames: [DFSSlateGame] = events.compactMap { event in
             guard let competition = event.competitions.first else { return nil }
@@ -1432,6 +1434,12 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
     }
 
     private func fetchUpcomingNBAEvents() async throws -> [NBAScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "basketball/nba/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
         let dateKeys = [dateKey(for: yesterday), dateKey(for: Date()), dateKey(for: tomorrow)]
@@ -1826,7 +1834,9 @@ actor RotoGrindersSalaryProvider {
     /// game, `Date()` rolled the DK master to the NEXT day's slates
     /// (Friday's classic + showdowns), so tonight's FSU–SMU showdown feed
     /// vanished and the live contest sat on a shimmer.
-    nonisolated static func slateDayDate() -> Date { Date().addingTimeInterval(-4 * 3600) }
+    nonisolated static func slateDayDate() -> Date {
+        DFSSlateDateScope.pricingDate ?? Date().addingTimeInterval(-4 * 3600)
+    }
 
     /// Cached salary data: [sport: [normalizedName: salary]]
     private var cache: [String: [String: Int]] = [:]
@@ -1840,7 +1850,7 @@ actor RotoGrindersSalaryProvider {
     func fetchSalaries(sport: String, maxClassicSalary: Int? = nil, date: Date = RotoGrindersSalaryProvider.slateDayDate()) async -> [String: Int] {
         // Cache key is per-sport per-date so the UFC-on-June-14 fetch
         // doesn't clobber the MLB-on-June-9 fetch in the same cache slot.
-        let cacheKey = "\(sport)@\(Self.dateKeyStatic(for: date))"
+        let cacheKey = "\(sport)@\(Self.dateKeyStatic(for: date))\(DFSSlateDateScope.isExplicit ? "@dated" : "")"
         if let cached = cache[cacheKey],
            let timestamp = cacheTimestamps[cacheKey],
            Date().timeIntervalSince(timestamp) < cacheDuration,
@@ -1853,7 +1863,7 @@ actor RotoGrindersSalaryProvider {
         // showdown/captain conversion needed for main slates. For showdown
         // slates this returns the UTIL (base) price; the caller's
         // showdown-detection still runs below to gate the cache.
-        var lineupHQ = await fetchLineupHQ(sport: sport, date: date)
+        var lineupHQ = DFSSlateDateScope.isExplicit ? [:] : await fetchLineupHQ(sport: sport, date: date)
         // RG doesn't publish the aggregate `players.json` for every sport
         // on every date (MMA and soccer routinely 404). Fall back to
         // merging the per-slate classic JSONs from the date master.
@@ -1873,7 +1883,7 @@ actor RotoGrindersSalaryProvider {
         // contest-listing endpoint that includes the draft-group ID,
         // and the per-draft-group `draftables` endpoint returns every
         // player with their DK salary.
-        if lineupHQ.isEmpty {
+        if lineupHQ.isEmpty && !DFSSlateDateScope.isExplicit {
             lineupHQ = await fetchDraftKingsDirect(sport: sport)
         }
         if !lineupHQ.isEmpty {
@@ -1898,6 +1908,10 @@ actor RotoGrindersSalaryProvider {
                 return lineupHQ
             }
         }
+
+        // These fallback feeds have no date parameter. Never borrow today's prices
+        // for an explicitly selected day. The RG APIs above are date-keyed.
+        if DFSSlateDateScope.isExplicit { return [:] }
 
         // --- Secondary: DailyFantasyFuel DraftKings ---
         let dffSalaries = await fetchDailyFantasyFuel(sport: sport, platform: "draftkings")
@@ -2057,6 +2071,7 @@ actor RotoGrindersSalaryProvider {
     /// Fetch DraftKings main-slate MLB salaries from DFF (no scaling — DK prices used directly).
     /// Used as a per-player fallback when the primary DK source has showdown-contaminated prices.
     func fetchDKMLBSalaries() async -> [String: Int] {
+        guard !DFSSlateDateScope.isExplicit else { return [:] }
         let dkSalaries = await fetchDailyFantasyFuel(sport: "mlb", platform: "draftkings")
         guard !dkSalaries.isEmpty else { return [:] }
 
@@ -2481,7 +2496,12 @@ actor RotoGrindersSalaryProvider {
     private func fetchSlateMaster(sport: String, date: Date, session: URLSession = .shared) async -> [String: RGSlateMasterEntry] {
         for daysBack in 0...2 {
             let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysBack, to: date) ?? date
-            let master = await fetchSlateMasterFile(sport: sport, date: day, session: session)
+            var master = await fetchSlateMasterFile(sport: sport, date: day, session: session)
+            if DFSSlateDateScope.isExplicit && sport != "pga" {
+                master = master.filter { _, entry in
+                    DFSSlateDateScope.matchesListing(start: entry.start, gameStarts: entry.games?.compactMap(\.date) ?? [])
+                }
+            }
             if !master.isEmpty {
                 if daysBack > 0 { print("[LineupHQ-Slate] \(sport): using the \(daysBack)-day-old master (today's has no DraftKings slates)") }
                 return master
@@ -2907,7 +2927,7 @@ actor RotoGrindersSalaryProvider {
         sport: String,
         nameContains: String? = nil
     ) async -> [LineupHQSlatePlayer] {
-        let master = await fetchSlateMaster(sport: sport, date: Date())
+        let master = await fetchSlateMaster(sport: sport, date: Self.slateDayDate())
         guard !master.isEmpty else { return [] }
 
         let classicSlates = master.values.filter { slate in
@@ -2979,7 +2999,7 @@ actor RotoGrindersSalaryProvider {
     /// (e.g. `(WC)`, `(EPL)`); passing nil unions across every classic
     /// slate the master returns.
     func fetchSoccerConfirmedStarters(nameContains: String? = nil) async -> Set<String> {
-        let master = await fetchSlateMaster(sport: "soc", date: Date())
+        let master = await fetchSlateMaster(sport: "soc", date: Self.slateDayDate())
         guard !master.isEmpty else { return [] }
 
         let classicSlates = master.values.filter { slate in
@@ -3339,7 +3359,7 @@ actor RotoGrindersSalaryProvider {
         gameHashtagPairs: [(away: String, home: String)]
     ) async -> [String: Int] {
         guard !gameHashtagPairs.isEmpty else { return [:] }
-        let master = await fetchSlateMaster(sport: sport, date: Date())
+        let master = await fetchSlateMaster(sport: sport, date: Self.slateDayDate())
         guard !master.isEmpty else { return [:] }
 
         let ourSet = Set(gameHashtagPairs.flatMap { [$0.away.uppercased(), $0.home.uppercased()] })
@@ -4163,7 +4183,7 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
         }
 
         let slateDate = events.first?.date ?? Date()
-        let tournamentID = "mlb-\(dateKey(for: slateDate))"
+        let tournamentID = "mlb-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let sortedPlayers = finalPlayers.sorted(by: { $0.salary > $1.salary })
 
         // Log per-game player counts for single-game diagnostics
@@ -4335,6 +4355,12 @@ nonisolated struct ESPNMLBDFSSlateProvider: DFSSlateProvider {
     // MARK: - ESPN MLB API
 
     private func fetchMLBEvents() async throws -> [NBAScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "baseball/mlb/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
         let dateKeys = [dateKey(for: yesterday), dateKey(for: Date()), dateKey(for: tomorrow)]
@@ -5173,7 +5199,7 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
         }
 
         let slateDate = events.first?.date ?? Date()
-        let tournamentID = "ncaam-\(dateKey(for: slateDate))"
+        let tournamentID = "ncaam-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
 
         // Format the slate date for the title (e.g. "Thu Mar 20")
         let titleFormatter = DateFormatter()
@@ -5213,6 +5239,12 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
     /// Prefers the day with the most games to skip small play-in slates
     /// in favor of the main bracket when it's coming up soon.
     private func fetchTournamentEvents() async throws -> [NBAScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "basketball/mens-college-basketball/scoreboard?groups=50&limit=1000", session: session)
+            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
 
@@ -6037,7 +6069,7 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
         }
 
         let slateDate = events.first?.date ?? Date()
-        let tournamentID = "nhl-\(dateKey(for: slateDate))"
+        let tournamentID = "nhl-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
 
         let includedGames: [DFSSlateGame] = events.compactMap { event in
             guard let competition = event.competitions.first else { return nil }
@@ -6291,6 +6323,12 @@ nonisolated struct ESPNNHLDFSSlateProvider: DFSSlateProvider {
     // MARK: - ESPN NHL API
 
     private func fetchNHLEvents() async throws -> [NBAScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "hockey/nhl/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
         let dateKeys = [dateKey(for: yesterday), dateKey(for: Date()), dateKey(for: tomorrow)]
@@ -10880,7 +10918,7 @@ nonisolated struct ESPNWNBADFSSlateProvider: DFSSlateProvider {
         // and restrict events + the player pool to it. This keeps today's single
         // game when DK has its showdown, but yields an unpriced orphan game to a
         // posted later-day slate.
-        do {
+        if !DFSSlateDateScope.isExplicit {
             let cal = Calendar.current
             let daysAsc = Set(events.map { cal.startOfDay(for: $0.date) }).sorted()
             var chosenDay: Date? = nil
@@ -10921,7 +10959,7 @@ nonisolated struct ESPNWNBADFSSlateProvider: DFSSlateProvider {
         // pricing; the old code required classic salaries and threw — which hid
         // the user's already-entered contest. Mirror UFC: price off showdown.
         let slateDate = events.first?.date ?? Date()
-        let tournamentID = "wnba-\(dateKey(for: slateDate))"
+        let tournamentID = "wnba-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let includedGames: [DFSSlateGame] = events.compactMap { event in
             guard let competition = event.competitions.first else { return nil }
             guard let away = competition.competitors.first(where: { $0.homeAway == "away" }) else { return nil }
@@ -11096,6 +11134,12 @@ nonisolated struct ESPNWNBADFSSlateProvider: DFSSlateProvider {
     }
 
     private func fetchUpcomingWNBAEvents() async throws -> [NBAScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "basketball/wnba/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
         let dateKeys = [dateKey(for: yesterday), dateKey(for: Date()), dateKey(for: tomorrow)]

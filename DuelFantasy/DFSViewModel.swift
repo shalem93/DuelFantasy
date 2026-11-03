@@ -706,6 +706,7 @@ final class DFSViewModel {
     // MARK: - Providers
     let sport: String  // "NBA", "MLB", etc.
     private var isSoccer: Bool { ["EPL", "UCL", "WC"].contains(sport) }
+    private(set) var browsedSlateDate: Date?
     private let slateProvider: DFSSlateProvider
     private let scoringProvider: DFSLiveScoringProvider
 
@@ -719,6 +720,22 @@ final class DFSViewModel {
         self.contestFriends = contestFriends ?? DFSContestFriendsStore()
         self.slateProvider = slateProvider ?? ConfiguredDFSSlateProvider()
         self.scoringProvider = scoringProvider ?? ESPNDFSLiveScoringProvider()
+    }
+
+    /// Keep date browsing independent of the active slate and its live polling.
+    func modelForSlateDate(_ date: Date) -> DFSViewModel {
+        let model = DFSViewModel(sport: sport,
+            slateProvider: DFSDateScopedSlateProvider(provider: slateProvider, date: date),
+            scoringProvider: scoringProvider)
+        model.browsedSlateDate = DFSSlateDateScope.day(date)
+        model.userID = userID
+        model.accessToken = accessToken
+        model.userEmail = userEmail
+        model.profileName = profileName
+        model.rrScore = rrScore
+        model.dfsHistoryData = dfsHistoryData
+        model.settledTournamentData = settledTournamentData
+        return model
     }
 
     // MARK: - PGA-Specific
@@ -2987,7 +3004,7 @@ final class DFSViewModel {
         // satisfied by stale state — a leftover tournament plus a leftover
         // pool — so the sport silently kept showing (or failing to show)
         // the previous day's slate after midnight. Reload for real.
-        if let tid = tournaments.first?.id,
+        if browsedSlateDate == nil, let tid = tournaments.first?.id,
            let day = Self.embeddedSlateDay(from: tid),
            day < Self.currentSlateDayET() {
             print("[DFS-\(sport)] Slate in memory is from \(tid) — reloading for today")
@@ -3098,10 +3115,10 @@ final class DFSViewModel {
             }
     }
 
-    func fetchEntriesIfNeeded() async {
+    func fetchEntriesIfNeeded(force: Bool = false) async {
         guard let userID, let token = accessToken else { return }
         // Skip if we already have entries populated
-        guard enteredTournamentIDs.isEmpty else { return }
+        guard force || enteredTournamentIDs.isEmpty else { return }
 
         do {
             let allUserEntries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
@@ -3116,9 +3133,12 @@ final class DFSViewModel {
                 let currentDay = Self.currentSlateDayET()
                 matched = allUserEntries.filter { e in
                     if e.tournamentID.hasPrefix(prefix) { return true }
-                    guard e.tournamentID.hasPrefix(sportOnly),
-                          let day = Self.embeddedSlateDay(from: e.tournamentID) else { return false }
-                    return day >= currentDay
+                    if browsedSlateDate != nil { return false }
+                    guard e.tournamentID.hasPrefix(sportOnly) else { return false }
+                    if let day = Self.embeddedSlateDay(from: e.tournamentID) { return day >= currentDay }
+                    // Golf/racing use event IDs, not date keys; keep entered
+                    // future events discoverable after leaving the date browser.
+                    return ["PGA", "NASCAR"].contains(sport) && !settledTournaments.contains(e.tournamentID)
                 }
             } else {
                 // The live slate failed to build (e.g. a single-game night DK
@@ -3142,7 +3162,7 @@ final class DFSViewModel {
                     return true
                 }
             }
-            if !matched.isEmpty {
+            if force || !matched.isEmpty {
                 enteredTournamentIDs = Set(matched.map(\.tournamentID))
                 userEntryRecords = Dictionary(grouping: matched, by: \.tournamentID)
                 await mintPlaceholderTournaments(token: token)
@@ -3319,9 +3339,12 @@ final class DFSViewModel {
                 let currentDay = Self.currentSlateDayET()
                 let todayEntries = allUserEntries.filter { e in
                     if e.tournamentID.hasPrefix(prefix) { return true }
-                    guard e.tournamentID.hasPrefix(sportOnly),
-                          let day = Self.embeddedSlateDay(from: e.tournamentID) else { return false }
-                    return day >= currentDay
+                    if browsedSlateDate != nil { return false }
+                    guard e.tournamentID.hasPrefix(sportOnly) else { return false }
+                    if let day = Self.embeddedSlateDay(from: e.tournamentID) { return day >= currentDay }
+                    // Golf/racing use event IDs, not date keys; keep entered
+                    // future events discoverable after leaving the date browser.
+                    return ["PGA", "NASCAR"].contains(sport) && !settledTournaments.contains(e.tournamentID)
                 }
                 enteredTournamentIDs = Set(todayEntries.map(\.tournamentID))
                 userEntryRecords = Dictionary(grouping: todayEntries, by: \.tournamentID)
@@ -3331,7 +3354,7 @@ final class DFSViewModel {
 
                 // PGA: Also include recent entries from previous events (last 7 days)
                 // so they show as active contests in the locked view until settled.
-                if sport == "PGA" {
+                if sport == "PGA" && browsedSlateDate == nil {
                     let recentCutoff = Date().addingTimeInterval(-7 * 24 * 3600)
                     let fetchedPGA = (try? await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)) ?? []
                     let allRecentPGA = fetchedPGA.filter {
@@ -4052,6 +4075,12 @@ final class DFSViewModel {
     /// lock, every 10 minutes from refreshLive — late scratches land before
     /// the field generates at lock.
     func applyDKBoardStatuses(force: Bool = false) async {
+        if let date = browsedSlateDate, DFSSlateDateScope.selectedDate == nil {
+            await DFSSlateDateScope.$selectedDate.withValue(date) {
+                await self.applyDKBoardStatuses(force: force)
+            }
+            return
+        }
         guard force || Date().timeIntervalSince(dkStatusesAppliedAt) > 600 else { return }
         dkStatusesAppliedAt = Date()
         let games = slateGames
@@ -12634,6 +12663,9 @@ final class DFSViewModel {
 
     private func syncTournamentBackend() async {
         guard let tournament else { return }
+        // A date browser may inspect closed slates, but must not create or
+        // rewrite their canonical salary snapshots.
+        if browsedSlateDate != nil && Date() >= lockTimeForTournament(tournament) { return }
         guard let token = accessToken else { return }
         // Never overwrite a saved contest's kickoff with the next slate's
         // kickoff. That future lock also prevented the recovery sweep running.

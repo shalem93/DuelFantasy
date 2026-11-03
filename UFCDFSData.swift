@@ -45,7 +45,7 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
     }
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
-        if let cached = UFCSlateCache.shared.get() {
+        if !DFSSlateDateScope.isExplicit, let cached = UFCSlateCache.shared.get() {
             return cached
         }
 
@@ -80,11 +80,11 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
         // empty response wins.
         let fightDate = fights.first?.startTime ?? Date()
         let calendar = Calendar(identifier: .gregorian)
-        var dateCandidates: [Date] = [fightDate, Date()]
+        var dateCandidates: [Date] = DFSSlateDateScope.isExplicit ? [DFSSlateDateScope.pricingDate!] : [fightDate, Date()]
         // Days between today and fight date — covers slates published
         // anywhere in that window.
         let daysOut = calendar.dateComponents([.day], from: Date(), to: fightDate).day ?? 0
-        if daysOut > 0 {
+        if daysOut > 0 && !DFSSlateDateScope.isExplicit {
             for offset in 1..<min(daysOut, 14) {
                 if let d = calendar.date(byAdding: .day, value: offset, to: Date()) {
                     dateCandidates.append(d)
@@ -194,7 +194,7 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
 
         // 5. Build tournaments using shared builder
         let slateDate = fights.first?.startTime ?? Date()
-        let tournamentID = "ufc-\(dateKey(for: slateDate))"
+        let tournamentID = "ufc-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let isSingleGame = includedGames.count == 1
 
         // Slate format comes straight from what DraftKings/LineupHQ actually
@@ -229,7 +229,7 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
             players: sortedPlayers,
             singleGamePlayers: sgPlayers
         )
-        UFCSlateCache.shared.set(slate)
+        if !DFSSlateDateScope.isExplicit { UFCSlateCache.shared.set(slate) }
         return slate
     }
 
@@ -265,7 +265,7 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
         // Also check recent past days for live/post events
         let pastDates = (-2...(-1)).compactMap { calendar.date(byAdding: .day, value: $0, to: Date()) }
         let pastDateStrings = pastDates.map { dateKey(for: $0) }
-        let allDateStrings = pastDateStrings + dateStrings
+        let allDateStrings = DFSSlateDateScope.isExplicit ? DFSSlateDateScope.scoreboardKeys : pastDateStrings + dateStrings
 
         // Fetch all scoreboards in parallel
         let scoreboards: [UFCScoreboardResponse] = await withTaskGroup(of: UFCScoreboardResponse?.self) { group in
@@ -292,7 +292,7 @@ nonisolated struct ESPNUFCDFSSlateProvider: DFSSlateProvider {
 
         // Deduplicate events by ID
         var seenIDs = Set<String>()
-        allEvents = allEvents.filter { seenIDs.insert($0.id).inserted }
+        allEvents = allEvents.filter { seenIDs.insert($0.id).inserted && DFSSlateDateScope.contains($0.date) }
 
         // Categorize events
         var liveEvents: [UFCScoreboardEvent] = []

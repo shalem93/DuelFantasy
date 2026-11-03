@@ -44,7 +44,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     }
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
-        if let cached = NCAAFBSlateCache.shared.get() {
+        if !DFSSlateDateScope.isExplicit, let cached = NCAAFBSlateCache.shared.get() {
             return cached
         }
 
@@ -269,7 +269,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
 
         // 7. Build tournaments using shared builder
         let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first?.date ?? Date()
-        let tournamentID = "cfb-\(dateKey(for: slateDate))"
+        let tournamentID = "cfb-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let isSingleGame = includedGames.count == 1
 
         // DK-style Saturday windows from ET kickoff times. The Main slate
@@ -506,7 +506,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             // Lets a pre-lock contest replace a curve-priced server snapshot.
             realShowdownGameIDs: Set(perGameShowdown.keys)
         )
-        NCAAFBSlateCache.shared.set(slate)
+        if !DFSSlateDateScope.isExplicit { NCAAFBSlateCache.shared.set(slate) }
         return slate
     }
 
@@ -516,6 +516,12 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     /// College football games are mostly Saturday -- need wider window to catch them.
     /// Prefers live events, then upcoming (nearest date first), then recent post.
     private func fetchNCAAFBEvents() async throws -> [NCAAFBScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "football/college-football/scoreboard?groups=80&limit=1000", session: session)
+            let events = try data.flatMap { try Self.cfbDecoder.decode(NCAAFBScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
 

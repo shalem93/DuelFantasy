@@ -84,7 +84,7 @@ struct DFSLobbyView: View {
                         if let error = viewModel.error {
                             errorBanner(error)
                         }
-                        recentResultsSection
+                        if viewModel.browsedSlateDate == nil { recentResultsSection }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -105,6 +105,7 @@ struct DFSLobbyView: View {
             }
         }
         .task {
+            guard viewModel.browsedSlateDate == nil else { return }
             // Compute final scores for past private contests so Recent Results
             // shows the user's actual FPTS instead of the 0 that was stored
             // at submission time.

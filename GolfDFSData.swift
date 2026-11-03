@@ -219,11 +219,11 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
         }
 
         var salaries = await RotoGrindersSalaryProvider.shared.fetchGolfPrimaryClassicSalaries()
-        if salaries.isEmpty,
+        if salaries.isEmpty, !DFSSlateDateScope.isExplicit,
            let prevDay = Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: Date()) {
             salaries = await RotoGrindersSalaryProvider.shared.fetchGolfPrimaryClassicSalaries(date: prevDay)
         }
-        if !salaries.isEmpty,
+        if !DFSSlateDateScope.isExplicit, !salaries.isEmpty,
            let data = try? JSONEncoder().encode(Snapshot(eventID: eventID, salaries: salaries)) {
             UserDefaults.standard.set(data, forKey: salarySnapshotKey)
             print("[GolfDFS] Froze \(salaries.count) DK salaries for event \(eventID)")
@@ -248,6 +248,13 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
 
         // Try to pick an event from the default scoreboard first.
         var pickedEvent = pickActiveEvent(from: scoreboard.events)
+        if DFSSlateDateScope.isExplicit {
+            pickedEvent = primaryEvent(scoreboard.events.filter { event in
+                guard let start = parseESPNDate(event.date) else { return false }
+                return DFSSlateDateScope.containsEvent(start: start, end: event.endDate.flatMap { parseESPNDate($0) })
+            })
+            if pickedEvent == nil { pickedEvent = await findNextScheduledEventFromSeason() }
+        }
 
         // Probe forward when (a) the default scoreboard surfaced
         // nothing usable OR (b) the only thing it returned is a "post"
@@ -257,7 +264,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
         // We only ACCEPT a probe result that's an upcoming/live event
         // (state "pre" or "in"), so we don't replace one finished
         // tournament with another.
-        let shouldProbe = pickedEvent == nil || (pickedEvent?.status.type.state == "post")
+        let shouldProbe = !DFSSlateDateScope.isExplicit && (pickedEvent == nil || (pickedEvent?.status.type.state == "post"))
         if shouldProbe {
             // Probe ALL 14 dates CONCURRENTLY and pick across the UNION of
             // results. The old sequential first-hit loop broke on a stale
@@ -281,7 +288,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
 
         // Season-events fallback: try ESPN's core API season events
         // listing first (most reliable for season schedules).
-        if pickedEvent == nil || (pickedEvent?.status.type.state == "post") {
+        if !DFSSlateDateScope.isExplicit && (pickedEvent == nil || (pickedEvent?.status.type.state == "post")) {
             if let nextEvent = await findNextScheduledEventFromSeason() {
                 print("[GolfDFS] Found upcoming event \(nextEvent.id) (\(nextEvent.name)) via season-events fallback")
                 scoreboard = ESPNPGAScoreboardResponse(events: [nextEvent])
@@ -294,7 +301,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
         // event IDs are largely sequential per league per season, so if
         // the listing endpoints are all failing we can usually find the
         // next event by guessing IDs near the previous one.
-        if pickedEvent == nil || (pickedEvent?.status.type.state == "post") {
+        if !DFSSlateDateScope.isExplicit && (pickedEvent == nil || (pickedEvent?.status.type.state == "post")) {
             let baseID: Int = {
                 if let scoreboardLastID = scoreboard.events.last.map({ Int($0.id) ?? 0 }), scoreboardLastID > 0 {
                     return scoreboardLastID
@@ -534,7 +541,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
     /// schedule endpoint returns different payloads.
     private func findNextScheduledEventFromSeason() async -> ESPNPGAEvent? {
         let calendar = Calendar(identifier: .gregorian)
-        let now = Date()
+        let now = DFSSlateDateScope.pricingDate ?? Date()
         let year = calendar.component(.year, from: now)
         let lowerBound = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) ?? now
 
@@ -586,7 +593,12 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
                     guard let d = parseESPNDate(ev.date) else { return nil }
                     return (ev, d)
                 }
-                .filter { $0.1 >= lowerBound }
+                .filter { event, start in
+                    if DFSSlateDateScope.isExplicit {
+                        return DFSSlateDateScope.containsEvent(start: start, end: event.endDate.flatMap { parseESPNDate($0) })
+                    }
+                    return start >= lowerBound
+                }
                 // Tiebreak same-start events by id: The Open and its
                 // opposite-field Corales share the same start instant, and
                 // the task-group dereference above collects in COMPLETION

@@ -127,7 +127,7 @@ nonisolated struct ESPNNASCARDFSSlateProvider: DFSSlateProvider {
     }
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
-        if let cached = NASCARSlateCache.shared.get() {
+        if !DFSSlateDateScope.isExplicit, let cached = NASCARSlateCache.shared.get() {
             return cached
         }
 
@@ -137,7 +137,7 @@ nonisolated struct ESPNNASCARDFSSlateProvider: DFSSlateProvider {
         var event = try await fetchBestEvent()
 
         // Reject long-finished races — the slate should be next week's race.
-        if event?.status.type?.state == "post", let probed = await probeUpcomingEvent() {
+        if !DFSSlateDateScope.isExplicit, event?.status.type?.state == "post", let probed = await probeUpcomingEvent() {
             event = probed
         }
         guard let event else {
@@ -158,7 +158,7 @@ nonisolated struct ESPNNASCARDFSSlateProvider: DFSSlateProvider {
                 sport: "nas", nameContains: "(Cup)"
             )
         }
-        if dkSalaries.isEmpty, let prevDay = Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: Date()) {
+        if dkSalaries.isEmpty, !DFSSlateDateScope.isExplicit, let prevDay = Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: Date()) {
             dkSalaries = await RotoGrindersSalaryProvider.shared.fetchClassicSalariesFromMaster(
                 sport: "nas", nameContains: "(Cup)", date: prevDay
             )
@@ -232,7 +232,7 @@ nonisolated struct ESPNNASCARDFSSlateProvider: DFSSlateProvider {
             ],
             players: players
         )
-        NASCARSlateCache.shared.set(slate)
+        if !DFSSlateDateScope.isExplicit { NASCARSlateCache.shared.set(slate) }
         return slate
     }
 
@@ -281,6 +281,11 @@ nonisolated struct ESPNNASCARDFSSlateProvider: DFSSlateProvider {
     }
 
     private func fetchBestEvent() async throws -> ESPNNASCAREvent? {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "racing/nascar-premier/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder().decode(ESPNNASCARScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { parseESPNDate($0.date) }).first
+        }
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/racing/nascar-premier/scoreboard") else {
             throw NSError(domain: "NASCARDFS", code: 4)
         }

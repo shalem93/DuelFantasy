@@ -87,7 +87,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
     }
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
-        if let cached = NFLSlateCache.shared.get() {
+        if !DFSSlateDateScope.isExplicit, let cached = NFLSlateCache.shared.get() {
             return cached
         }
 
@@ -333,7 +333,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         // 6. Build tournaments using shared builder
-        let tournamentID = "nfl-\(dateKey(for: slateDate))"
+        let tournamentID = "nfl-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let isSingleGame = includedGames.count == 1
 
         // DK-style Sunday windows from ET kickoff times: Main = the day
@@ -394,7 +394,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             players: sortedPlayers,
             singleGamePlayers: sgPlayers
         )
-        NFLSlateCache.shared.set(slate)
+        if !DFSSlateDateScope.isExplicit { NFLSlateCache.shared.set(slate) }
         return slate
     }
 
@@ -453,6 +453,12 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
     /// Fetch NFL events across a wide date window (Thu/Sun/Mon game scheduling).
     /// Prefers live events, then upcoming (nearest date first), then recent post.
     private func fetchNFLEvents() async throws -> [NFLScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "football/nfl/scoreboard", session: session)
+            let events = try data.flatMap { try Self.nflDecoder.decode(NFLScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
+                .sorted { $0.date < $1.date }
+        }
         let calendar = Calendar.current
         // NFL games span Thu-Mon: check -2 to +7 days
         let datesToCheck = (-2...7).compactMap { calendar.date(byAdding: .day, value: $0, to: Date()) }

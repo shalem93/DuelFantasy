@@ -212,7 +212,7 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
         let cacheKey = league.displayName.lowercased()
-        if let cached = SoccerSlateCache.shared.get(key: cacheKey) {
+        if !DFSSlateDateScope.isExplicit, let cached = SoccerSlateCache.shared.get(key: cacheKey) {
             return cached
         }
 
@@ -474,7 +474,7 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
             players: sortedPlayers,
             singleGamePlayers: sgPlayers
         )
-        SoccerSlateCache.shared.set(slate, key: cacheKey)
+        if !DFSSlateDateScope.isExplicit { SoccerSlateCache.shared.set(slate, key: cacheKey) }
         return slate
     }
 
@@ -540,6 +540,12 @@ nonisolated struct ESPNSoccerDFSSlateProvider: DFSSlateProvider {
     // MARK: - Fetch Today's Fixtures
 
     private func fetchTodayFixtures() async throws -> [SoccerScoreboardEvent] {
+        if DFSSlateDateScope.isExplicit {
+            let data = try await DFSSlateDateScope.scoreboards(path: "soccer/\(league.rawValue)/scoreboard", session: session)
+            let events = try data.flatMap { try JSONDecoder().decode(SoccerScoreboardResponse.self, from: $0).events }
+            return DFSSlateDateScope.events(events, id: { $0.id }, date: { parseESPNDate($0.date) })
+                .sorted { $0.date < $1.date }
+        }
         // Look back 1 day (catches just-finished games) and forward up to 10
         // days. UCL knockout / final stages can be 3-6 days away with no
         // intermediate fixtures, and World Cup rest days between knockout
