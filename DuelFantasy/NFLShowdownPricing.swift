@@ -19,6 +19,40 @@ nonisolated enum NFLShowdownPricing {
         return max(200, min(16000, Int((Double(curve.price(classic: classic)) / 200).rounded()) * 200))
     }
 
+    /// Classic boards compress depth players onto one positional minimum.
+    /// Separate that tier with pregame season production and the current role,
+    /// never with the salary-derived bot projection or live fantasy points.
+    static func salary(for player: DFSPlayer, seasonAverage: Double? = nil) -> Int {
+        let position = player.position.uppercased()
+        let base = salary(from: player.salary, position: position)
+        guard ["RB", "FB", "WR", "TE"].contains(position), base < 2400 else { return base }
+        guard !NFLDFSBotPolicy.isUnavailable(player.injuryStatus ?? ""), player.nflDepthRank != 0 else { return 200 }
+
+        let roleBonus: Double
+        let productionWeight: Double
+        if let rank = player.nflDepthRank, rank > 0 {
+            // WR ranks merge the three starting rows; RB/TE have one row.
+            let depth = position == "WR" ? max(1, rank - 2) : rank
+            switch depth {
+            case 1: (roleBonus, productionWeight) = (800, 1)
+            case 2: (roleBonus, productionWeight) = (400, 0.9)
+            case 3: (roleBonus, productionWeight) = (200, 0.75)
+            case 4: (roleBonus, productionWeight) = (0, 0.5)
+            default: (roleBonus, productionWeight) = (0, 0.25)
+            }
+        } else {
+            // Missing charts are different from a known absence. Production
+            // still distinguishes reserves when the depth feed is unavailable.
+            (roleBonus, productionWeight) = (0, 1)
+        }
+        let average = seasonAverage.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0
+        let depthPrice = min(2400, 200 + roleBonus + min(average, 20) * 400 * productionWeight)
+        // Join the existing curve as it rises above the cheap range; do not
+        // stack a second production premium onto an already higher estimate.
+        let price = max(Double(base), depthPrice)
+        return max(200, Int((price / 200).rounded()) * 200)
+    }
+
     static func hasObsoleteFloor(canonical: [String: Int], current: [String: Int]) -> Bool {
         current.filter { id, price in
             canonical[id].map { wasOldMinimum($0) && (200..<4000).contains(price) } == true

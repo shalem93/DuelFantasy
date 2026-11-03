@@ -678,6 +678,8 @@ func buildMultiTournamentSlate(
     // a globally-merged map mapping star "Julio Rodriguez" (SEA) onto a cheap
     // "J. Rodriguez" from another game via the fuzzy name fallback.
     perGameShowdownSalaries: [String: [String: Int]]? = nil,
+    // Pregame production for generated NFL prices, separate from bot projections.
+    nflSeasonAverages: [String: Double] = [:],
     // Game scope for the MAIN tournaments (e.g. NFL Sunday main = 1pm+4pm,
     // SNF excluded). nil = every slate game.
     mainWindowGameIDs: [String]? = nil,
@@ -743,7 +745,7 @@ func buildMultiTournamentSlate(
                     sgSalary = mlbShowdownPitcherSalary(from: player.salary)
                 } else {
                     sgSalary = league == "NFL"
-                        ? NFLShowdownPricing.salary(from: player.salary, position: player.position)
+                        ? NFLShowdownPricing.salary(for: player, seasonAverage: nflSeasonAverages[player.id])
                         : singleGameSalary(from: player.salary, league: league)
                 }
                 var sgPlayer = DFSPlayer(
@@ -887,7 +889,7 @@ func buildMultiTournamentSlate(
                     sgSalary = mlbShowdownPitcherSalary(from: player.salary)
                 } else {
                     sgSalary = league == "NFL"
-                        ? NFLShowdownPricing.salary(from: player.salary, position: player.position)
+                        ? NFLShowdownPricing.salary(for: player, seasonAverage: nflSeasonAverages[player.id])
                         : singleGameSalary(from: player.salary, league: league)
                 }
                 var sgPlayer = DFSPlayer(

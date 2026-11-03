@@ -346,6 +346,24 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             return ranked
         }
 
+        let perGameShowdown = await perGameShowdownTask
+        let estimatedGames = includedGames.filter { perGameShowdown[$0.id] == nil && !carryOverIDs.contains($0.id) }
+        let estimatedIDs = Set(estimatedGames.map(\.id))
+        let estimatedPlayers = (sortedPlayers + showdownOnlyPlayers).filter { estimatedIDs.contains($0.gameID ?? "") }
+        // DK's published FPPG is preferable to a salary-implied projection.
+        // Reuse the averages cache the builder uses; ESPN production is the
+        // fallback when DK has no average for a player or the board is offline.
+        let dkAverages = await DFSAveragePointsProvider.shared.averages(sport: "NFL", players: estimatedPlayers, games: estimatedGames)
+        var seasonAverages: [String: Double] = [:]
+        let teamIDs = Dictionary(teamRefs.map { ($0.abbreviation, $0.id) }, uniquingKeysWith: { first, _ in first })
+        for player in estimatedPlayers {
+            let athleteID = player.id.replacingOccurrences(of: "nfl-", with: "")
+            if let teamID = teamIDs[player.team], let rating = allRatings[teamID]?[athleteID] {
+                seasonAverages[player.id] = rating.fppg
+            }
+        }
+        seasonAverages.merge(dkAverages) { _, published in published }
+
         // 6. Build tournaments using shared builder
         let tournamentID = "nfl-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let isSingleGame = includedGames.count == 1
@@ -380,7 +398,6 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             windowSlates.append(DFSWindowSlate(token: "aft", title: "Afternoon Only", gameIDs: afternoonGames.map(\.id)))
         }
 
-        let perGameShowdown = await perGameShowdownTask
         let (tournaments, sgPlayers) = buildMultiTournamentSlate(
             baseID: tournamentID,
             league: "NFL",
@@ -393,6 +410,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             includedGames: includedGames,
             mainPlayers: sortedPlayers,
             perGameShowdownSalaries: perGameShowdown,
+            nflSeasonAverages: seasonAverages,
             mainWindowGameIDs: mainWindow,
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,
@@ -849,11 +867,12 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         guard let url = URL(string: urlString) else { return [:] }
 
         guard let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [:] }
+        return Self.seasonRatings(from: data)
+    }
 
+    static func seasonRatings(from data: Data) -> [String: (fppg: Double, gamesPlayed: Int)] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         var playerStats: [String: [String: Double]] = [:]  // athleteID -> statName -> value
         var playerGames: [String: Int] = [:]
 
@@ -893,6 +912,33 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             }
         }
 
+        // Current ESPN responses use results/leaders with named statistics.
+        // Merge every category by athlete ID: a back's rushing and receiving
+        // arrive in separate rows, sometimes repeated. Assignment avoids
+        // double-counting the same season totals across leader categories.
+        let keys = ["passingYards": "passing_YDS", "passingTouchdowns": "passing_TD",
+                    "interceptions": "passing_INT", "rushingYards": "rushing_YDS",
+                    "rushingTouchdowns": "rushing_TD", "receptions": "receiving_REC",
+                    "receivingYards": "receiving_YDS", "receivingTouchdowns": "receiving_TD",
+                    "fumblesLost": "fumbles_LOST", "passingFumblesLost": "fumbles_passLost",
+                    "rushingFumblesLost": "fumbles_rushLost", "receivingFumblesLost": "fumbles_recLost",
+                    "kickReturnFumblesLost": "fumbles_kickLost", "puntReturnFumblesLost": "fumbles_puntLost"]
+        for result in json["results"] as? [[String: Any]] ?? [] {
+            for leader in result["leaders"] as? [[String: Any]] ?? [] {
+                guard let athlete = leader["athlete"] as? [String: Any], let id = athlete["id"] as? String else { continue }
+                for section in leader["statistics"] as? [[String: Any]] ?? [] {
+                    for stat in section["stats"] as? [[String: Any]] ?? [] {
+                        guard let name = stat["name"] as? String, let value = stat["value"] as? Double, value.isFinite else { continue }
+                        if name == "gamesPlayed" {
+                            playerGames[id] = max(playerGames[id] ?? 0, Int(max(0, min(100, value))))
+                        } else if let key = keys[name] {
+                            playerStats[id, default: [:]][key] = value
+                        }
+                    }
+                }
+            }
+        }
+
         // Calculate FPPG for each player using DK NFL scoring
         var results: [String: (fppg: Double, gamesPlayed: Int)] = [:]
         for (athleteID, stats) in playerStats {
@@ -923,7 +969,8 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             totalPts += recTDs * 6.0
 
             // Fumbles
-            let fumblesLost = stats["fumbles_LOST"] ?? stats["fumbles_FUM"] ?? 0
+            let splitLosses = ["pass", "rush", "rec", "kick", "punt"].reduce(0.0) { $0 + (stats["fumbles_\($1)Lost"] ?? 0) }
+            let fumblesLost = stats["fumbles_LOST"] ?? stats["fumbles_FUM"] ?? splitLosses
             totalPts -= fumblesLost * 1.0
 
             let fppg = totalPts / Double(gp)
