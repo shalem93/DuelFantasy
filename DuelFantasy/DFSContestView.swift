@@ -2510,8 +2510,8 @@ struct DFSContestView: View {
         + ncaamActiveEntries + wnbaActiveEntries + nascarActiveEntries
     }
 
-    /// Live cards lead across every sport and entry source. Preserve the
-    /// existing order within each group and use the card's own lock-time rule.
+    /// Live cards lead across every sport and entry source, followed by
+    /// upcoming entries in start-time order using each card's own lock time.
     private var liveFirstEntries: [DFSEntryRecord] {
         var live: [DFSEntryRecord] = []
         var upcoming: [DFSEntryRecord] = []
@@ -2522,7 +2522,19 @@ struct DFSContestView: View {
             if isEntryUpcoming(entry) { upcoming.append(entry) }
             else { live.append(entry) }
         }
-        return live + upcoming
+        let orderedUpcoming = upcoming.map { entry in
+            (entry: entry, start: lockTimeForEntry(entry) ?? .distantFuture)
+        }.sorted { lhs, rhs in
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            if lhs.entry.tournamentID != rhs.entry.tournamentID {
+                return lhs.entry.tournamentID < rhs.entry.tournamentID
+            }
+            let leftLineup = lhs.entry.lineupNumber ?? 1
+            let rightLineup = rhs.entry.lineupNumber ?? 1
+            if leftLineup != rightLineup { return leftLineup < rightLineup }
+            return lhs.entry.id < rhs.entry.id
+        }.map { $0.entry }
+        return live + orderedUpcoming
     }
 
     private var hasAnyActiveEntry: Bool {
@@ -3613,22 +3625,27 @@ struct DFSContestView: View {
         return "\(sport) DFS"
     }
 
-    /// Determine whether a previous-entry tournament is still upcoming (today's date, games not started)
-    private func isEntryUpcoming(_ entry: DFSEntryRecord) -> Bool {
+    /// Share the exact contest lock between card status and upcoming ordering.
+    private func lockTimeForEntry(_ entry: DFSEntryRecord) -> Date? {
         let tid = entry.tournamentID
         // Check if any view model knows the lock time for this tournament.
         // MUST include every sport's VM — WC/WNBA/NCAAM were omitted, so their
         // contests fell through to the crude date fallback below and showed as
         // LIVE 0.0 hours before the games actually started.
-        let lockTime: Date? = [viewModel, nhlViewModel, mlbViewModel, pgaViewModel,
-                               eplViewModel, uclViewModel, wcViewModel, ufcViewModel,
-                               nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel,
-                               nascarViewModel].lazy.compactMap { vm in
+        return [viewModel, nhlViewModel, mlbViewModel, pgaViewModel,
+                eplViewModel, uclViewModel, wcViewModel, ufcViewModel,
+                nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel,
+                nascarViewModel].lazy.compactMap { vm in
             vm.tournaments.first(where: { $0.id == tid }).map { vm.lockTimeForTournament($0) }
         }.first
-        if let lt = lockTime {
-            return Date() < lt
+    }
+
+    /// Determine whether an entry is still upcoming, including future slate dates.
+    private func isEntryUpcoming(_ entry: DFSEntryRecord) -> Bool {
+        if let lockTime = lockTimeForEntry(entry) {
+            return Date() < lockTime
         }
+        let tid = entry.tournamentID
         // Fallback: compare tournament date to today
         let prefixLen = tid.hasPrefix("ncaam-") ? 6 : (tid.components(separatedBy: "-").first?.count ?? 3) + 1
         let dateStr = String(tid.dropFirst(prefixLen).prefix(8))
