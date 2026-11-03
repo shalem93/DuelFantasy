@@ -738,6 +738,103 @@ final class DFSViewModel {
         return model
     }
 
+    @ObservationIgnored private var pregameRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var pregamePollAt: [String: Date] = [:]
+    @ObservationIgnored private var pregameRevisions: [String: Int64] = [:]
+    @ObservationIgnored private var pregameClosedSnapshots: Set<String> = []
+    @ObservationIgnored private var botPregameSignals: [String: [String: DFSPregameSignal]] = [:]
+
+    /// The scheduled worker also runs while this app is closed. This path
+    /// registers exact slate identities and adopts its shared pre-lock field.
+    func refreshBotPregameIntelligence(force: Bool = false) async {
+        if let task = pregameRefreshTask { await task.value; return }
+        let task = Task { await self.performPregameRefresh(force: force) }
+        pregameRefreshTask = task
+        await task.value
+        pregameRefreshTask = nil
+    }
+
+    private func performPregameRefresh(force: Bool) async {
+        guard let userID, let token = accessToken, !slateGames.isEmpty else { return }
+        let clock = Date()
+        for tid in enteredTournamentIDs.sorted() {
+            guard let t = tournaments.first(where: { $0.id == tid }) else { continue }
+            let ids: Set<String>
+            if t.isSingleGame, let gid = t.gameID { ids = [gid] }
+            else if let window = t.windowGameIDs { ids = Set(window) }
+            else if t.tournamentType == .evening { ids = Set(eveningPlayers.compactMap(\.gameID)) }
+            else { ids = Set(slateGames.map(\.id)) }
+            let games = slateGames.filter { ids.contains($0.id) }
+            let hasOpenGame = games.contains { $0.state == "pre" && $0.startTime > clock }
+            // Read once more after the final lock to adopt the worker's last
+            // pre-tip update, even if our previous poll saw an older revision.
+            guard hasOpenGame || !pregameClosedSnapshots.contains(tid) else { continue }
+            guard force || clock.timeIntervalSince(pregamePollAt[tid] ?? .distantPast) >= 25 else { continue }
+            pregamePollAt[tid] = clock
+            do {
+                var snapshot = try await SupabaseService.shared.fetchPregameSnapshot(tournamentID: tid, accessToken: token)
+                if snapshot == nil, Date() < lockTimeForTournament(t),
+                   let stored = try await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token),
+                   let prices = stored.playerSalaries, !prices.isEmpty {
+                    if let scope = makePregameScope(for: t, prices: prices),
+                       try await SupabaseService.shared.registerPregameScope(scope, accessToken: token) {
+                        try await SupabaseService.shared.requestPregameRefresh(tournamentID: tid, accessToken: token)
+                        snapshot = try await SupabaseService.shared.fetchPregameSnapshot(tournamentID: tid, accessToken: token)
+                    }
+                }
+                guard self.userID == userID, !Task.isCancelled else { return }
+                guard let snapshot else {
+                    if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
+                    continue
+                }
+                if pregameRevisions[tid] == snapshot.revision {
+                    if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
+                    continue
+                }
+                botPregameSignals[tid] = snapshot.signals
+                poolRevision &+= 1
+                let stored = try await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
+                guard self.userID == userID, !Task.isCancelled else { return }
+                pregameRevisions[tid] = snapshot.revision
+                if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
+                guard let bots = stored?.botField, !bots.isEmpty else { continue }
+                func adopt(_ existing: [DFSFieldEntry]) -> [DFSFieldEntry] {
+                    let oldByName = Dictionary(existing.filter { !$0.isCurrentUser && !$0.isRealUser }.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
+                    return bots.map { DFSFieldEntry(id: oldByName[$0.name] ?? UUID(), name: $0.name, playerIDs: $0.playerIDs, isCurrentUser: false) }
+                        + existing.filter { $0.isCurrentUser || $0.isRealUser }
+                }
+                if var cached = liveContestCache[tid] {
+                    cached.fieldEntries = adopt(cached.fieldEntries)
+                    liveContestCache[tid] = cached
+                }
+                if activeTournamentID == tid, !fieldEntries.isEmpty { fieldEntries = adopt(fieldEntries) }
+            } catch {
+                // Keep the last known field during an outage; live scores continue.
+                print("[DFS-\(sport)] Pregame data unavailable for \(tid): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func makePregameScope(for t: DFSTournament, tournamentID: String? = nil, prices: [String: Int]) -> DFSPregameScope? {
+        let ids: Set<String>
+        if t.isSingleGame, let gid = t.gameID { ids = [gid] }
+        else if let window = t.windowGameIDs { ids = Set(window) }
+        else if t.tournamentType == .evening { ids = Set(eveningPlayers.compactMap(\.gameID)) }
+        else { ids = Set(slateGames.map(\.id)) }
+        let games = slateGames.filter { ids.contains($0.id) }
+        let pool = t.isSingleGame ? (singleGamePlayers[t.gameID ?? ""] ?? []) : players.filter { ids.contains($0.gameID ?? "") }
+        let manifest = pool.compactMap { p -> DFSPregameScope.Player? in
+            guard let gameID = p.gameID, ids.contains(gameID), let price = prices[p.id], price > 0, p.projectedPoints.isFinite else { return nil }
+            return .init(id: p.id, name: p.name, team: p.team, position: p.position, salary: price,
+                projection: p.projectedPoints, gameID: gameID, injury: p.injuryStatus,
+                battingOrder: p.battingOrder, startingGoalie: p.isStartingGoalie, nflDepthRank: p.nflDepthRank)
+        }
+        guard !manifest.isEmpty, !games.isEmpty else { return nil }
+        return DFSPregameScope(tournamentID: tournamentID ?? t.id, sport: sport,
+            games: games.map { .init(id: $0.id, start: $0.startTime, away: $0.awayTeam, home: $0.homeTeam) },
+            players: manifest, slots: t.rosterSlots, salaryCap: t.salaryCap, isSingleGame: t.isSingleGame)
+    }
+
     // MARK: - PGA-Specific
 
     /// Polling interval: PGA uses 5min during rounds, 30min otherwise; other sports use 35s
@@ -3900,11 +3997,12 @@ final class DFSViewModel {
     /// Snapshot everything bot generation reads from this VM so the
     /// generation itself (DFSBotGenerator, nonisolated) can run off the main
     /// actor. Cheap: a handful of value copies.
-    func makeBotGenerator() -> DFSBotGenerator {
+    func makeBotGenerator(tournamentID: String? = nil) -> DFSBotGenerator {
         let started = Set(slateGames.map(\.id).filter { gameHasStarted($0) })
         return DFSBotGenerator(
-            sport: sport, activeTournamentID: activeTournamentID, poolRevision: poolRevision,
-            slateGames: slateGames, startedGameIDs: started, poolsCache: botGenPoolsCache
+            sport: sport, activeTournamentID: tournamentID ?? activeTournamentID, poolRevision: poolRevision,
+            slateGames: slateGames, startedGameIDs: started, poolsCache: botGenPoolsCache,
+            pregameSignals: botPregameSignals[tournamentID ?? activeTournamentID ?? ""] ?? [:]
         )
     }
 
@@ -4292,11 +4390,11 @@ final class DFSViewModel {
         count: Int, from players: [DFSPlayer], salaryCap: Int, lineupSize: Int,
         rosterSlots: [String]? = nil, isSingleGame: Bool = false,
         sportOverride: String? = nil, settlementCacheToken: String? = nil,
-        batchSize: Int = 50,
+        batchSize: Int = 50, pregameTournamentID: String? = nil,
         onBatch: ([[String]]) -> Void = { _ in }
     ) async -> [[String]] {
         guard count > 0 else { return [] }
-        let gen = makeBotGenerator()
+        let gen = makeBotGenerator(tournamentID: pregameTournamentID)
         var all: [[String]] = []
         all.reserveCapacity(count)
         var produced = 0
@@ -4912,6 +5010,7 @@ final class DFSViewModel {
         // If there isn't one (mid-week PGA, pre-slate-load, etc.), the
         // self-heal above is the only work to do this cycle — bail here.
         guard var tournament else { return }
+        await refreshBotPregameIntelligence()
         if Date() < lockTimeForTournament(tournament) {
             await applyDKBoardStatuses()
             await applyNewsStatusFlags()
@@ -6177,7 +6276,8 @@ final class DFSViewModel {
         // (`upgradeSoccerBotsForSettlement`), which runs whenever the app opens
         // after games — so late-game exposure no longer depends on a client being
         // open during each game's confirm→kickoff window. In-memory only here.
-        if supportsLateSwap && !allGamesStarted && fieldEntries.count >= 5 {
+        if supportsLateSwap && !allGamesStarted && fieldEntries.count >= 5
+            && (botPregameSignals[tournament.id]?.isEmpty ?? true) {
             _ = await applyLateSwapBotOptimization()
         }
 
@@ -6777,6 +6877,7 @@ final class DFSViewModel {
         // only opens one, the others never get their bot fields populated and
         // render as "1 entries" on tap.
         guard !players.isEmpty || !singleGamePlayers.isEmpty else { return }
+        await refreshBotPregameIntelligence()
         let currentTID = activeTournamentID
 
         // Snapshot the set so concurrent mutations to enteredTournamentIDs
@@ -7031,7 +7132,7 @@ final class DFSViewModel {
                 // lands here on the main actor to append + (once) publish.
                 var publishedReady = false
                 var generatedCount = 0
-                _ = await generateBotLineupsOffMain(count: botsNeeded, from: poolForBots, salaryCap: tObj.salaryCap, lineupSize: tObj.lineupSize, rosterSlots: tObj.rosterSlots, isSingleGame: tObj.isSingleGame) { batch in
+                _ = await generateBotLineupsOffMain(count: botsNeeded, from: poolForBots, salaryCap: tObj.salaryCap, lineupSize: tObj.lineupSize, rosterSlots: tObj.rosterSlots, isSingleGame: tObj.isSingleGame, pregameTournamentID: tid) { batch in
                     guard self.userID == userID else { return }
                     for botIDs in batch {
                         let i = generatedCount
@@ -7736,13 +7837,20 @@ final class DFSViewModel {
                     "is_private_contest": false,
                     "is_edit": isEditing
                 ])
+                // Register future entries at save time, even days before tip:
+                // the scheduled worker must not depend on this screen staying open.
+                if let scope = makePregameScope(for: tournament, tournamentID: resolvedTournamentID, prices: canonicalToWrite) {
+                    _ = try? await withDFSTimeout(seconds: 3) {
+                        try await SupabaseService.shared.registerPregameScope(scope, accessToken: token)
+                    }
+                }
                 // The entry is saved — let the builder close now; standings
                 // and the field refresh in the background.
-                Task { [weak self] in
-                    try? await self?.contestFriends.load(tournamentIDs: [resolvedTournamentID],
+                Task {
+                    try? await self.contestFriends.load(tournamentIDs: [resolvedTournamentID],
                         userID: userID, accessToken: token, force: true)
-                    await self?.refreshRemoteEntries()
-                    await self?.refreshLive()
+                    await self.refreshRemoteEntries()
+                    await self.refreshLive()
                 }
                 return true
             } catch {
@@ -10892,7 +11000,11 @@ final class DFSViewModel {
         // afternoon-only bot could get "upgraded" with an SNF player from
         // outside its window. Leaving the DNP placeholder is correct.
         let isWindowTournament = DFSTournamentType.from(tournamentID: tournamentID) == .evening
-        let isLateSwapSettle = !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar"].contains(sportPrefix)
+        // New contests have a timestamped pre-lock shared field. Preserve it at
+        // settlement rather than replacing DNPs using who eventually appeared.
+        let pregameSnapshot = try? await SupabaseService.shared.fetchPregameSnapshot(tournamentID: tournamentID, accessToken: token)
+        let isLateSwapSettle = (pregameSnapshot?.signals.isEmpty ?? true)
+            && !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar"].contains(sportPrefix)
         let appearedIDs = Set(allPlayers.map(\.id))
         // Deterministic salary for ranking/budget (NEVER Int.random — every device
         // must agree): canonical tournament price, else a stable id-hash estimate.

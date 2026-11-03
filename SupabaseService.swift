@@ -1978,6 +1978,25 @@ nonisolated final class SupabaseService {
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(botField: botField), bearerToken: accessToken)
     }
 
+    func fetchPregameSnapshot(tournamentID: String, accessToken: String) async throws -> DFSPregameSnapshot? {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_pregame_scopes"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [.init(name: "tournament_id", value: "eq.\(tournamentID)"), .init(name: "select", value: "signals,revision")]
+        let rows: [DFSPregameSnapshot] = try await request(url: components.url!, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        return rows.first
+    }
+
+    func registerPregameScope(_ scope: DFSPregameScope, accessToken: String) async throws -> Bool {
+        struct Payload: Encodable { let p_scope: DFSPregameScope }
+        return try await request(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/register_dfs_pregame_scope"),
+            method: "POST", body: Payload(p_scope: scope), bearerToken: accessToken)
+    }
+
+    func requestPregameRefresh(tournamentID: String, accessToken: String) async throws {
+        struct Payload: Encodable { let tournament_id: String }
+        try await requestNoResponse(url: SupabaseConfig.url.appending(path: "/functions/v1/dfs-pregame-intelligence"),
+            method: "POST", body: Payload(tournament_id: tournamentID), bearerToken: accessToken)
+    }
+
     func fetchTournament(tournamentID: String, accessToken: String) async throws -> DFSTournamentRecord? {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournaments"), resolvingAgainstBaseURL: false)
         components?.queryItems = [

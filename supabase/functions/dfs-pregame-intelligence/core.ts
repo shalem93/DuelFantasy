@@ -1,0 +1,323 @@
+// Pregame facts and role-adjusted estimates. No live box-score totals enter projections.
+export type Game = { id: string; start: string; away: string; home: string };
+export type Player = { id: string; name: string; team: string; position: string; salary: number; projection: number; game_id: string; injury?: string; batting_order?: number; starting_goalie?: boolean; nfl_depth_rank?: number };
+export type Fact = { starter?: boolean; expected_starter?: boolean; available?: boolean; out?: boolean; questionable?: boolean; average?: number; batting_order?: number; source: string };
+export type Signal = { projection: number; out: boolean; starter: boolean; role_known?: boolean; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
+export type Bot = { name: string; player_ids: string[]; player_salaries?: Record<string, number> };
+export type Scope = { tournament_id: string; sport: string; games: Game[]; players: Player[]; slots: string[] | null; salary_cap: number; is_single_game: boolean; signals?: Record<string, Signal>; revision?: number; bot_field?: Bot[] };
+export const paths: Record<string, string> = { NBA: 'basketball/nba', WNBA: 'basketball/wnba', NCAAM: 'basketball/mens-college-basketball', NFL: 'football/nfl', CFB: 'football/college-football', NHL: 'hockey/nhl', MLB: 'baseball/mlb', EPL: 'soccer/eng.1', UCL: 'soccer/uefa.champions', WC: 'soccer/fifa.world', PGA: 'golf/pga', UFC: 'mma/ufc', NASCAR: 'racing/nascar-premier' };
+const basketball = new Set(['NBA', 'WNBA', 'NCAAM']);
+const soccer = new Set(['EPL', 'UCL', 'WC']);
+export const nameKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(jr|sr|iii|ii|iv)$/, '');
+export function teamKey(s: string): string {
+  const k = s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return ({ GS: 'GSW', SA: 'SAS', NY: 'NYK', NO: 'NOP', PHO: 'PHX', UTAH: 'UTA', WSH: 'WAS', BKN: 'BKN', BRK: 'BKN', CHW: 'CWS', ATH: 'OAK', AZ: 'ARI', BAMA: 'ALA', IL: 'ILL', TEMP: 'TEM' } as Record<string, string>)[k] ?? k;
+}
+function decodeHTML(s: string): string {
+  return s.replace(/&#(x[0-9a-f]+|\d+);/gi, (_, x) => String.fromCodePoint(x[0].toLowerCase() === 'x' ? parseInt(x.slice(1), 16) : Number(x)))
+    .replace(/&amp;/g, '&').replace(/&apos;|&#039;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ');
+}
+export function etDay(instant: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(instant));
+}
+export function eligibleGames(games: Game[], now: Date): Game[] {
+  const t = now.getTime();
+  return games.filter(g => Number.isFinite(Date.parse(g.start)) && Date.parse(g.start) > t && Date.parse(g.start) - t <= 6 * 3600000);
+}
+export function mergeFacts(...lists: Record<string, Fact>[]): Record<string, Fact> {
+  const result: Record<string, Fact> = {};
+  for (const list of lists) for (const [id, f] of Object.entries(list)) {
+    const old = result[id];
+    result[id] = { ...old, ...f, out: old?.out === true || f.out === true, starter: f.starter ?? old?.starter,
+      source: [...new Set([...(old?.source.split(',') ?? []), f.source])].join(',') };
+  }
+  return result;
+}
+// Public confirmed lineups only; projected minutes behind subscriptions are never requested.
+export function rotowireNBA(html: string, scope: Scope, now: Date): Record<string, Fact> {
+  const pageDay = /data-gamedate=["'](\d{4}-\d{2}-\d{2})["']/.exec(html)?.[1];
+  if (!pageDay || scope.sport !== 'NBA') return {};
+  const result: Record<string, Fact> = {};
+  const games = eligibleGames(scope.games, now).filter(g => etDay(g.start) === pageDay);
+  const blocks = html.split(/<div\s+class="lineup\s+is-nba"[^>]*>/).slice(1);
+  for (const block of blocks) {
+    const teams = [...block.matchAll(/class="lineup__abbr"[^>]*>\s*([^<]+)</g)].slice(0, 2).map(m => teamKey(decodeHTML(m[1])));
+    if (teams.length !== 2) continue;
+    const matches = games.filter(g => teamKey(g.away) === teams[0] && teamKey(g.home) === teams[1]);
+    if (matches.length !== 1) continue;
+    const game = matches[0];
+    for (const list of block.matchAll(/<ul\s+class="lineup__list\s+is-(visit|home)"[^>]*>([\s\S]*?)<\/ul>/g)) {
+      const team = teams[list[1] === 'visit' ? 0 : 1], body = list[2];
+      const confirmed = /lineup__status\s+is-confirmed/.test(body);
+      const starterArea = body.split(/<li[^>]*>\s*<button/)[0];
+      const starters = [...starterArea.matchAll(/<li\s+class="lineup__player[^>]*>([\s\S]*?)<\/li>/g)].slice(0, 5);
+      const starterNames = new Set(confirmed && starters.length === 5 ? starters.map(m => nameKey(decodeHTML(/<a\s+title="([^"]+)"/.exec(m[1])?.[1] ?? ''))) : []);
+      for (const row of body.matchAll(/<li\s+class="lineup__player([^>]*)>([\s\S]*?)<\/li>/g)) {
+        const name = decodeHTML(/<a\s+title="([^"]+)"/.exec(row[2])?.[1] ?? '');
+        if (!name) continue;
+        const injury = /lineup__inj[^>]*>\s*([^<]+)/.exec(row[2])?.[1]?.trim().toLowerCase();
+        const out = injury === 'out' || injury === 'ofs';
+        const candidate = scope.players.filter(p => p.game_id === game.id && teamKey(p.team) === team && nameKey(p.name) === nameKey(name));
+        if (candidate.length !== 1) continue;
+        result[candidate[0].id] = { starter: confirmed ? starterNames.has(nameKey(name)) : undefined, out, questionable: injury === 'ques' || injury === 'gtd', source: 'rotowire-confirmed-lineups' };
+      }
+    }
+  }
+  return result;
+}
+export function officialGame(payload: any, id: string): { start: string; state: string } | null {
+  const candidates = [payload?.header, ...(payload?.events ?? [])].filter(Boolean);
+  for (const event of candidates) {
+    const competition = (event.competitions ?? []).find((c: any) => String(c.id) === id);
+    const isEvent = String(event.id) === id;
+    if (!isEvent && !competition) continue;
+    const item = competition ?? event.competitions?.[0] ?? event;
+    const start = competition?.date ?? event.date ?? item.date;
+    const state = item.status?.type?.state ?? event.status?.type?.state;
+    if (Number.isFinite(Date.parse(start)) && ['pre','in','post'].includes(state)) return { start, state };
+  }
+  return null;
+}
+
+export function espnFacts(payload: any, scope: Scope, game: Game, now: Date): Record<string, Fact> {
+  if (!eligibleGames([game], now).length) return {};
+  const header = payload?.header;
+  const competition = header?.competitions?.[0];
+  if (String(header?.id) !== game.id || competition?.status?.type?.state !== 'pre') return {};
+  if (Math.abs(Date.parse(header?.competitions?.[0]?.date ?? header?.date) - Date.parse(game.start)) > 600000) return {};
+  const result: Record<string, Fact> = {};
+  const byESPN = (id: unknown) => scope.players.filter(p => p.game_id === game.id && (p.id === String(id) || p.id === `${scope.sport.toLowerCase()}-${id}`));
+  const add = (athlete: any, fact: Omit<Fact, 'source'>) => {
+    const hits = byESPN(athlete?.id);
+    if (hits.length === 1) result[hits[0].id] = { ...result[hits[0].id], ...fact, source: 'espn-pregame' };
+  };
+  for (const team of payload?.injuries ?? []) for (const injury of team?.injuries ?? []) {
+    const status = String(injury.status ?? '').toLowerCase();
+    if (['out', 'doubtful', 'injured reserve', 'suspension', 'suspended'].includes(status)) add(injury.athlete, { out: true });
+    else if (status === 'questionable') add(injury.athlete, { questionable: true });
+  }
+  // Zero/absent stats in a pregame summary only. Never infer a role from a final box score.
+  for (const team of payload?.boxscore?.players ?? []) for (const group of team.statistics ?? []) {
+    const rows = group.athletes ?? [];
+    const starters = rows.filter((r: any) => r.starter === true);
+    const required = basketball.has(scope.sport) ? 5 : scope.sport === 'MLB' ? 9 : 0;
+    if (!required || starters.length < required) continue;
+    if (basketball.has(scope.sport) && rows.some((r: any) => (r.stats ?? []).some((v: unknown) => Number.isFinite(Number(v)) && Number(v) !== 0))) continue;
+    for (const row of rows) add(row.athlete, { starter: row.starter === true, batting_order: row.battingOrder ? (Number(row.battingOrder) > 9 ? Math.ceil(Number(row.battingOrder) / 100) : Number(row.battingOrder)) : undefined });
+  }
+  if (soccer.has(scope.sport) && Date.parse(game.start) - now.getTime() <= 75 * 60000) {
+    for (const team of payload?.rosters ?? []) {
+      const starters = (team.roster ?? []).filter((r: any) => r.starter === true);
+      if (starters.length === 11) for (const row of starters) add(row.athlete, { starter: true });
+    }
+  }
+  if (scope.sport === 'NHL' || scope.sport === 'MLB') {
+    for (const team of competition?.competitors ?? []) {
+      const athlete = team.probables?.[0]?.athlete;
+      const hits = byESPN(athlete?.id);
+      if (hits.length !== 1) continue;
+      for (const p of scope.players.filter(p => p.game_id === game.id && p.team === hits[0].team
+        && (scope.sport === 'NHL' ? p.position === 'G' : /^(SP|RP|P)$/.test(p.position)))) {
+        result[p.id] = { ...result[p.id], starter: p.id === hits[0].id, source: 'espn-probables' };
+      }
+    }
+  }
+  // Explicit withdrawals/removals: no guessed status based on an absent athlete.
+  for (const row of competition?.competitors ?? []) {
+    const status = String(row.status?.type?.name ?? row.status?.type?.description ?? '').toLowerCase();
+    if (/withdraw|disqualif|cancel|inactive|did.?not.?start/.test(status)) add(row.athlete, { out: true });
+  }
+  return result;
+}
+export function draftKingsFacts(payload: any, scope: Scope, now: Date): Record<string, Fact> {
+  const games = new Map(eligibleGames(scope.games, now).map(g => [g.id, g]));
+  const rows = payload?.draftables ?? [];
+  const stat = (payload?.draftStats ?? []).find((s: any) => String(s.abbr).toUpperCase() === 'FPPG')?.id;
+  const result: Record<string, Fact> = {};
+  for (const p of scope.players) {
+    const game = games.get(p.game_id); if (!game) continue;
+    const matching = rows.filter((r: any) => nameKey(String(r.displayName ?? '')) === nameKey(p.name)
+      && (!p.team || teamKey(String(r.teamAbbreviation ?? '')) === teamKey(p.team))
+      && Number.isFinite(Date.parse(r.competition?.startTime))
+      && (['PGA', 'UFC', 'NASCAR'].includes(scope.sport)
+        ? etDay(r.competition.startTime) === etDay(game.start)
+        : Math.abs(Date.parse(r.competition.startTime) - Date.parse(game.start)) < 600000));
+    // Captain/UTIL duplicates of the same person are fine; two different identities are not.
+    if (!matching.length || new Set(matching.map((r: any) => r.playerId)).size !== 1) continue;
+    const status = matching.map((r: any) => String(r.status ?? '').toUpperCase());
+    const values = matching.map((r: any) => (r.draftStatAttributes ?? []).find((a: any) => a.id === stat)?.value)
+      .filter((v: any) => v !== null && v !== undefined && v !== '' && v !== '-').map(Number).filter(Number.isFinite);
+    const averages = new Set<number>(values);
+    result[p.id] = { out: status.some((s: string) => ['OUT', 'O', 'IR', 'PUP', 'NFI', 'SUSP', 'NA', 'D', 'DOUBTFUL', 'WD', 'WITHDRAWN', 'DQ', 'INACTIVE', 'DNQ', 'CANCELLED'].includes(s)),
+      available: status.some((s: string) => ['NONE', 'ACTIVE', 'AVAILABLE'].includes(s)),
+      questionable: status.some((s: string) => ['Q', 'QUESTIONABLE', 'GTD'].includes(s)),
+      average: averages.size === 1 && values[0] >= 0 ? values[0] : undefined, source: 'draftkings-board' };
+  }
+  return result;
+}
+// Event-scoped or team news can announce a low-priced replacement before a
+// depth chart changes. Require a recent, timestamped, explicit future role.
+export function newsRoleFacts(payload: any, scope: Scope, game: Game, now: Date): Record<string, Fact> {
+  if (!eligibleGames([game], now).length) return {};
+  const articles = Array.isArray(payload) ? payload : payload?.articles ?? payload?.news?.articles ?? [];
+  const result: Record<string, Fact> = {};
+  for (const article of articles) {
+    const published = Date.parse(article.published ?? article.lastModified ?? '');
+    if (!Number.isFinite(published) || published > now.getTime() || published >= Date.parse(game.start)
+      || published < Date.parse(game.start) - 4 * 3600000) continue;
+    const text = `${article.headline ?? ''}. ${article.description ?? ''}`;
+    const compact = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g,'');
+    for (const p of scope.players.filter(p => p.game_id === game.id)) {
+      const name = nameKey(p.name);
+      if (!name || scope.players.filter(q => q.game_id === game.id && nameKey(q.name) === name).length !== 1) continue;
+      const after = compact.split(name)[1]; if (!after) continue;
+      if (/^(willstart|hasbeennamedthestarter|willmoveintothestarting|willjointhefirst|willreturntothestarting|isstarting)/.test(after))
+        result[p.id] = { starter: true, source: 'espn-role-announcement' };
+      else if (/^(isexpectedtostart|isprojectedtostart|islikelytostart)/.test(after))
+        result[p.id] = { expected_starter: true, source: 'espn-expected-role' };
+    }
+  }
+  return result;
+}
+
+export function footballOpportunity(scope: Scope, facts: Record<string, Fact>): Record<string, Fact> {
+  if (scope.sport !== 'NFL' && scope.sport !== 'CFB') return facts;
+  const result = { ...facts };
+  for (const p of scope.players) {
+    if (!p.nfl_depth_rank || facts[p.id]?.out) continue;
+    const depth = scope.players.filter(q => q.game_id === p.game_id && q.team === p.team && q.position === p.position && (q.nfl_depth_rank ?? 0) > 0)
+      .sort((a, b) => a.nfl_depth_rank! - b.nfl_depth_rank!);
+    if (!depth.some(q => facts[q.id]?.out)) continue;
+    const healthy = depth.filter(q => !facts[q.id]?.out && (facts[q.id]?.available || !/^(O|IR|D)$/.test(q.injury ?? '')));
+    const starters = p.position === 'QB' ? 1 : p.position === 'WR' ? 3 : 2;
+    if (healthy.slice(0, starters).some(q => q.id === p.id)) result[p.id] = {
+      ...result[p.id], expected_starter: true, source: [...new Set([...(result[p.id]?.source.split(',') ?? []), 'depth-injury-opportunity'])].join(',') };
+  }
+  return result;
+}
+
+function starterFloor(sport: string, position: string): number {
+  // Conservative role estimates, not purchased projections or a prediction of the final score.
+  if (sport === 'NBA') return 24;
+  if (sport === 'WNBA') return 20;
+  if (sport === 'NCAAM') return 20;
+  if (sport === 'MLB') return /^(SP|RP|P)$/.test(position) ? 14 : 6;
+  if (sport === 'NHL') return position === 'G' ? 10 : 5;
+  if (soccer.has(sport)) return position === 'GK' ? 5 : 6;
+  if (sport === 'NFL' || sport === 'CFB') return ({ QB: 16, RB: 10, WR: 9, TE: 7, K: 7, DST: 6 } as Record<string, number>)[position] ?? 5;
+  return 0;
+}
+export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date): Record<string, Signal> {
+  const games = new Map(scope.games.map(g => [g.id, g]));
+  const result: Record<string, Signal> = { ...scope.signals };
+  for (const p of scope.players) {
+    const game = games.get(p.game_id), fact = facts[p.id];
+    if (!game || Date.parse(game.start) <= now.getTime() || !fact) continue;
+    const prior = result[p.id];
+    // A successful fresh role feed may revoke a previous starter; failed feeds retain it.
+    const hasRole = fact.starter !== undefined;
+    const starter = hasRole ? fact.starter === true : prior?.starter === true;
+    const out = fact.out === true || (scope.sport === 'NHL' && p.position === 'G' && hasRole && !starter) || (prior?.out === true && !starter && !fact.available) || /^(O|IR|IL|D)$/.test(p.injury ?? '') && !starter && !fact.available;
+    const baseline = Math.max(0, Number.isFinite(fact.average) ? fact.average! : (Number.isFinite(p.projection) ? p.projection : 0));
+    const opportunity = scope.players.filter(q => q.game_id === p.game_id && teamKey(q.team) === teamKey(p.team)
+      && facts[q.id]?.out === true && q.position.split('/').some(pos => p.position.split('/').includes(pos))).length;
+    let projection = starter || fact.expected_starter ? Math.max(baseline, starterFloor(scope.sport, p.position)) : baseline;
+    if (starter && basketball.has(scope.sport)) projection *= 1 + Math.min(0.12, opportunity * 0.04);
+    if (fact.questionable && !starter) projection *= 0.65;
+    if (out) projection = 0;
+    result[p.id] = { projection: Math.round(projection * 10) / 10, out, starter, role_known: hasRole || prior?.role_known === true,
+      batting_order: fact.batting_order, observed_at: now.toISOString(), game_id: p.game_id, sources: fact.source.split(',') };
+  }
+  return result;
+}
+function validatedSignal(p: Player, signals: Record<string, Signal>, games: Game[]): Signal | undefined {
+  const s = signals[p.id], game = games.find(g => g.id === p.game_id);
+  if (!s || !game || s.game_id !== game.id || !Number.isFinite(s.projection) || s.projection < 0
+      || !Number.isFinite(Date.parse(s.observed_at)) || Date.parse(s.observed_at) >= Date.parse(game.start)
+      || Date.parse(game.start) - Date.parse(s.observed_at) > 6 * 3600000) return undefined;
+  return s;
+}
+export function effectiveProjection(p: Player, signals: Record<string, Signal>, games: Game[]): number {
+  const s = validatedSignal(p, signals, games);
+  return s ? (s.out ? 0 : s.projection) : Math.max(0, Number.isFinite(p.projection) ? p.projection : 0);
+}
+export function fits(p: Player, slot: string, sport: string): boolean {
+  const positions = new Set(p.position.split('/'));
+  if (slot === 'SFLEX' && (sport === 'NFL' || sport === 'CFB')) return ['QB', 'RB', 'WR', 'TE'].some(x => positions.has(x));
+  if (slot === 'UTIL' || slot === 'FLEX') {
+    if (sport === 'MLB') return !['SP', 'RP', 'P'].some(x => positions.has(x));
+    if (soccer.has(sport)) return !positions.has('GK');
+    if (sport === 'NHL') return !positions.has('G');
+    if (sport === 'NFL' || sport === 'CFB') return ['RB', 'WR', 'TE'].some(x => positions.has(x));
+    return true;
+  }
+  if (['NBA', 'WNBA', 'NCAAM'].includes(sport)) {
+    if (positions.has('G')) { positions.add('PG'); positions.add('SG'); }
+    if (positions.has('F')) { positions.add('SF'); positions.add('PF'); }
+    if (slot === 'G') return positions.has('PG') || positions.has('SG');
+    if (slot === 'F') return positions.has('SF') || positions.has('PF');
+  }
+  if (sport === 'NHL' && slot === 'W') return ['W', 'LW', 'RW'].some(x => positions.has(x));
+  if (sport === 'MLB' && slot === 'C/1B') return positions.has('C') || positions.has('1B');
+  if (sport === 'MLB' && slot === 'P') return ['SP', 'RP', 'P'].some(x => positions.has(x));
+  if (soccer.has(sport) && slot === 'FLEX') return !positions.has('GK');
+  return positions.has(slot);
+}
+function hash(s: string): number {
+  let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0;
+}
+export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Signal>, now: Date): Bot[] {
+  const byID = new Map(scope.players.map(p => [p.id, p]));
+  const games = new Map(scope.games.map(g => [g.id, g]));
+  const unlocked = (p: Player | undefined) => !!p && Date.parse(games.get(p.game_id)?.start ?? '') > now.getTime();
+  const projections = new Map(scope.players.map(p => [p.id, effectiveProjection(p, signals, scope.games)]));
+  const projectionOf = (p: Player) => projections.get(p.id) ?? 0;
+  const pool = scope.players.filter(p => unlocked(p) && projectionOf(p) > 0
+    && (validatedSignal(p, signals, scope.games) ? !signals[p.id]?.out : !/^(O|D|IR|IL)/.test(p.injury ?? '')));
+  const charge = (p: Player, slot: number) => scope.is_single_game && slot === 0 ? Math.floor(p.salary * 1.5) : p.salary;
+  // Position compatibility is invariant across the whole 2,000-entry field.
+  // Compute it once rather than allocating a Set for every bot/candidate pair.
+  const legalPools = new Map<string, Player[]>();
+  for (const required of new Set(scope.is_single_game ? ['*'] : (scope.slots ?? ['*']))) {
+    legalPools.set(required, pool.filter(p => (required === '*' || fits(p, required, scope.sport))
+      && !(scope.sport === 'NHL' && p.position === 'G' && (signals[p.id]?.role_known ? !signals[p.id]?.starter : !p.starting_goalie))));
+  }
+  return bots.map(bot => {
+    const ids = [...bot.player_ids];
+    // Missing frozen salaries or identities are never filled with guessed prices.
+    if (ids.some(id => !byID.has(id)) || new Set(ids).size !== ids.length) return bot;
+    let cost = ids.reduce((sum, id, i) => sum + charge(byID.get(id)!, i), 0);
+    if (cost > scope.salary_cap) return bot;
+    const unavailableCount = ids.filter(id => unlocked(byID.get(id)) && projectionOf(byID.get(id)!) === 0).length;
+    for (let pass = 0; pass < unavailableCount + 2; pass++) {
+      let best: { slot: number; player: Player; gain: number; cost: number } | undefined;
+      for (let i = 0; i < ids.length; i++) {
+        const current = byID.get(ids[i])!; if (!unlocked(current)) continue;
+        const currentProj = projectionOf(current);
+        const required = scope.is_single_game ? '*' : (scope.slots?.[i] ?? '*');
+        for (const p of legalPools.get(required) ?? []) {
+          if (ids.includes(p.id)) continue;
+          if ((scope.sport === 'NFL' || scope.sport === 'CFB') && p.position === 'QB'
+            && ids.some((id, index) => index !== i && byID.get(id)?.position === 'QB' && byID.get(id)?.team === p.team)) continue;
+          const nextCost = cost - charge(current, i) + charge(p, i); if (nextCost > scope.salary_cap) continue;
+          // Stable per-entry preferences preserve field diversity. Only a genuine
+          // projected gain can win; salary spent by itself is never a benefit.
+          const projection = projectionOf(p);
+          const rawGain = projection - currentProj;
+          if (rawGain <= Math.max(1, currentProj * 0.08) && currentProj > 0) continue;
+          const preference = 0.8 + (hash(`${bot.name}|${p.id}`) % 401) / 1000;
+          const gain = rawGain * preference + Math.max(0, cost - nextCost) / 10000;
+          if (!best || gain > best.gain) best = { slot: i, player: p, gain, cost: nextCost };
+        }
+      }
+      if (!best) break;
+      ids[best.slot] = best.player.id; cost = best.cost;
+    }
+    if (ids.every((id, i) => id === bot.player_ids[i])) return bot;
+    return { ...bot, player_ids: ids, player_salaries: Object.fromEntries(ids.map(id => [id, byID.get(id)!.salary])) };
+  });
+}
+// Timestamps alone do not cause field churn.
+export function materialKey(signals: Record<string, Signal>): string {
+  return JSON.stringify(Object.entries(signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, s]) => [id, s.projection, s.out, s.starter, s.role_known ?? false, s.batting_order ?? null]));
+}

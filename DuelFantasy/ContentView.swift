@@ -1139,6 +1139,19 @@ struct ContentView: View {
         }
         // DFS settlement — slower loop (every 60s) for slate loading, tournament
         // settlement, history sync, and live refresh.
+        .task(id: "dfs-pregame-intelligence") {
+            try? await Task.sleep(for: .seconds(8))
+            while !Task.isCancelled {
+                await withTaskGroup(of: Void.self) { group in
+                    for vm in [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
+                               eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
+                               nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel] {
+                        group.addTask { await vm.refreshBotPregameIntelligence() }
+                    }
+                }
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+            }
+        }
         .task(id: "dfs-settlement-timer") {
             // 8s launch grace (was 2s): the settle sweep used to land right
             // as the user starts scrolling Pick'em, and thirteen sports'

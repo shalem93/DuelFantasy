@@ -116,6 +116,7 @@ nonisolated struct DFSBotGenerator: Sendable {
     /// at snapshot time — replaces the view model's `gameHasStarted`.
     let startedGameIDs: Set<String>
     let poolsCache: DFSBotGenPoolsCache
+    var pregameSignals: [String: DFSPregameSignal] = [:]
 
     private func gameHasStarted(_ gameID: String?) -> Bool {
         guard let gid = gameID else { return false }
@@ -690,9 +691,10 @@ nonisolated struct DFSBotGenerator: Sendable {
             && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
         // padding, and greedy fallbacks cannot reintroduce excluded backups.
+        let informedPlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport)
         let players = enforceNFLDepth
-            ? NFLDFSBotPolicy.promotingPastUnavailable(sourcePlayers).filter(NFLDFSBotPolicy.isEligible)
-            : sourcePlayers
+            ? NFLDFSBotPolicy.promotingPastUnavailable(informedPlayers).filter(NFLDFSBotPolicy.isEligible)
+            : informedPlayers
         guard !enforceNFLDepth || players.count >= lineupSize else { return [] }
         // PGA bots have no position constraints — use salary-weighted random generation
         if effectiveSport == "PGA" {
@@ -769,7 +771,7 @@ nonisolated struct DFSBotGenerator: Sendable {
         // CFB showdown: put game-log production on the salary scale so the
         // two can be blended (mean $K per mean projected point of the pool).
         let cfbStatScale: Double = {
-            guard effectiveSport == "CFB", isSingleGame else { return 0 }
+            guard (effectiveSport == "CFB" || effectiveSport == "NFL"), isSingleGame else { return 0 }
             let withProj = botPool.filter { $0.projectedPoints > 0 }
             guard withProj.count >= 4 else { return 0 }
             let meanSal = withProj.reduce(0.0) { $0 + Double($1.salary) / 1000.0 } / Double(withProj.count)
@@ -937,6 +939,7 @@ nonisolated struct DFSBotGenerator: Sendable {
             scrambledPlayer.playedRecently = p.playedRecently
             scrambledPlayer.isConfirmedActive = p.isConfirmedActive
             scrambledPlayer.isStartingGoalie = p.isStartingGoalie
+            scrambledPlayer.nflDepthRank = p.nflDepthRank
             return scrambledPlayer
         }
 
@@ -1154,6 +1157,10 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // when the history is thin. A player with a full
                         // season of logs and a high average is the week-1
                         // target; a one-game line is not proof of anything.
+                        if effectiveSport == "NFL", !isFootballPreseason,
+                           pregameSignals[p.id] != nil, cfbStatScale > 0 {
+                            salaryProj = salaryProj * 0.3 + max(p.projectedPoints, 0.5) * cfbStatScale * 0.7
+                        }
                         if effectiveSport == "CFB", cfbStatScale > 0 {
                             let gp = p.gamesPlayed ?? 0
                             let confidence: Double = gp >= 8 ? 1.0 : gp >= 5 ? 0.85 : gp >= 2 ? 0.7 : gp >= 1 ? 0.55 : 0.4
@@ -1263,8 +1270,12 @@ nonisolated struct DFSBotGenerator: Sendable {
                                 w *= (effectiveSport == "MLB" ? 0.8 : 0.3)
                             }
                         } else if effectiveSport == "NHL" || effectiveSport == "NBA" || effectiveSport == "NCAAM" {
-                            // NHL/NBA: aggressively steer toward target salary
-                            if salaryRatio >= 0.8 && salaryRatio <= 1.2 {
+                            // An announced value starter should not be faded just
+                            // because the salary was set before his role changed.
+                            let roleValue = pregameSignals[p.id].map { $0.starter && !$0.out && $0.projection / max(Double(p.salary) / 1000, 0.1) >= 5 } ?? false
+                            if roleValue {
+                                w *= 1.4
+                            } else if salaryRatio >= 0.8 && salaryRatio <= 1.2 {
                                 w *= 3.0
                             } else if salaryRatio >= 0.6 && salaryRatio < 0.8 {
                                 w *= 1.0
@@ -1457,6 +1468,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // lineups ($5K x 1.5 fills slack neatly). Kicker captains
                         // come only from the weighted draft.
                         && !(isMVPSlot && candidate.position == "K")
+                        && candidate.projectedPoints > cheapPlayer.projectedPoints
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1584,6 +1596,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // lineups ($5K x 1.5 fills slack neatly). Kicker captains
                         // come only from the weighted draft.
                         && !(isMVPSlot && candidate.position == "K")
+                        && candidate.projectedPoints > cheapPlayer.projectedPoints
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1670,6 +1683,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         !safetyUsedIDs.contains(c.id)
                         && !sgExcludedIDs.contains(c.id)
                         && !(isMVPSlot && c.position == "K")
+                        && c.projectedPoints > cheapPlayer.projectedPoints
                         && c.salary > cheapPlayer.salary
                         && c.salary <= maxNewSalary
                         && (requiredPos == nil || self.playerMatchesSlot(c, slot: requiredPos!, isSingleGame: isSingleGame))
@@ -1773,6 +1787,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                     let slack = salaryCap - currentSpent
                     let upgradeCandidates = eligible.filter { candidate in
                         !usedIDs.contains(candidate.id)
+                        && candidate.projectedPoints > cheapPlayer.projectedPoints
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + slack
                     }
