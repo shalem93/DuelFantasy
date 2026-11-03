@@ -1,0 +1,1250 @@
+{
+  "master": {
+    "draftkings": {
+      "155764": {
+        "name": "2026-11-04 12:45pm (UCL Early)",
+        "games": [
+          {
+            "date": "2026-11-04 17:45:00",
+            "scheduleId": "6222755",
+            "teamAwayHashtag": "RMA",
+            "teamHomeHashtag": "AEK"
+          },
+          {
+            "date": "2026-11-04 17:45:00",
+            "scheduleId": "6222756",
+            "teamAwayHashtag": "LIV",
+            "teamHomeHashtag": "FEN"
+          }
+        ],
+        "start": "2026-11-04T12:45:00",
+        "type": "classic",
+        "salaryCap": 50000,
+        "slate_path": "https://s3.amazonaws.com/json.rotogrinders.com/v2.00/slates/draftkings/64/155764.json"
+      },
+      "155765": {
+        "name": "2026-11-04 12:45pm (FEN vs LIV)",
+        "games": [
+          {
+            "date": "2026-11-04 17:45:00",
+            "scheduleId": "6222756",
+            "teamAwayHashtag": "LIV",
+            "teamHomeHashtag": "FEN"
+          }
+        ],
+        "start": "2026-11-04T12:45:00",
+        "type": "showdown",
+        "salaryCap": 50000,
+        "slate_path": "https://s3.amazonaws.com/json.rotogrinders.com/v2.00/slates/draftkings/65/155765.json"
+      },
+      "155766": {
+        "name": "2026-11-04 3:00pm (UCL)",
+        "games": [
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222757",
+            "teamAwayHashtag": "MCI",
+            "teamHomeHashtag": "RBL"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222758",
+            "teamAwayHashtag": "COM",
+            "teamHomeHashtag": "LEN"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222759",
+            "teamAwayHashtag": "BET",
+            "teamHomeHashtag": "BVB"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222760",
+            "teamAwayHashtag": "ARS",
+            "teamHomeHashtag": "SLA"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222761",
+            "teamAwayHashtag": "CLU",
+            "teamHomeHashtag": "PSV"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222762",
+            "teamAwayHashtag": "SAB",
+            "teamHomeHashtag": "VIK"
+          },
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222763",
+            "teamAwayHashtag": "NAP",
+            "teamHomeHashtag": "POR"
+          }
+        ],
+        "start": "2026-11-04T15:00:00",
+        "type": "classic",
+        "salaryCap": 50000,
+        "slate_path": "https://s3.amazonaws.com/json.rotogrinders.com/v2.00/slates/draftkings/66/155766.json"
+      },
+      "155767": {
+        "name": "2026-11-04 3:00pm (SLA vs ARS)",
+        "games": [
+          {
+            "date": "2026-11-04 20:00:00",
+            "scheduleId": "6222760",
+            "teamAwayHashtag": "ARS",
+            "teamHomeHashtag": "SLA"
+          }
+        ],
+        "start": "2026-11-04T15:00:00",
+        "type": "showdown",
+        "salaryCap": 50000,
+        "slate_path": "https://s3.amazonaws.com/json.rotogrinders.com/v2.00/slates/draftkings/67/155767.json"
+      }
+    }
+  },
+  "scoreboard": {
+    "events": [
+      {
+        "id": "401915383",
+        "date": "2026-11-04T17:45Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "887",
+                  "abbreviation": "AEK",
+                  "displayName": "AEK Athens"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "86",
+                  "abbreviation": "RMA",
+                  "displayName": "Real Madrid"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Real Madrid at AEK Athens"
+      },
+      {
+        "id": "401915382",
+        "date": "2026-11-04T17:45Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "436",
+                  "abbreviation": "FEN",
+                  "displayName": "Fenerbahce"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "364",
+                  "abbreviation": "LIV",
+                  "displayName": "Liverpool"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Liverpool at Fenerbahce"
+      },
+      {
+        "id": "401915304",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "124",
+                  "abbreviation": "DOR",
+                  "displayName": "Borussia Dortmund"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "244",
+                  "abbreviation": "BET",
+                  "displayName": "Real Betis"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Real Betis at Borussia Dortmund"
+      },
+      {
+        "id": "401915301",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "437",
+                  "abbreviation": "FCP",
+                  "displayName": "FC Porto"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "114",
+                  "abbreviation": "NAP",
+                  "displayName": "Napoli"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Napoli at FC Porto"
+      },
+      {
+        "id": "401915305",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "175",
+                  "abbreviation": "RCL",
+                  "displayName": "Lens"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "2572",
+                  "abbreviation": "COMO",
+                  "displayName": "Como"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Como at Lens"
+      },
+      {
+        "id": "401915303",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "148",
+                  "abbreviation": "PSV",
+                  "displayName": "PSV Eindhoven"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "570",
+                  "abbreviation": "BRU",
+                  "displayName": "Club Brugge"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Club Brugge at PSV Eindhoven"
+      },
+      {
+        "id": "401915306",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "11420",
+                  "abbreviation": "RBL",
+                  "displayName": "RB Leipzig"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "382",
+                  "abbreviation": "MNC",
+                  "displayName": "Manchester City"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Manchester City at RB Leipzig"
+      },
+      {
+        "id": "401915381",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "494",
+                  "abbreviation": "SLP",
+                  "displayName": "Slavia Prague"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "359",
+                  "abbreviation": "ARS",
+                  "displayName": "Arsenal"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Arsenal at Slavia Prague"
+      },
+      {
+        "id": "401915302",
+        "date": "2026-11-04T20:00Z",
+        "status": {
+          "type": {
+            "state": "pre"
+          }
+        },
+        "competitions": [
+          {
+            "competitors": [
+              {
+                "homeAway": "home",
+                "team": {
+                  "id": "510",
+                  "abbreviation": "VFK",
+                  "displayName": "Viking FK"
+                }
+              },
+              {
+                "homeAway": "away",
+                "team": {
+                  "id": "21922",
+                  "abbreviation": "SAB",
+                  "displayName": "Sabah FK"
+                }
+              }
+            ]
+          }
+        ],
+        "name": "Sabah FK at Viking FK"
+      }
+    ]
+  },
+  "prices": {
+    "155764": [
+      {
+        "player": {
+          "first_name": "Kylian",
+          "last_name": "Mbappe"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 12200,
+              "player_id": "44761589"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "",
+          "last_name": "Rodrygo"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 10600,
+              "player_id": "44761591"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Yan",
+          "last_name": "Diomande"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 10200,
+              "player_id": "44761593"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Dominik",
+          "last_name": "Szoboszlai"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 9800,
+              "player_id": "44761595"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Carlos",
+          "last_name": "Espi"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9500,
+              "player_id": "44761597"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Arda",
+          "last_name": "Guler"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 9300,
+              "player_id": "44761599"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Hugo",
+          "last_name": "Ekitike"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9000,
+              "player_id": "44761601"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Cody",
+          "last_name": "Gakpo"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 8700,
+              "player_id": "44761603"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Alexander",
+          "last_name": "Isak"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 8500,
+              "player_id": "44761606"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Bradley",
+          "last_name": "Barcola"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 8300,
+              "player_id": "44761608"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Joshua",
+          "last_name": "Sonni-Lambie"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 8100,
+              "player_id": "44761610"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Vinicius",
+          "last_name": "Junior"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 8000,
+              "player_id": "44761612"
+            }
+          ]
+        }
+      }
+    ],
+    "155765": [
+      {
+        "player": {
+          "first_name": "Dominik",
+          "last_name": "Szoboszlai"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 16500,
+              "player_id": "44781150"
+            },
+            {
+              "position": "M",
+              "salary": 11000,
+              "player_id": "44781088"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Hugo",
+          "last_name": "Ekitike"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 16200,
+              "player_id": "44781151"
+            },
+            {
+              "position": "F",
+              "salary": 10800,
+              "player_id": "44781089"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Cody",
+          "last_name": "Gakpo"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 15900,
+              "player_id": "44781152"
+            },
+            {
+              "position": "M/F",
+              "salary": 10600,
+              "player_id": "44781090"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Alexander",
+          "last_name": "Isak"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 15600,
+              "player_id": "44781153"
+            },
+            {
+              "position": "F",
+              "salary": 10400,
+              "player_id": "44781091"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Bradley",
+          "last_name": "Barcola"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 15300,
+              "player_id": "44781154"
+            },
+            {
+              "position": "F",
+              "salary": 10200,
+              "player_id": "44781092"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Joshua",
+          "last_name": "Sonni-Lambie"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 15000,
+              "player_id": "44781155"
+            },
+            {
+              "position": "F",
+              "salary": 10000,
+              "player_id": "44781093"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Mason",
+          "last_name": "Greenwood"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 14700,
+              "player_id": "44781156"
+            },
+            {
+              "position": "F",
+              "salary": 9800,
+              "player_id": "44781094"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Florian",
+          "last_name": "Wirtz"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 14400,
+              "player_id": "44781157"
+            },
+            {
+              "position": "M",
+              "salary": 9600,
+              "player_id": "44781095"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Rio",
+          "last_name": "Ngumoha"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 14100,
+              "player_id": "44781158"
+            },
+            {
+              "position": "F",
+              "salary": 9400,
+              "player_id": "44781096"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Victor",
+          "last_name": "Munoz"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 13800,
+              "player_id": "44781159"
+            },
+            {
+              "position": "F",
+              "salary": 9200,
+              "player_id": "44781097"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Kostas",
+          "last_name": "Tsimikas"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "D",
+              "salary": 13500,
+              "player_id": "44781160"
+            },
+            {
+              "position": "D",
+              "salary": 9000,
+              "player_id": "44781098"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Jayden",
+          "last_name": "Danns"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 13200,
+              "player_id": "44781161"
+            },
+            {
+              "position": "F",
+              "salary": 8800,
+              "player_id": "44781099"
+            }
+          ]
+        }
+      }
+    ],
+    "155766": [
+      {
+        "player": {
+          "first_name": "Erling",
+          "last_name": "Haaland"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 12000,
+              "player_id": "44775039"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Florian",
+          "last_name": "Thauvin"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 11200,
+              "player_id": "44775041"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Nico",
+          "last_name": "Paz"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 10800,
+              "player_id": "44775043"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Serhou",
+          "last_name": "Guirassy"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 10400,
+              "player_id": "44775045"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Phil",
+          "last_name": "Foden"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 10000,
+              "player_id": "44775047"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Bukayo",
+          "last_name": "Saka"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 9900,
+              "player_id": "44775049"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Jeremy",
+          "last_name": "Doku"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9800,
+              "player_id": "44775052"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Assane",
+          "last_name": "Diao"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9700,
+              "player_id": "44775054"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Tasos",
+          "last_name": "Douvikas"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9600,
+              "player_id": "44775056"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Rayan",
+          "last_name": "Cherki"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 9500,
+              "player_id": "44775058"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Ivan",
+          "last_name": "Perisic"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 9400,
+              "player_id": "44775060"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Christos",
+          "last_name": "Tzolis"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 9300,
+              "player_id": "44775063"
+            }
+          ]
+        }
+      }
+    ],
+    "155767": [
+      {
+        "player": {
+          "first_name": "Bukayo",
+          "last_name": "Saka"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 18000,
+              "player_id": "44775950"
+            },
+            {
+              "position": "M/F",
+              "salary": 12000,
+              "player_id": "44775884"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Christos",
+          "last_name": "Tzolis"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 17400,
+              "player_id": "44775951"
+            },
+            {
+              "position": "F",
+              "salary": 11600,
+              "player_id": "44775885"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Kai",
+          "last_name": "Havertz"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 17100,
+              "player_id": "44775952"
+            },
+            {
+              "position": "M/F",
+              "salary": 11400,
+              "player_id": "44775886"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Eberechi",
+          "last_name": "Eze"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 16800,
+              "player_id": "44775953"
+            },
+            {
+              "position": "M",
+              "salary": 11200,
+              "player_id": "44775887"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Ceadach",
+          "last_name": "O'Neill"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 16500,
+              "player_id": "44775954"
+            },
+            {
+              "position": "F",
+              "salary": 11000,
+              "player_id": "44775888"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Bruno",
+          "last_name": "Guimaraes"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 15900,
+              "player_id": "44775955"
+            },
+            {
+              "position": "M",
+              "salary": 10600,
+              "player_id": "44775889"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Viktor",
+          "last_name": "Gyokeres"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 15600,
+              "player_id": "44775956"
+            },
+            {
+              "position": "F",
+              "salary": 10400,
+              "player_id": "44775890"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Noni",
+          "last_name": "Madueke"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M/F",
+              "salary": 15000,
+              "player_id": "44775957"
+            },
+            {
+              "position": "M/F",
+              "salary": 10000,
+              "player_id": "44775891"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Declan",
+          "last_name": "Rice"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 14700,
+              "player_id": "44775958"
+            },
+            {
+              "position": "M",
+              "salary": 9800,
+              "player_id": "44775892"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Max",
+          "last_name": "Dowman"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 14400,
+              "player_id": "44775959"
+            },
+            {
+              "position": "M",
+              "salary": 9600,
+              "player_id": "44775893"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Martin",
+          "last_name": "Odegaard"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "M",
+              "salary": 14100,
+              "player_id": "44775960"
+            },
+            {
+              "position": "M",
+              "salary": 9400,
+              "player_id": "44775894"
+            }
+          ]
+        }
+      },
+      {
+        "player": {
+          "first_name": "Danijel",
+          "last_name": "Sturm"
+        },
+        "schedule": {
+          "salaries": [
+            {
+              "position": "F",
+              "salary": 13200,
+              "player_id": "44775961"
+            },
+            {
+              "position": "F",
+              "salary": 8800,
+              "player_id": "44775895"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

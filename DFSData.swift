@@ -2729,7 +2729,9 @@ actor RotoGrindersSalaryProvider {
         // NY↔NYK, SA↔SAS, MIA↔MIA, etc. without false positives between
         // similarly-prefixed but distinct teams (NBA codes are unique in
         // their first 2-3 chars within any given matchup).
-        func codesMatch(_ a: String, _ b: String) -> Bool { Self.teamCodesMatch(a, b) }
+        func codesMatch(_ a: String, _ b: String) -> Bool {
+            SoccerTeamCodes.isSoccer(sport) ? SoccerTeamCodes.match(a, b) : Self.teamCodesMatch(a, b)
+        }
         func teamsMatch(_ g: RGSlateGame) -> Bool {
             guard let a = g.teamAwayHashtag?.uppercased(),
                   let h = g.teamHomeHashtag?.uppercased() else { return false }
@@ -3220,7 +3222,9 @@ actor RotoGrindersSalaryProvider {
         // NY↔NYK, SA↔SAS, MIA↔MIA, etc. without false positives between
         // similarly-prefixed but distinct teams (NBA codes are unique in
         // their first 2-3 chars within any given matchup).
-        func codesMatch(_ a: String, _ b: String) -> Bool { Self.teamCodesMatch(a, b) }
+        func codesMatch(_ a: String, _ b: String) -> Bool {
+            SoccerTeamCodes.isSoccer(sport) ? SoccerTeamCodes.match(a, b) : Self.teamCodesMatch(a, b)
+        }
         func teamsMatch(_ g: RGSlateGame) -> Bool {
             guard let a = g.teamAwayHashtag?.uppercased(),
                   let h = g.teamHomeHashtag?.uppercased() else { return false }

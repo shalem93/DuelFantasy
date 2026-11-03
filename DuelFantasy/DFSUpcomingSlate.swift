@@ -38,13 +38,9 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
     }
 
     private func sameTeam(_ a: String, _ b: String) -> Bool {
+        if SoccerTeamCodes.isSoccer(sport) { return SoccerTeamCodes.match(a, b) }
         func key(_ s: String) -> String {
             let s = s.uppercased()
-            if ["EPL", "UCL", "WC"].contains(sport) {
-                // ESPN MUN is Bayern; MAN is Manchester United. Keep them
-                // distinct while resolving DK's MU/BAY and other club codes.
-                return ["MU": "MAN", "MUN": "BAY", "ATL": "ATM", "SLO": "SLB", "ASK": "LAS", "MCI": "MNC"][s] ?? s
-            }
             return ["JAC": "JAX", "WAS": "WSH", "LA": "LAR", "BKN": "BRK", "PHO": "PHX", "MU": "MUN", "MAN": "MUN", "MCI": "MNC" ][s] ?? s
         }
         return RotoGrindersSalaryProvider.teamCodesMatch(key(a), key(b))

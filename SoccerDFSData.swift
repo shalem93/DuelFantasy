@@ -50,6 +50,23 @@ enum SoccerLeague: String, Sendable {
     }
 }
 
+/// ESPN and DK/LineupHQ use different club abbreviations. Resolve known
+/// aliases exactly; a short prefix is not enough to identify a soccer club.
+nonisolated enum SoccerTeamCodes {
+    static func key(_ raw: String) -> String {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return ["MU": "MAN", "MUN": "BAY", "ATL": "ATM", "SLO": "SLB", "ASK": "LAS",
+                "MCI": "MNC", "ROM": "ROMA", "COM": "COMO", "LEN": "RCL", "BVB": "DOR",
+                "CLU": "BRU", "VIK": "VFK", "POR": "FCP", "SLA": "SLP"][code] ?? code
+    }
+    static func match(_ a: String, _ b: String) -> Bool {
+        !a.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && key(a) == key(b)
+    }
+    static func isSoccer(_ sport: String) -> Bool {
+        ["soc", "soccer", "epl", "ucl", "wc"].contains(sport.lowercased())
+    }
+}
+
 /// A day can have nine fixtures while DK has priced only the early two.
 /// Resolve complete published boards against this competition before loading
 /// rosters or checking price coverage. Unpriced later games are not the slate.
