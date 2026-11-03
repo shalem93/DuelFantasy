@@ -1867,8 +1867,9 @@ struct DFSContestView: View {
         }
     }
 
-    /// When the slate is locked, show a list of entered tournament cards.
-    /// Tapping a card sets the active tournament and navigates to the live view.
+    /// Keep the sport's card list even for one entry, so returning from
+    /// standings always restores access to the lobby and priced future dates.
+    /// Each card opens its own tournament and lineup in the live view.
     private func lockedContestList(viewModel vm: DFSViewModel) -> some View {
         // Build a flat list of (tournament, lineupNumber) for each entry.
         // Iterate `enteredTournamentIDs` directly — NOT `vm.tournaments.filter`
@@ -2007,17 +2008,13 @@ struct DFSContestView: View {
         return Group {
             if totalItems == 0 {
                 noEntriesTodayView(viewModel: vm)
-            } else if allEntries.count == 1 && activePrivateContests.isEmpty {
-                DFSLiveContestView(viewModel: vm,
-                                   expectedTournamentID: allEntries[0].tournament.id,
-                                   expectedLineupNumber: allEntries[0].lineupNumber)
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
                         HStack {
                             Text("Active Contests").font(.headline)
                             Spacer()
-                            Text("\(totalItems) entries").font(.caption).foregroundStyle(.secondary)
+                            Text("\(totalItems) \(totalItems == 1 ? "entry" : "entries")").font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
