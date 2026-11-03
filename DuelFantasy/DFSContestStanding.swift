@@ -66,6 +66,113 @@ struct DFSContestPayoutPosition: Equatable {
     }
 }
 
+/// DraftKings' live time-remaining stat: player minutes remaining (PMR) in
+/// timed sports, player innings remaining (PIR) in MLB. Every rostered player
+/// counts their own game's regulation time, whether or not they're on the
+/// floor: a game yet to start counts in full, a final counts zero, and
+/// overtime counts only its clock.
+nonisolated enum DFSTimeRemaining {
+    struct Rules: Equatable {
+        let unit: String
+        let periods: Int
+        /// Minutes per period (one inning per MLB "period").
+        let periodLength: Double
+        let overtimeLength: Double
+        var fullGame: Double { Double(periods) * periodLength }
+    }
+
+    struct Total: Equatable {
+        let value: Double
+        let unit: String
+        var capacity: Double? = nil
+        var fractionRemaining: Double? {
+            guard let capacity, capacity.isFinite, capacity > 0, value.isFinite else { return nil }
+            return min(1, max(0, value / capacity))
+        }
+        var label: String { "\(Int(value.rounded())) \(unit)" }
+        var accessibilityLabel: String {
+            "\(Int(value.rounded())) player \(unit == "PIR" ? "innings" : "minutes") remaining"
+        }
+    }
+
+    /// Golf, UFC and NASCAR have no per-player clock to count down.
+    static func rules(sport: String) -> Rules? {
+        switch sport.uppercased() {
+        case "NBA": return Rules(unit: "PMR", periods: 4, periodLength: 12, overtimeLength: 5)
+        case "WNBA": return Rules(unit: "PMR", periods: 4, periodLength: 10, overtimeLength: 5)
+        case "NCAAM": return Rules(unit: "PMR", periods: 2, periodLength: 20, overtimeLength: 5)
+        case "NFL": return Rules(unit: "PMR", periods: 4, periodLength: 15, overtimeLength: 10)
+        // College overtime is untimed possessions.
+        case "CFB": return Rules(unit: "PMR", periods: 4, periodLength: 15, overtimeLength: 0)
+        case "NHL": return Rules(unit: "PMR", periods: 3, periodLength: 20, overtimeLength: 5)
+        case "EPL", "UCL", "WC": return Rules(unit: "PMR", periods: 2, periodLength: 45, overtimeLength: 0)
+        case "MLB": return Rules(unit: "PIR", periods: 9, periodLength: 1, overtimeLength: 0)
+        default: return nil
+        }
+    }
+
+    /// One player's remaining time; nil when their game's state is unknown.
+    static func remaining(rules: Rules, state: String?, info: DFSGameLiveInfo?) -> Double? {
+        if info?.isPostponed == true { return 0 }
+        switch state {
+        case "pre": return rules.fullGame
+        case "post": return 0
+        case "in": break
+        default: return nil
+        }
+        guard let info else { return nil }
+        let period = max(1, info.period)
+        if rules.unit == "PIR" {
+            // Top of the 3rd leaves 7 innings; the bottom half leaves 6.5.
+            let half = info.inningHalf ?? "Top"
+            let played = Double(period - 1) + (half == "Top" ? 0 : half == "End" ? 1 : 0.5)
+            return max(0, rules.fullGame - played)
+        }
+        if info.sportType == "soccer" {
+            // Soccer clocks count up ("67'", "45'+2'"); extra time is past regulation.
+            guard period <= rules.periods else { return 0 }
+            guard let elapsed = leadingNumber(info.clock) else { return nil }
+            return max(0, rules.fullGame - elapsed)
+        }
+        if period > rules.periods, rules.overtimeLength == 0 { return 0 }
+        guard let parsedClock = clockMinutes(info.clock) else { return nil }
+        let clock = min(parsedClock, period > rules.periods ? rules.overtimeLength : rules.periodLength)
+        guard period <= rules.periods else { return clock }
+        return Double(rules.periods - period) * rules.periodLength + clock
+    }
+
+    /// Lineup total; nil unless every player's game state is known, so a
+    /// player we can't place never quietly drops out of the count.
+    static func total(sport: String, games: [(state: String?, info: DFSGameLiveInfo?)]) -> Total? {
+        guard let rules = rules(sport: sport), !games.isEmpty else { return nil }
+        var sum = 0.0
+        for game in games {
+            guard let value = remaining(rules: rules, state: game.state, info: game.info) else { return nil }
+            sum += value
+        }
+        return Total(value: sum, unit: rules.unit, capacity: Double(games.count) * rules.fullGame)
+    }
+
+    /// "4:22" → 4.37 minutes; ESPN's final minute reads "34.5" (seconds).
+    static func clockMinutes(_ clock: String) -> Double? {
+        let parts = clock.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        if parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]),
+           m.isFinite, s.isFinite, m >= 0, s >= 0, s < 60 { return m + s / 60 }
+        if parts.count == 1, let s = Double(parts[0]), s.isFinite, s >= 0 { return s / 60 }
+        return nil
+    }
+
+    private static func leadingNumber(_ text: String) -> Double? {
+        Double(text.prefix { $0.isNumber })
+    }
+}
+
+struct DFSEntryTimeLabel: Equatable {
+    let text: String
+    let isLive: Bool
+    var remaining: DFSTimeRemaining.Total? = nil
+}
+
 struct DFSContestPlayerPreview: Identifiable {
     enum State { case live, upcoming, final, unknown }
     let id: String
@@ -88,15 +195,18 @@ struct DFSActiveContestSnapshot {
     let payout: DFSContestPayoutPosition?
     var identity: String = ""
     var game: DFSGameSummary? = nil
+    var timeRemaining: DFSTimeRemaining.Total? = nil
 
     var liveCount: Int { players.filter { $0.state == .live }.count }
     var upcomingCount: Int { players.filter { $0.state == .upcoming }.count }
     var finalCount: Int { players.filter { $0.state == .final }.count }
     var status: String { liveCount > 0 ? "LIVE" : !players.isEmpty && finalCount == players.count ? "FINALIZING" : "IN PROGRESS" }
     var progress: String {
-        [(liveCount, "live"), (upcomingCount, "to start"), (finalCount, "final")]
+        if let timeRemaining { return timeRemaining.label }
+        return [(liveCount, "live"), (upcomingCount, "to start"), (finalCount, "final")]
             .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
     }
+    var progressAccessibilityLabel: String { timeRemaining?.accessibilityLabel ?? progress }
 }
 
 extension DFSViewModel {
@@ -117,10 +227,12 @@ extension DFSViewModel {
         let pool = Dictionary(((tournament.gameID.flatMap { singleGamePlayers[$0] } ?? []) + players)
             .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let hasCurrentScores = livePointsBelongToSlate(ofParentTournamentID: tournament.id)
+        var games: [(state: String?, info: DFSGameLiveInfo?)] = []
         let previews: [DFSContestPlayerPreview] = (entry?.lineupPlayerIDs ?? []).enumerated().map { index, id in
             let player = pool[id]
             let gameID = player?.gameID ?? tournament.gameID
             let gameState = gameID.flatMap { gid in liveGameInfo[gid]?.state ?? slateGames.first(where: { $0.id == gid })?.state }
+            games.append((gameState, gameID.flatMap { liveGameInfo[$0] }))
             let status: DFSContestPlayerPreview.State = gameState == "in" ? .live : gameState == "post" ? .final : gameState == "pre" ? .upcoming : .unknown
             let mvp = tournament.isSingleGame && index == 0
             let rawPoints = hasCurrentScores ? livePlayerPoints[id] : nil
@@ -150,7 +262,7 @@ extension DFSViewModel {
         return DFSActiveContestSnapshot(title: tournament.title, format: "\(size) · \(slate)", lineupNumber: lineupNumber,
             entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
             identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))",
-            game: gameSummary(for: tournament))
+            game: gameSummary(for: tournament), timeRemaining: DFSTimeRemaining.total(sport: sport, games: games))
     }
 }
 

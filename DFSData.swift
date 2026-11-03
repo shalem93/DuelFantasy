@@ -315,7 +315,7 @@ struct DFSGameLiveInfo: Identifiable, Sendable {
     let period: Int              // 1-4, 5+ for OT (or 1-9+ for MLB innings)
     let state: String            // "pre", "in", "post"
     let inningHalf: String?      // MLB only: "Top" or "Bot" (nil for other sports)
-    let sportType: String?       // "nhl" for hockey period display, nil for basketball
+    let sportType: String?       // "nhl" for hockey period display, "ncaam" for halves, nil for basketball
     /// True when ESPN reports the game as postponed/suspended/canceled.
     /// Used by settlement to grade single-game contests as a push (RR=0)
     /// instead of stranding them in shimmer forever waiting for scoring
@@ -359,6 +359,13 @@ struct DFSGameLiveInfo: Identifiable, Sendable {
             if period == 1 { return "1H \(clock)" }
             if period == 2 { return clock == "0:00" ? "HT" : "2H \(clock)" }
             return "ET \(clock)"
+        }
+        // Men's college basketball: two 20-minute halves ("1H 12:34", "Half", "2H 4:10", "OT").
+        if sportType == "ncaam" {
+            if period == 1 { return clock == "0:00" ? "Half" : "1H \(clock)" }
+            if period == 2 { return "2H \(clock)" }
+            let otNum = period - 2
+            return otNum == 1 ? "OT \(clock)" : "OT\(otNum) \(clock)"
         }
         // Basketball / other sports
         if period == 2 && clock == "0:00" { return "Half" }
@@ -5670,7 +5677,8 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
             homeScore: homeScore,
             clock: clock,
             period: period,
-            state: state
+            state: state,
+            sportType: "ncaam"
         )
     }
 

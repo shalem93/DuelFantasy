@@ -2663,54 +2663,56 @@ final class DFSViewModel {
         print("[DFS-\(sport)] Admin \(keepField ? "re-score" : "re-grade") for \(tid) — reversed \(staleRR) RR, re-settled via past-event path")
     }
 
-    /// Returns a display string for remaining game time for a field entry's players.
-    /// Shows count of live/remaining games, e.g. "2 live", "Final", "3 pre"
-    func timeRemainingLabel(for fieldEntry: DFSFieldEntry) -> String {
+    /// Remaining game time for the exact submitted lineup, without MVP weighting.
+    func timeRemainingSummary(playerIDs: [String]) -> DFSEntryTimeLabel {
         let playersByID = Dictionary(activePlayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return timeRemainingLabel(for: fieldEntry, playersByID: playersByID)
+        return timeRemainingSummary(playerIDs: playerIDs, playersByID: playersByID)
     }
 
-    /// Batch variant: builds the player lookup ONCE. The single-entry
-    /// version above rebuilds an O(pool) dictionary per call — fine for a
-    /// card, lethal when a 2000-row leaderboard called it per row.
-    func timeRemainingLabels(for fieldEntries: [DFSFieldEntry]) -> [UUID: String] {
+    func timeRemainingLabel(for fieldEntry: DFSFieldEntry) -> String {
+        timeRemainingSummary(playerIDs: fieldEntry.playerIDs).text
+    }
+
+    /// Build the player lookup once for a full leaderboard.
+    func timeRemainingLabels(for fieldEntries: [DFSFieldEntry]) -> [UUID: DFSEntryTimeLabel] {
         let playersByID = Dictionary(activePlayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var out: [UUID: String] = [:]
-        for fe in fieldEntries { out[fe.id] = timeRemainingLabel(for: fe, playersByID: playersByID) }
+        var out: [UUID: DFSEntryTimeLabel] = [:]
+        for fe in fieldEntries { out[fe.id] = timeRemainingSummary(playerIDs: fe.playerIDs, playersByID: playersByID) }
         return out
     }
 
-    private func timeRemainingLabel(for fieldEntry: DFSFieldEntry, playersByID: [String: DFSPlayer]) -> String {
+    private func timeRemainingSummary(playerIDs: [String], playersByID: [String: DFSPlayer]) -> DFSEntryTimeLabel {
         var liveCount = 0
         var preCount = 0
         var finalCount = 0
+        var games: [(state: String?, info: DFSGameLiveInfo?)] = []
 
-        for pid in fieldEntry.playerIDs {
-            guard let player = playersByID[pid], let gameID = player.gameID else { continue }
-            if let info = liveGameInfo[gameID] {
-                switch info.state {
-                case "post": finalCount += 1
-                case "in": liveCount += 1
-                default: preCount += 1
-                }
-            } else {
-                // No live info yet — check slate games
-                if let slateGame = slateGames.first(where: { $0.id == gameID }) {
-                    switch slateGame.state {
-                    case "post": finalCount += 1
-                    case "in": liveCount += 1
-                    default: preCount += 1
-                    }
-                }
+        for pid in playerIDs {
+            let gameID = playersByID[pid]?.gameID ?? livePlayerStats[pid]?.gameID
+                ?? (tournament?.isSingleGame == true ? tournament?.gameID : nil)
+            let info = gameID.flatMap { liveGameInfo[$0] }
+            let state = info?.state ?? gameID.flatMap { id in slateGames.first(where: { $0.id == id })?.state }
+            // Keep unknown players in the denominator: partial clocks must
+            // never produce a confident but inaccurate progress bar.
+            games.append((state, info))
+            switch state {
+            case "post": finalCount += 1
+            case "in": liveCount += 1
+            case "pre": preCount += 1
+            default: break
             }
         }
 
-        let total = liveCount + preCount + finalCount
-        if total == 0 { return "" }
-        if finalCount == total { return "Final" }
-        if liveCount > 0 && preCount > 0 { return "\(liveCount) live, \(preCount) pre" }
-        if liveCount > 0 { return "\(liveCount) live" }
-        return "\(preCount) pre"
+        let remaining = DFSTimeRemaining.total(sport: sport, games: games)
+        if !playerIDs.isEmpty, finalCount == playerIDs.count {
+            return DFSEntryTimeLabel(text: "Final", isLive: false, remaining: remaining)
+        }
+        if let remaining {
+            return DFSEntryTimeLabel(text: remaining.label, isLive: liveCount > 0, remaining: remaining)
+        }
+        if liveCount > 0 && preCount > 0 { return DFSEntryTimeLabel(text: "\(liveCount) live, \(preCount) pre", isLive: true) }
+        if liveCount > 0 { return DFSEntryTimeLabel(text: "\(liveCount) live", isLive: true) }
+        return DFSEntryTimeLabel(text: preCount > 0 ? "\(preCount) pre" : "", isLive: false)
     }
 
     var uniquePositions: [String] {

@@ -13,6 +13,7 @@ enum AdminAccess {
 }
 
 struct DFSLiveContestView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var viewModel: DFSViewModel
     /// Optional expected tournament ID. When provided, the view shows the
     /// shimmer placeholder until `viewModel.activeTournamentID` matches it,
@@ -375,25 +376,34 @@ struct DFSLiveContestView: View {
 
                 // Time remaining for user's entry
                 let userFieldEntry = viewModel.fieldEntries.first(where: { $0.isCurrentUser })
+                let userTime = viewModel.timeRemainingSummary(playerIDs: viewModel.currentUserEntry?.lineupPlayerIDs
+                    ?? viewModel.selectedPlayers.map(\.id))
                 let userTimeLabel: String = {
                     if isPGA {
                         return userFieldEntry.map { viewModel.pgaTimeRemainingLabel(for: $0) } ?? ""
                     }
-                    return userFieldEntry.map { viewModel.timeRemainingLabel(for: $0) } ?? ""
+                    return userTime.text
                 }()
 
                 let fieldReady = DFSViewModel.rankIsMeaningful(
                     viewModel.leaderboardEntries, userTotal: displayTotal,
                     entryCount: viewModel.tournament?.entryCount ?? result.totalEntries)
-                HStack(alignment: .top, spacing: 16) {
+                let metricLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                metricLayout {
                     DFSScoreMetric(title: "Rank", value: fieldReady ? "#\(displayRank)" : "—",
                                    detail: fieldReady ? "of \((viewModel.tournament?.entryCount ?? result.totalEntries).formatted())" : "Loading field")
                     DFSScoreMetric(title: allGamesFinal ? "Score" : "Live score", value: String(format: "%.1f", displayTotal),
                                    detail: "FPTS", color: DuelStyle.lime)
-                    DFSScoreMetric(title: allGamesFinal ? "Result" : "Status",
-                                   value: isPostponed ? "PUSH" : (allGamesFinal ? "\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)" : (userTimeLabel.isEmpty ? "—" : userTimeLabel)),
-                                   detail: isPostponed ? "RR ±0" : (allGamesFinal ? "RR change" : "Remaining"),
-                                   color: allGamesFinal && result.rrDelta < 0 ? Color(red: 1, green: 0.65, blue: 0.7) : .white)
+                    if !allGamesFinal, !isPostponed, let remaining = userTime.remaining, remaining.fractionRemaining != nil {
+                        DFSRemainingTimeMetric(total: remaining)
+                    } else {
+                        DFSScoreMetric(title: allGamesFinal ? "Result" : "Status",
+                                       value: isPostponed ? "PUSH" : (allGamesFinal ? "\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)" : (userTimeLabel.isEmpty ? "—" : userTimeLabel)),
+                                       detail: isPostponed ? "RR ±0" : (allGamesFinal ? "RR change" : "Remaining"),
+                                       color: allGamesFinal && result.rrDelta < 0 ? Color(red: 1, green: 0.65, blue: 0.7) : .white)
+                    }
                 }
             } else if viewModel.currentUserEntry != nil {
                 VStack(spacing: 8) {
@@ -873,7 +883,7 @@ struct DFSLiveContestView: View {
                             .padding(.vertical, 2)
                         }
                     }
-                    leaderboardRow(entry, fieldEntry: fieldByID[entry.id], timeLabel: timeLabels[entry.id] ?? "")
+                    leaderboardRow(entry, fieldEntry: fieldByID[entry.id], timeLabel: timeLabels[entry.id] ?? DFSEntryTimeLabel(text: "", isLive: false))
                 }
             }
 
@@ -1021,7 +1031,7 @@ struct DFSLiveContestView: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
-    private func leaderboardRow(_ entry: DFSLeaderboardEntry, fieldEntry: DFSFieldEntry?, timeLabel: String) -> some View {
+    private func leaderboardRow(_ entry: DFSLeaderboardEntry, fieldEntry: DFSFieldEntry?, timeLabel: DFSEntryTimeLabel) -> some View {
         let isExpanded = expandedEntryID == entry.id
         return VStack(spacing: 0) {
             Button {
@@ -1038,10 +1048,10 @@ struct DFSLiveContestView: View {
                             Text(entry.name).font(.subheadline.weight(.semibold))
                                 .foregroundStyle(entry.isCurrentUser ? brandPurple : .primary).lineLimit(1)
                         }
-                        if !timeLabel.isEmpty {
+                        if !timeLabel.text.isEmpty {
                             HStack(spacing: 4) {
-                                if timeLabel.contains("live") { Circle().fill(.red).frame(width: 5, height: 5) }
-                                Text(timeLabel).font(.caption2).foregroundStyle(.secondary)
+                                if timeLabel.isLive { Circle().fill(.red).frame(width: 5, height: 5) }
+                                Text(timeLabel.text).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)

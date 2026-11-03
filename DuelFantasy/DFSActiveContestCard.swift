@@ -65,11 +65,13 @@ struct DFSActiveContestCard: View {
                 HStack {
                     placementSummary
                     Spacer(minLength: 6)
-                    Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
+                    Text(snapshot.progress).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel(snapshot.progressAccessibilityLabel)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     placementSummary
-                    Text(snapshot.progress).font(.caption2).foregroundStyle(.secondary)
+                    Text(snapshot.progress).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel(snapshot.progressAccessibilityLabel)
                 }
             }
             if !snapshot.players.isEmpty {
