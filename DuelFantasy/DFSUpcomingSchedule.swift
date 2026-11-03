@@ -58,6 +58,8 @@ extension DFSViewModel {
            (editor.singleGamePlayers[id]?.count ?? 0) < target.lineupSize {
             throw NSError(domain: "DFS", code: 404, userInfo: [NSLocalizedDescriptionKey: "This game's player prices aren't available yet."])
         }
+        await editor.restoreSubmittedPlayers(entry)
+        guard self.userID == userID else { throw CancellationError() }
         guard editor.prepareUpcomingLineupEdit(entry) else {
             throw NSError(domain: "DFS", code: 409,
                 userInfo: [NSLocalizedDescriptionKey: editor.error ?? "This lineup is no longer available to edit."])

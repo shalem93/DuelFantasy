@@ -19,6 +19,12 @@ struct DFSLineupBuilderView: View {
         VStack(spacing: 0) {
             salaryBar
             lineupSlots
+            if !viewModel.selectedPlayersNeedingReview.isEmpty {
+                Label("Review saved picks — check their current availability before lock.", systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
             if viewModel.tournament?.isSingleGame != true && viewModel.sport != "PGA" && viewModel.sport != "UFC" && viewModel.sport != "NASCAR" {
                 positionFilters
             }
@@ -55,6 +61,7 @@ struct DFSLineupBuilderView: View {
             submitFooter
         }
         .onAppear { viewModel.isEditingLineup = true }
+        .task { await viewModel.reprobeSoccerConfirmedXIIfNeeded() }
         .task(id: viewModel.averagePointsContextKey) {
             await viewModel.loadAveragePoints()
         }

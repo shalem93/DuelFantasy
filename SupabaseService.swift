@@ -1985,6 +1985,16 @@ nonisolated final class SupabaseService {
         return rows.first
     }
 
+    /// Frozen identities already registered at entry save, independent of the
+    /// current salary/starting-lineup feeds. Read-only; does not edit bots.
+    func fetchSubmittedPlayerBoard(tournamentID: String, accessToken: String) async throws -> [DFSSubmittedPlayer] {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_pregame_scopes"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [.init(name: "tournament_id", value: "eq.\(tournamentID)"), .init(name: "select", value: "players")]
+        struct Board: Decodable { let players: [DFSSubmittedPlayer] }
+        let rows: [Board] = try await request(url: components.url!, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        return rows.first?.players ?? []
+    }
+
     func registerPregameScope(_ scope: DFSPregameScope, accessToken: String) async throws -> Bool {
         struct Payload: Encodable { let p_scope: DFSPregameScope }
         return try await request(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/register_dfs_pregame_scope"),

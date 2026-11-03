@@ -502,6 +502,10 @@ final class DFSViewModel {
     var activePrivateContestLineupNumber: Int = 1
     let maxPrivateContestLineups = 20
 
+    var submittedPlayerStore = DFSSubmittedPlayerStore.shared
+    var selectedSubmittedPlayers: [String: DFSSubmittedPlayer] = [:]
+    var submittedPlayerSession = UUID()
+
     /// Cached player metadata from roster preload: playerID → (name, team abbreviation, gameID, position)
     private var preloadedPlayerInfo: [String: (name: String, team: String, gameID: String, position: String?)] = [:]
 
@@ -700,6 +704,8 @@ final class DFSViewModel {
             handledInviteIDs = []
             queuedInviteResponses = [:]
             contestFriends.reset()
+            selectedSubmittedPlayers = [:]
+            submittedPlayerSession = UUID()
         }
     }
     var accessToken: String?
@@ -741,6 +747,7 @@ final class DFSViewModel {
         model.accessToken = accessToken
         model.userEmail = userEmail
         model.profileName = profileName
+        model.submittedPlayerStore = submittedPlayerStore
         model.rrScore = rrScore
         model.dfsHistoryData = dfsHistoryData
         model.settledTournamentData = settledTournamentData
@@ -981,6 +988,7 @@ final class DFSViewModel {
             else if p.projectedPoints > cur.projectedPoints { keepByName[k] = p }
         }
         let value = applyCanonicalSalaries(to: normalizeMLBTwoWayBatters(basePool))
+            .filter { DFSSubmittedPlayer.hasName($0.name) && $0.salary > 0 }
             .filter { seenIDs.insert($0.id).inserted }
             .filter { p in p.team.isEmpty || keepByName[nameKey(p)]?.id == p.id || selectedPlayerIDs.contains(p.id) }
         if value.count < basePool.count {
@@ -1374,6 +1382,7 @@ final class DFSViewModel {
         leaderboardEntries = []
         activeTournamentID = tournamentID
         activeLineupNumber = lineupNumber
+        selectedSubmittedPlayers = [:]
         selectedPlayerIDs = []
         mvpPlayerID = nil
         selectedPositionFilter = nil
@@ -1564,9 +1573,13 @@ final class DFSViewModel {
 
     /// Pre-fill the lineup builder with players from an existing entry.
     func loadLineupFromEntry(_ entry: DFSEntryRecord) {
-        // Only import players that exist in the current pool — stale entries
-        // (or pool changes since submit) would otherwise fill slots with
-        // undeletable $0 stubs like "pga-5467".
+        seedSubmittedPlayers(entry)
+        if let userID, entry.userID.caseInsensitiveCompare(userID) == .orderedSame {
+            selectedSubmittedPlayers = submittedPlayerStore.players(userID: userID, tournamentID: entry.tournamentID)
+                .filter { entry.lineupPlayerIDs.contains($0.key) }
+        }
+        // Imports require resolvable players. An accepted entry in its own
+        // contest keeps every ID, even during a partial or changed feed.
         let poolIDs = Set(activePlayers.map(\.id))
         let savedIDs = entry.lineupPlayerIDs
         // EXCEPTION — MLB two-way pairs (Ohtani: "mlb-X" batter + "mlb-X-sp"
@@ -1602,16 +1615,20 @@ final class DFSViewModel {
         }()
         let savedSalaries = entry.lineupPlayerSalaries ?? [:]
         func isResolvable(_ id: String) -> Bool {
-            let hasName = savedNamesByID[id] != nil || (preloadedPlayerInfo[id]?.name.isEmpty == false)
-            return hasName && savedSalaries[id] != nil
+            let hasName = [savedNamesByID[id], selectedSubmittedPlayers[id]?.name, preloadedPlayerInfo[id]?.name]
+                .compactMap { $0 }.contains(where: DFSSubmittedPlayer.hasName)
+            return hasName && (savedSalaries[id] ?? selectedSubmittedPlayers[id]?.salary ?? 0) > 0
         }
-        let importable = savedIDs.filter { poolIDs.contains($0) || hasTwoWaySibling($0) || isResolvable($0) }
+        // An accepted entry is never silently shortened by a feed refresh.
+        // Unknown legacy identities stay removable and require review.
+        let isOwnSavedEntry = entry.tournamentID == activeTournamentID && entry.userID.caseInsensitiveCompare(userID ?? "") == .orderedSame
+        let importable = savedIDs.filter { isOwnSavedEntry || poolIDs.contains($0) || hasTwoWaySibling($0) || isResolvable($0) }
         if importable.count < savedIDs.count {
             print("[DFS-\(sport)] Import: dropped \(savedIDs.count - importable.count) players no longer in the slate")
         }
         selectedPlayerIDs = Set(importable)
         // For single-game, first player is the MVP
-        if tournament?.isSingleGame == true, let firstID = importable.first {
+        if tournament?.isSingleGame == true, let firstID = savedIDs.first, importable.contains(firstID) {
             mvpPlayerID = firstID
         } else {
             mvpPlayerID = nil
@@ -1667,6 +1684,9 @@ final class DFSViewModel {
         // shows stale "predicted" badges in the swap builder.
         reconcileConfirmedFromSingleGamePools()
         Task {
+            if let tid = activeTournamentID, let entry = entryRecord(for: tid, lineupNumber: lineupNumber) {
+                await restoreSubmittedPlayers(entry)
+            }
             await reprobeSoccerConfirmedXIIfNeeded()
             reconcileConfirmedFromSingleGamePools()
         }
@@ -1930,7 +1950,9 @@ final class DFSViewModel {
     /// Always includes all selected IDs — creates stub entries for players not in the current pool
     /// (e.g. DNP players not on today's FanDuel slate).
     var selectedPlayers: [DFSPlayer] {
-        let playerPool = activePlayers
+        let playerPool = activePlayers.filter { p in
+            DFSSubmittedPlayer.hasName(p.name) && !(p.position == "UTIL" && p.gameID == nil && selectedSubmittedPlayers[p.id]?.isComplete == true)
+        }
         let existingIDs = Set(playerPool.map(\.id))
         var pool = playerPool.filter { selectedPlayerIDs.contains($0.id) }
         // Fix two-way batter positions: the batter entry ("mlb-X") must fill a
@@ -2003,7 +2025,8 @@ final class DFSViewModel {
             }
             // Assign each stub using preloaded position when available, otherwise first available slot
             for pid in missingIDs {
-                let preloadedPos = preloadedPlayerInfo[pid]?.position?.uppercased()
+                let preloadedPos = selectedSubmittedPlayers[pid].flatMap { $0.position == "UTIL" ? nil : $0.position.uppercased() }
+                    ?? preloadedPlayerInfo[pid]?.position?.uppercased()
                 // For two-way SP entries, force position to SP. For the BATTER
                 // half of a two-way pair (its "-sp" pitcher sibling is also in
                 // the lineup), force a batter slot — otherwise the stub inherits
@@ -2046,23 +2069,25 @@ final class DFSViewModel {
                         break
                     }
                 }
-                // Use preloaded info name, then entry record name, then live stats name, then raw ID.
-                let name = preloadedPlayerInfo[pid]?.name
-                    ?? entryNamesByID[pid]
-                    ?? livePlayerStats[pid]?.name
-                    ?? pid
-                let team = preloadedPlayerInfo[pid]?.team ?? "—"
-                let sal = entrySalariesByID[pid] ?? 0
-                pool.append(DFSPlayer(id: pid, name: name, team: team, position: assignedPosition, salary: sal, projectedPoints: 0))
+                // Saved identities survive price-board and roster changes.
+                let name = DFSSubmittedPlayer.displayName([selectedSubmittedPlayers[pid]?.name, preloadedPlayerInfo[pid]?.name,
+                    entryNamesByID[pid], livePlayerStats[pid]?.name])
+                let team = selectedSubmittedPlayers[pid]?.team ?? preloadedPlayerInfo[pid]?.team ?? "—"
+                let sal = canonicalSalaries[pid] ?? entrySalariesByID[pid] ?? selectedSubmittedPlayers[pid]?.salary ?? 0
+                let gameID = selectedSubmittedPlayers[pid]?.gameID ?? preloadedPlayerInfo[pid]?.gameID ?? tournament?.gameID
+                pool.append(DFSPlayer(id: pid, name: name, team: team, position: assignedPosition, salary: sal,
+                    projectedPoints: 0, gameID: gameID, isConfirmedActive: false, playedRecently: false))
             }
         } else {
             for pid in missingIDs {
-                let name = preloadedPlayerInfo[pid]?.name ?? entryNamesByID[pid] ?? pid
-                let team = preloadedPlayerInfo[pid]?.team ?? "—"
+                let name = DFSSubmittedPlayer.displayName([selectedSubmittedPlayers[pid]?.name, preloadedPlayerInfo[pid]?.name, entryNamesByID[pid]])
+                let team = selectedSubmittedPlayers[pid]?.team ?? preloadedPlayerInfo[pid]?.team ?? "—"
                 let isTwoWayBatterStub = !pid.hasSuffix("-sp") && sport == "MLB" && selectedPlayerIDs.contains(pid + "-sp")
-                let pos = pid.hasSuffix("-sp") ? "SP" : (isTwoWayBatterStub ? "1B" : (preloadedPlayerInfo[pid]?.position?.uppercased() ?? "UTIL"))
-                let sal = entrySalariesByID[pid] ?? 0
-                pool.append(DFSPlayer(id: pid, name: name, team: team, position: pos, salary: sal, projectedPoints: 0))
+                let pos = pid.hasSuffix("-sp") ? "SP" : (isTwoWayBatterStub ? "1B" : (selectedSubmittedPlayers[pid]?.position ?? preloadedPlayerInfo[pid]?.position?.uppercased() ?? "UTIL"))
+                let sal = canonicalSalaries[pid] ?? entrySalariesByID[pid] ?? selectedSubmittedPlayers[pid]?.salary ?? 0
+                let gameID = selectedSubmittedPlayers[pid]?.gameID ?? preloadedPlayerInfo[pid]?.gameID ?? tournament?.gameID
+                pool.append(DFSPlayer(id: pid, name: name, team: team, position: pos, salary: sal,
+                    projectedPoints: 0, gameID: gameID, isConfirmedActive: false, playedRecently: false))
             }
         }
         guard let slots = tournament?.rosterSlots else { return pool }
@@ -2106,6 +2131,8 @@ final class DFSViewModel {
 
     /// Whether a player can fill an open roster slot.
     func canFillSlot(_ player: DFSPlayer) -> Bool {
+        if sport == "PGA", selectedPlayers.contains(where: { $0.id != player.id &&
+            RotoGrindersSalaryProvider.normalizeName($0.name) == RotoGrindersSalaryProvider.normalizeName(player.name) }) { return false }
         guard let slots = rosterSlots else { return true }
         let filled = selectedPlayers
         guard filled.count < slots.count else { return false }
@@ -3074,6 +3101,7 @@ final class DFSViewModel {
         return allowsLineupEditing
             && selectedPlayers.count == tournament.lineupSize
             && selectedSalary <= tournament.salaryCap
+            && selectedPlayers.allSatisfy { DFSSubmittedPlayer.hasName($0.name) && $0.salary > 0 }
     }
 
     /// Teams whose starting XI has been announced (≥1 confirmed starter in
@@ -3104,7 +3132,10 @@ final class DFSViewModel {
         if rosterSlots != nil {
             guard canFillSlot(player) else { return }
         }
+        guard DFSSubmittedPlayer.hasName(player.name), player.salary > 0,
+              sport != "PGA" || canFillSlot(player) else { return }
         selectedPlayerIDs.insert(player.id)
+        selectedSubmittedPlayers[player.id] = DFSSubmittedPlayer(player)
         // In single-game mode, auto-set the first added player as MVP
         if tournament?.isSingleGame == true && mvpPlayerID == nil {
             mvpPlayerID = player.id
@@ -3357,6 +3388,7 @@ final class DFSViewModel {
             // Hard timeout — a single hung request inside fetchSlate (ESPN
             // roster fetches have no aggressive timeout) otherwise pins
             // isLoading=true and the tab in shimmer indefinitely.
+            rememberLoadedEntryPlayers()
             let provider = slateProvider
             let slate = try await withDFSTimeout(seconds: 45) { try await provider.fetchSlate() }
             let previousID = tournament?.id
@@ -7617,7 +7649,8 @@ final class DFSViewModel {
             }
             lineupNumber = currentLineups + 1
         }
-        let userLineup = selectedPlayers.map { $0.id }
+        let submittedPlayers = selectedPlayers
+        let userLineup = submittedPlayers.map { $0.id }
         let salaryMap = Dictionary(selectedPlayers.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
         let namesList = selectedPlayers.map { $0.name }
 
@@ -7884,6 +7917,7 @@ final class DFSViewModel {
                     "is_private_contest": false,
                     "is_edit": isEditing
                 ])
+                rememberSubmittedPlayers(submittedPlayers, tournamentID: resolvedTournamentID, ownerID: userID)
                 // Register future entries at save time, even days before tip:
                 // the scheduled worker must not depend on this screen staying open.
                 if let scope = makePregameScope(for: tournament, tournamentID: resolvedTournamentID, prices: canonicalToWrite) {
@@ -13074,82 +13108,18 @@ final class DFSViewModel {
                     userEntryRecords[tournament.id] = myEntries
                 }
                 
-                // Build a name lookup from saved entry data (playerID → name)
-                let savedNames: [String: String]
-                if let names = mine.lineupPlayerNames, names.count == mine.lineupPlayerIDs.count {
-                    savedNames = Dictionary(uniqueKeysWithValues: zip(mine.lineupPlayerIDs, names))
-                } else {
-                    savedNames = [:]
-                }
-                let savedSalaries = mine.lineupPlayerSalaries ?? [:]
-                
-                // Ensure all selected player IDs exist in the players array.
-                // If a player was dropped from the top-N roster on refresh,
-                // fetch their info from ESPN and add them back.
-                let existingIDs = Set(players.map(\.id))
-                let missingIDs = selectedPlayerIDs.subtracting(existingIDs)
-                if !missingIDs.isEmpty {
-                    // Pre-fetch names from team rosters for missing players.
-                    // The roster endpoint always has names (unlike boxscores which are empty pre-game).
-                    // PGA players use golf-specific ESPN endpoints; others use team rosters
-                    if sport == "PGA" {
-                        await withTaskGroup(of: DFSPlayer.self) { group in
-                            for pid in missingIDs {
-                                let salary = savedSalaries[pid] ?? 6000
-                                let fallbackName = savedNames[pid]
-                                group.addTask { [self] in
-                                    return await self.fetchMissingGolfPlayer(pid: pid, salary: salary, fallbackName: fallbackName)
-                                }
-                            }
-                            // Don't add a restored stub to the BROWSE pool when a
-                            // real player with the same name is already in the
-                            // field — the old DK-fallback IDs ("pga-dk-wyndham-
-                            // clark") would otherwise show as a duplicate row
-                            // next to the real golfer. The lineup strip still
-                            // renders the saved entry via `selectedPlayers`'
-                            // missing-ID stubs.
-                            let poolNames = Set(players.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
-                            for await player in group {
-                                let normalized = RotoGrindersSalaryProvider.normalizeName(player.name)
-                                if poolNames.contains(normalized) {
-                                    print("[DFS-PGA] Skipping restored stub \(player.id) (\(player.name)) — same-name golfer already in pool")
-                                    continue
-                                }
-                                players.append(player)
-                            }
-                        }
-                    } else {
-                        let rosterMissing = missingIDs.filter { $0.hasPrefix("ncaam-") || $0.hasPrefix("nba-") || $0.hasPrefix("mlb-") || $0.hasPrefix("nhl-") }
-                        if !rosterMissing.isEmpty {
-                            await preloadNamesFromTeamRosters(missingIDs: rosterMissing, savedNames: savedNames)
-                        }
-                        await withTaskGroup(of: DFSPlayer.self) { group in
-                            for pid in missingIDs {
-                                let fallbackName = savedNames[pid]
-                                let salary = savedSalaries[pid] ?? 0
-                                group.addTask { [self] in
-                                    return await self.fetchMissingPlayer(pid: pid, fallbackName: fallbackName, salary: salary)
-                                }
-                            }
-                            for await player in group {
-                                // Guard against re-adding an id already in the pool
-                                // (e.g. an MLB two-way "-sp" entry across refresh
-                                // cycles) — a duplicate id later crashes
-                                // Dictionary(uniqueKeysWithValues:) in refreshLive.
-                                guard !players.contains(where: { $0.id == player.id }) else { continue }
-                                players.append(player)
-                            }
-                        }
-                    }
-                    print("[DFS] Restored \(missingIDs.count) missing lineup player(s)")
-                }
+                // Recover metadata without adding non-draftable restoration
+                // placeholders to the live browse/bot pool.
+                await restoreSubmittedPlayers(mine)
+                guard self.userID == userID, activeTournamentID == tournament.id else { return }
+
             }
 
             // Also resolve names for players in OTHER field entries (bot/opponent lineups)
             // that aren't in the players array. Without this, leaderboard box scores show raw IDs.
             let allFieldPlayerIDs = Set(fieldEntries.flatMap { $0.playerIDs })
             let currentPlayerIDs = Set(players.map(\.id))
-            let fieldMissing = allFieldPlayerIDs.subtracting(currentPlayerIDs)
+            let fieldMissing = allFieldPlayerIDs.subtracting(currentPlayerIDs).subtracting(selectedPlayerIDs)
             if !fieldMissing.isEmpty {
                 // Build a salary lookup from stored tournament salaries so missing
                 // bot players get their real FanDuel price instead of the $2K floor.
@@ -13358,7 +13328,7 @@ final class DFSViewModel {
 
     /// Fetch a single missing player's info from ESPN to restore them into the players array.
     /// Always returns a DFSPlayer — uses fallbackName from the saved entry if ESPN fails.
-    private func fetchMissingPlayer(pid: String, fallbackName: String? = nil, salary: Int = 0) async -> DFSPlayer {
+    func fetchMissingPlayer(pid: String, fallbackName: String? = nil, salary: Int = 0) async -> DFSPlayer {
         // Two-way player SP entries have IDs like "mlb-39832-sp" — detect and strip suffix
         let isTwoWaySP = pid.hasSuffix("-sp")
         // Two-way batter detection: if "mlb-39832-sp" is also selected, this is the batter half
@@ -13375,7 +13345,7 @@ final class DFSViewModel {
         else { minSalary = 3500 }
         // A saved NFL salary is authoritative too: restoring a cheap DST/TE
         // must not silently raise its price while rebuilding the lineup.
-        let salary = pid.hasPrefix("nfl-") && salary > 0 ? salary : max(salary, minSalary)
+        let salary = salary > 0 ? salary : minSalary
         /// Maps a raw ESPN position abbreviation to a DFS-friendly position based on sport prefix.
         func mapPosition(_ raw: String?) -> String {
             guard let raw, raw != "—" else { return "UTIL" }
@@ -13403,6 +13373,11 @@ final class DFSViewModel {
                 case "G": return "G"
                 default: return "C"
                 }
+            } else if ["epl-", "ucl-", "wc-"].contains(where: pid.hasPrefix) {
+                if ["G", "GK"].contains(upper) { return "GK" }
+                if ["D", "DEF", "CB", "LB", "RB", "LWB", "RWB"].contains(upper) { return "DEF" }
+                if ["F", "FW", "FWD", "ST", "CF", "LW", "RW"].contains(upper) { return "FWD" }
+                return "MID"
             } else {
                 // NBA / NCAAM — positions are already DFS-ready (PG, SG, SF, PF, C)
                 return upper.isEmpty ? "UTIL" : upper
@@ -13460,6 +13435,9 @@ final class DFSViewModel {
         } else if lookupPID.hasPrefix("cfb-") {
             espnSport = "football/college-football"
             athleteID = String(lookupPID.dropFirst(4))
+        } else if lookupPID.hasPrefix("epl-") || lookupPID.hasPrefix("ucl-") || lookupPID.hasPrefix("wc-") {
+            espnSport = lookupPID.hasPrefix("epl-") ? "soccer/eng.1" : lookupPID.hasPrefix("ucl-") ? "soccer/uefa.champions" : "soccer/fifa.world"
+            athleteID = String(lookupPID.dropFirst(lookupPID.hasPrefix("wc-") ? 3 : 4))
         } else if lookupPID.hasPrefix("pga-") {
             // PGA uses a separate fetch chain with golf-specific endpoints
             return await fetchMissingGolfPlayer(pid: pid, salary: salary, fallbackName: fallbackName)
