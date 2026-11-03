@@ -459,19 +459,22 @@ struct DFSLiveContestView: View {
                 .padding(.top, 8)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
+                    HStack(alignment: .top, spacing: 10) {
                         ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
                             let mvp = viewModel.tournament?.isSingleGame == true && index == 0
+                            let game = viewModel.gameSummary(for: player)
+                            let stats = viewModel.livePlayerStats[player.id]
+                            let started = game?.state == "in" || game?.state == "post" || stats != nil || viewModel.isPlayerLocked(player)
+                            let points = (started ? (viewModel.livePlayerPoints[player.id] ?? 0) : player.projectedPoints) * (mvp ? 1.5 : 1)
                             Button { inspectedPlayer = player } label: {
-                                VStack(spacing: 4) {
-                                    DFSLineupPlayerTile(playerID: player.id, name: player.name, team: player.team, position: player.position,
-                                        value: String(format: "%.1f FPTS", (viewModel.livePlayerPoints[player.id] ?? 0) * (mvp ? 1.5 : 1)), isMVP: mvp)
-                                    DFSGameScoreLine(summary: viewModel.gameSummary(for: player))
-                                }.frame(width: viewModel.showsTeamGameScores ? 100 : 76)
+                                DFSCollapsedLineupPlayerCard(playerID: player.id, name: player.name, team: player.team,
+                                    position: player.position, points: points, isProjected: !started, isMVP: mvp,
+                                    game: game, fallbackStatus: stats?.gameStatus)
                             }.buttonStyle(.plain)
                         }
-                    }.padding(.top, 4)
+                    }.padding(.top, 6).padding(.bottom, 2)
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
         }
         .padding(14)
