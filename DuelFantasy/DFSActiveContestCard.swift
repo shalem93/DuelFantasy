@@ -45,7 +45,7 @@ struct DFSActiveContestCard: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
-                        Circle().fill(snapshot.liveCount > 0 ? Color.red : DuelStyle.purple).frame(width: 5, height: 5)
+                        Circle().fill(snapshot.isLive ? Color.red : DuelStyle.purple).frame(width: 5, height: 5)
                         Text(snapshot.status).font(.system(size: 9, weight: .heavy)).tracking(0.6)
                         Text("· \(snapshot.format) · #\(snapshot.lineupNumber)")
                             .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)

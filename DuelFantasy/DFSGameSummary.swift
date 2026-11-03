@@ -62,18 +62,22 @@ struct DFSGameSummary {
 extension DFSViewModel {
     var showsTeamGameScores: Bool { !["PGA", "NASCAR", "UFC"].contains(sport) }
 
-    func gameSummary(for tournament: DFSTournament) -> DFSGameSummary? {
-        guard showsTeamGameScores, tournament.isSingleGame else { return nil }
-        let id: String
-        if let gameID = tournament.gameID { id = gameID }
+    /// Restored cards can retain only the contest ID, without a gameID field.
+    func singleGameID(for tournament: DFSTournament) -> String? {
+        guard tournament.isSingleGame else { return nil }
+        if let gameID = tournament.gameID { return gameID }
         else if let range = tournament.id.range(of: "-sg-") {
             // Restored My Contests cards may only have their persisted ID.
             // Strip the instance and field-size suffix, preserving the event.
             var suffix = String(tournament.id[range.upperBound...])
             if let instance = suffix.range(of: #"-i\d+$"#, options: .regularExpression) { suffix.removeSubrange(instance) }
             guard let lastDash = suffix.lastIndex(of: "-") else { return nil }
-            id = String(suffix[..<lastDash])
+            return String(suffix[..<lastDash])
         } else { return nil }
+    }
+
+    func gameSummary(for tournament: DFSTournament) -> DFSGameSummary? {
+        guard showsTeamGameScores, let id = singleGameID(for: tournament) else { return nil }
         return DFSGameSummary(info: liveGameInfo[id], game: slateGames.first { $0.id == id })
     }
 

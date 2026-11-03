@@ -196,11 +196,18 @@ struct DFSActiveContestSnapshot {
     var identity: String = ""
     var game: DFSGameSummary? = nil
     var timeRemaining: DFSTimeRemaining.Total? = nil
+    /// Every game in this contest, including games absent from this entry.
+    /// A missing state prevents us from claiming the slate has finished.
+    var slateGameStates: [String?] = []
 
     var liveCount: Int { players.filter { $0.state == .live }.count }
     var upcomingCount: Int { players.filter { $0.state == .upcoming }.count }
     var finalCount: Int { players.filter { $0.state == .final }.count }
-    var status: String { liveCount > 0 ? "LIVE" : !players.isEmpty && finalCount == players.count ? "FINALIZING" : "IN PROGRESS" }
+    var isLive: Bool { slateGameStates.contains("in") || liveCount > 0 }
+    var status: String {
+        if isLive { return "LIVE" }
+        return !slateGameStates.isEmpty && slateGameStates.allSatisfy { $0 == "post" } ? "FINALIZING" : "IN PROGRESS"
+    }
     var progress: String {
         if let timeRemaining { return timeRemaining.label }
         return [(liveCount, "live"), (upcomingCount, "to start"), (finalCount, "final")]
@@ -220,6 +227,28 @@ extension DFSViewModel {
             return DFSFieldEntry(id: UUID(uuidString: entry.id) ?? UUID(), name: name,
                 playerIDs: entry.lineupPlayerIDs, isCurrentUser: isMe, isRealUser: true, realUserID: entry.userID)
         }
+    }
+
+    private func contestGameStates(for tournament: DFSTournament) -> [String?] {
+        func state(_ id: String) -> String? {
+            liveGameInfo[id]?.state ?? slateGames.first { $0.id == id }?.state
+        }
+        if tournament.isSingleGame {
+            return singleGameID(for: tournament).map { [state($0)] } ?? []
+        }
+        if let ids = tournament.windowGameIDs {
+            // Do not drop an expected game just because its feed is missing.
+            return ids.map(state)
+        }
+        // An entered contest may outlive the loaded fantasy day. Tomorrow's
+        // completed games are never evidence that this contest has finished.
+        let games = Self.embeddedSlateDay(from: tournament.id) == nil
+            ? slateGames : SoccerContestScope.slateGames(for: tournament, in: slateGames)
+        if tournament.tournamentType == .evening {
+            let ids = Set(eveningPlayers.compactMap(\.gameID))
+            return games.filter { ids.contains($0.id) }.map { state($0.id) }
+        }
+        return games.map { state($0.id) }
     }
 
     func activeContestSnapshot(tournament: DFSTournament, lineupNumber: Int, savedEntry: DFSEntryRecord? = nil) -> DFSActiveContestSnapshot {
@@ -262,7 +291,8 @@ extension DFSViewModel {
         return DFSActiveContestSnapshot(title: tournament.title, format: "\(size) · \(slate)", lineupNumber: lineupNumber,
             entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
             identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))",
-            game: gameSummary(for: tournament), timeRemaining: DFSTimeRemaining.total(sport: sport, games: games))
+            game: gameSummary(for: tournament), timeRemaining: DFSTimeRemaining.total(sport: sport, games: games),
+            slateGameStates: contestGameStates(for: tournament))
     }
 }
 
