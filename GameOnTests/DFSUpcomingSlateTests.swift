@@ -20,7 +20,8 @@ struct DFSUpcomingSlateTests {
         let data = [posted(), posted("other-sport", sport: "NFL"), posted("today", start: now.addingTimeInterval(3600)), posted("past", start: now.addingTimeInterval(-86400))]
         #expect(DFSUpcomingSlate.visible([], sport: "NBA", loadedGames: [], now: now).isEmpty)
         #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [], now: now).map(\.id) == ["posted"])
-        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [game("already-offered", away: "A", home: "B")], now: now).isEmpty)
+        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [game("already-offered", away: "A", home: "B")], now: now).map(\.id) == ["posted"])
+        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [game("one", away: "A", home: "B"), game("two", away: "C", home: "D")], now: now).isEmpty)
         #expect(DFSUpcomingSlate.visible(data, sport: "NHL", loadedGames: [], now: now).isEmpty)
         #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [], now: tomorrow).isEmpty)
     }

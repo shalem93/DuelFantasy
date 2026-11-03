@@ -8,7 +8,7 @@ struct DFSUpcomingContestsView: View {
     @State private var clock = Date()
 
     private var slates: [DFSUpcomingSlate] {
-        DFSUpcomingSlate.visible(catalog.slates[source.sport] ?? [], sport: source.sport, loadedGames: source.slateGames, now: clock)
+        DFSUpcomingSlate.visible(catalog.slates[source.sport] ?? [], sport: source.sport, loadedGames: source.slateGames, loadedTournaments: source.availableTournaments, now: clock)
     }
     private var days: [Date] { Set(slates.map(\.day)).sorted() }
 

@@ -38,18 +38,24 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
     }
 
     private func sameTeam(_ a: String, _ b: String) -> Bool {
-        if SoccerTeamCodes.isSoccer(sport) { return SoccerTeamCodes.match(a, b) }
-        func key(_ s: String) -> String {
-            let s = s.uppercased()
-            return ["JAC": "JAX", "WAS": "WSH", "LA": "LAR", "BKN": "BRK", "PHO": "PHX", "MU": "MUN", "MAN": "MUN", "MCI": "MNC" ][s] ?? s
-        }
-        return RotoGrindersSalaryProvider.teamCodesMatch(key(a), key(b))
+        DFSBoardTeamCodes.match(a, b, sport: sport)
     }
 
-    static func visible(_ slates: [Self], sport: String, loadedGames: [DFSSlateGame], now: Date) -> [Self] {
+    static func visible(_ slates: [Self], sport: String, loadedGames: [DFSSlateGame],
+                        loadedTournaments: [DFSTournament]? = nil, now: Date) -> [Self] {
         let loadedDays = Set(loadedGames.map { DFSSlateDateScope.slateDay($0.startTime) })
-        return slates.filter { $0.sport == sport && $0.isUpcoming(at: now) && !loadedDays.contains($0.day) }
-            .sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+        return slates.filter { board in
+            guard board.sport == sport, board.isUpcoming(at: now) else { return false }
+            guard loadedDays.contains(board.day) else { return true }
+            if ["PGA", "UFC", "NASCAR"].contains(sport) { return false }
+            // One loaded showdown cannot suppress the rest of a priced date.
+            guard let ids = board.gameIDs(in: loadedGames) else { return true }
+            guard let loadedTournaments else { return false }
+            return !loadedTournaments.contains { tournament in
+                if board.isSingleGame { return tournament.isSingleGame && tournament.gameID.map(ids.contains) == true }
+                return !tournament.isSingleGame && Set(tournament.windowGameIDs ?? loadedGames.map(\.id)) == ids
+            }
+        }.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
     }
 
     /// Keep only formats backed by the published boards for this future day.
@@ -69,6 +75,73 @@ nonisolated struct DFSUpcomingSlate: Identifiable, Sendable {
                 return Set(tournament.windowGameIDs ?? slate.includedGames.map(\.id)) == ids
             }
         }
+    }
+
+    /// Providers may have legacy time-of-day windows, or omit a Turbo/Late
+    /// subset of Main. Restore each complete posted classic scope without
+    /// changing any existing contest identity or the loaded player pool.
+    static func includingPublishedClassics(in slate: DFSSlate, published: [Self]) -> DFSSlate {
+        guard let template = slate.tournaments.first(where: { !$0.isSingleGame && $0.tournamentType == .main }),
+              !["PGA", "UFC", "NASCAR"].contains(template.league) else { return slate }
+        var tournaments = slate.tournaments
+        let boards = published.filter { !$0.isSingleGame }.sorted {
+            if $0.games.count != $1.games.count { return $0.games.count > $1.games.count }
+            return $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start
+        }
+        for (index, board) in boards.enumerated() {
+            guard board.sport == template.league, let ids = board.gameIDs(in: slate.includedGames), ids.count >= 2 else { continue }
+            let exists = tournaments.contains { !$0.isSingleGame && Set($0.windowGameIDs ?? slate.includedGames.map(\.id)) == ids }
+            if exists { continue }
+            let pool = slate.players.filter { ids.contains($0.gameID ?? "") && $0.salary > 0 }
+            guard Set(pool.map(\.id)).count >= template.lineupSize,
+                  ids.isSubset(of: Set(pool.compactMap(\.gameID))) else { continue }
+            let name = board.name.lowercased()
+            let label: String
+            if index == 0 { label = "Main Slate" }
+            else if name.contains("early") { label = "Early Only Slate" }
+            else if name.contains("late") { label = "Late Only Slate" }
+            else if name.contains("night") { label = "Night Only Slate" }
+            else {
+                let time = DFSSlateDateScope.label(board.start, template: "jm")
+                label = name.contains("turbo") ? "Turbo · \(time)" : "\(time) Slate"
+            }
+            let token = board.id.hasPrefix(board.sport + "-") ? String(board.id.dropFirst(board.sport.count + 1)) : board.id
+            for size in [2, 3, 5, 10, 2000] {
+                let title = size == 2000 ? "\(board.sport) Grand Tournament" : size == 2 ? "Heads Up" : "\(size)-Man"
+                tournaments.append(.init(id: "\(board.sport.lowercased())-\(DFSSlateDateScope.key(board.day))-dk-\(token)-\(size)",
+                    title: index == 0 ? title : "\(label) \(title)", league: board.sport, entryCount: size,
+                    lineupSize: template.lineupSize, salaryCap: template.salaryCap, rosterSlots: template.rosterSlots,
+                    tournamentType: index == 0 ? .main : .evening, windowGameIDs: ids.sorted(), slateLabel: label))
+            }
+        }
+        return .init(tournaments: tournaments, includedGames: slate.includedGames, players: slate.players,
+            singleGamePlayers: slate.singleGamePlayers, realShowdownGameIDs: slate.realShowdownGameIDs)
+    }
+
+}
+
+/// Abbreviations belong to a sport: LA is the Kings in NHL and the Rams
+/// in NFL. Applying NFL aliases to every board silently rejected NHL Main.
+nonisolated enum DFSBoardTeamCodes {
+    static func key(_ raw: String, sport: String) -> String {
+        let code = raw.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        switch sport.uppercased() {
+        case "EPL", "UCL", "WC", "SOC": return SoccerTeamCodes.key(code)
+        case "NHL", "NBA", "WNBA":
+            return RotoGrindersSalaryProvider.LineupHQSlatePlayer.teamKey(code == "BRK" ? "BKN" : code)
+        case "NFL": return ["JAC": "JAX", "WAS": "WSH", "LA": "LAR"][code] ?? code
+        case "CFB", "NCAAM":
+            return ["CINCY": "CIN", "UH": "HOU", "UW": "WASH", "SSU": "SAC", "UMASS": "MASS",
+                    "SCAR": "SC", "BAMA": "ALA", "MIZZ": "MIZ", "UCONN": "CONN", "VAND": "VAN",
+                    "NCST": "NCSU", "NMST": "NMSU", "JACST": "JVST"][code] ?? code
+        default: return code
+        }
+    }
+    static func match(_ a: String, _ b: String, sport: String) -> Bool {
+        let a = key(a, sport: sport), b = key(b, sport: sport)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if SoccerTeamCodes.isSoccer(sport) || sport.uppercased() == "NHL" { return a == b }
+        return RotoGrindersSalaryProvider.teamCodesMatch(a, b)
     }
 }
 
@@ -116,6 +189,12 @@ final class DFSUpcomingCatalog {
             } catch {
                 // A posted board is not an offer until the app can build it.
                 print("[DFS-Upcoming] \(sport) \(DFSSlateDateScope.key(day)) unavailable: \(error.localizedDescription)")
+                let transient: Set<URLError.Code> = [.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet]
+                if let urlError = error as? URLError, transient.contains(urlError.code),
+                   let previous = prepared[sport]?[day], let supported = Self.prepare(previous, published: boards, now: now) {
+                    ready[day] = supported
+                    available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
+                }
             }
         }
         guard !Task.isCancelled, revisions[sport] == revision else {
@@ -127,7 +206,9 @@ final class DFSUpcomingCatalog {
     }
 
     private static func prepare(_ slate: DFSSlate, published: [DFSUpcomingSlate], now: Date) -> DFSSlate? {
-        let supported = DFSUpcomingSlate.supportedTournaments(in: slate, published: published.filter { $0.start > now })
+        let posted = published.filter { $0.start > now }
+        let slate = DFSUpcomingSlate.includingPublishedClassics(in: slate, published: posted)
+        let supported = DFSUpcomingSlate.supportedTournaments(in: slate, published: posted)
             .filter { tournament in
                 let pool: [DFSPlayer]
                 if let id = tournament.gameID {

@@ -63,7 +63,26 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         async let dkShowdownSalariesTask = RotoGrindersSalaryProvider.shared.fetchAllShowdownSalaries(sport: "cfb")
 
         // 1. Fetch NCAAFB scoreboard events
-        let events = try await fetchNCAAFBEvents()
+        var events = try await fetchNCAAFBEvents()
+        var publishedBoards: [DFSUpcomingSlate] = []
+        if DFSSlateDateScope.isExplicit {
+            // Saturday's ESPN schedule also contains dozens of unpriced games.
+            // Load roster/projection data only for complete published boards;
+            // otherwise those extra squads make the real salary feed look stale.
+            let schedule = events.compactMap { event -> DFSSlateGame? in
+                guard let competition = event.competitions.first,
+                      let away = competition.competitors.first(where: { $0.homeAway == "away" }),
+                      let home = competition.competitors.first(where: { $0.homeAway == "home" }) else { return nil }
+                return .init(id: event.id, awayTeam: away.team.abbreviation, homeTeam: home.team.abbreviation, startTime: event.date)
+            }
+            let day = DFSSlateDateScope.selectedDate!
+            publishedBoards = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: "CFB",
+                now: DFSSlateDateScope.day(day).addingTimeInterval(-1), session: session)
+            let ids = publishedBoards.reduce(into: Set<String>()) { ids, board in
+                if let games = board.gameIDs(in: schedule) { ids.formUnion(games) }
+            }
+            if !ids.isEmpty { events = events.filter { ids.contains($0.id) } }
+        }
         print("[MEM] CFB after events: \(MemoryFootprint.megabytes) MB (\(events.count) events)")
         guard !events.isEmpty else {
             throw NSError(domain: "NCAAFBDFS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No college football games found"])
@@ -297,8 +316,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         // plays once a day, and two same-time games never share a code).
         func dkMatches(_ game: DFSSlateGame, _ pair: (away: String, home: String, start: Date?)) -> Bool {
             func codesMatch(_ a: String, _ b: String) -> Bool {
-                let x = a.uppercased(), y = b.uppercased()
-                return x == y || x.hasPrefix(y) || y.hasPrefix(x)
+                DFSBoardTeamCodes.match(a, b, sport: "CFB")
             }
             let bothMatch = (codesMatch(game.awayTeam, pair.away) && codesMatch(game.homeTeam, pair.home))
                 || (codesMatch(game.awayTeam, pair.home) && codesMatch(game.homeTeam, pair.away))
@@ -309,7 +327,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             return abs(dkStart.timeIntervalSince(game.startTime)) < 300
         }
         func gamesIn(_ slate: RotoGrindersSalaryProvider.DKClassicSlate) -> [DFSSlateGame] {
-            includedGames.filter { g in slate.games.contains { dkMatches(g, $0) } }
+            if let published = publishedBoards.first(where: { $0.id == "CFB-" + slate.id }),
+               let ids = published.gameIDs(in: includedGames) { return includedGames.filter { ids.contains($0.id) } }
+            return includedGames.filter { g in slate.games.contains { dkMatches(g, $0) } }
         }
 
         var coveredGames: [DFSSlateGame] = []
@@ -517,7 +537,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     /// Prefers live events, then upcoming (nearest date first), then recent post.
     private func fetchNCAAFBEvents() async throws -> [NCAAFBScoreboardEvent] {
         if DFSSlateDateScope.isExplicit {
-            let data = try await DFSSlateDateScope.scoreboards(path: "football/college-football/scoreboard?groups=80&limit=1000", session: session)
+            let data = try await DFSSlateDateScope.scoreboards(path: "football/college-football/scoreboard?groups=80&limit=500", session: session)
             let events = try data.flatMap { try Self.cfbDecoder.decode(NCAAFBScoreboardResponse.self, from: $0).events }
             return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
                 .sorted { $0.date < $1.date }
@@ -534,7 +554,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         let scoreboards: [NCAAFBScoreboardResponse] = await withTaskGroup(of: NCAAFBScoreboardResponse?.self) { group in
             for dk in dateStrings {
                 group.addTask {
-                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=\(dk)&groups=80&limit=50") else { return nil }
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=\(dk)&groups=80&limit=500") else { return nil }
                     guard let (data, response) = try? await self.session.data(from: url),
                           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
                     return try? Self.cfbDecoder.decode(NCAAFBScoreboardResponse.self, from: data)

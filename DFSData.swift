@@ -2513,9 +2513,9 @@ actor RotoGrindersSalaryProvider {
     /// A master row alone is insufficient: its detail must contain player prices.
     func fetchUpcomingSlates(sport: String, now: Date = Date(), session: URLSession = .shared) async -> [DFSUpcomingSlate] {
         let code = sport.uppercased()
-        let pathSport = ["NCAAM": "cbb", "NASCAR": "nas"][code] ?? code.lowercased()
+        let pathSport = ["NCAAM": "cbb", "NASCAR": "nas", "PGA": "golf"][code] ?? code.lowercased()
         let today = DFSSlateDateScope.slateDay(now)
-        let master = await fetchSlateMaster(sport: pathSport, date: now.addingTimeInterval(-4 * 3600), session: session)
+        let master = await fetchSlateMaster(sport: pathSport, date: DFSSlateDateScope.pricingDate ?? now.addingTimeInterval(-4 * 3600), session: session)
         let startFormat = DateFormatter()
         startFormat.locale = Locale(identifier: "en_US_POSIX")
         startFormat.timeZone = TimeZone(identifier: "America/New_York")
@@ -2527,6 +2527,7 @@ actor RotoGrindersSalaryProvider {
         let individual = ["PGA", "UFC", "NASCAR"].contains(code)
         var result: [DFSUpcomingSlate] = []
         var competitionGames: [Date: [DFSSlateGame]] = [:]
+        var collegeSchedules: [Date: [DFSDatedGame]] = [:]
         // Only posted entries cause salary requests. Never probe 14 empty days.
         for (id, entry) in master.sorted(by: { $0.key < $1.key }) {
             guard ["classic", "showdown"].contains(entry.type ?? ""), entry.salaryCap == 50000,
@@ -2535,7 +2536,7 @@ actor RotoGrindersSalaryProvider {
             let single = entry.type == "showdown"
             if individual && single { continue }
             let name = entry.name ?? ""
-            let games: [DFSUpcomingSlate.Game] = (entry.games ?? []).compactMap { game in
+            var games: [DFSUpcomingSlate.Game] = (entry.games ?? []).compactMap { game in
                 guard let away = game.teamAwayHashtag, let home = game.teamHomeHashtag,
                       let raw = game.date, let date = gameFormat.date(from: raw) else { return nil }
                 return .init(away: away, home: home, start: date)
@@ -2557,6 +2558,37 @@ actor RotoGrindersSalaryProvider {
             }
             guard !Task.isCancelled else { return [] }
             let records = await fetchSlateDetail(slatePath: path, session: session)
+            if ["CFB", "NCAAM"].contains(code), let league = DFSSport(rawValue: code) {
+                // School codes differ heavily between DK and ESPN. Confirm
+                // both teams using the board's nicknames and exact kickoff,
+                // then carry ESPN's codes into provider/catalog matching.
+                let day = DFSSlateDateScope.slateDay(start)
+                if collegeSchedules[day] == nil {
+                    collegeSchedules[day] = (try? await DFSDatedGame.fetch(sport: league, date: day, session: session)) ?? []
+                }
+                let schedule = collegeSchedules[day] ?? []
+                var names: [String: String] = [:]
+                for row in records {
+                    for team in [row.schedule?.team_away, row.schedule?.team_home].compactMap({ $0 }) {
+                        if let code = team.hashtag, let name = team.name { names[code.uppercased()] = name }
+                    }
+                }
+                func same(_ published: String, _ actual: String, _ nickname: String) -> Bool {
+                    DFSBoardTeamCodes.match(published, actual, sport: code)
+                        || (names[published.uppercased()].map { !$0.isEmpty && $0.caseInsensitiveCompare(nickname) == .orderedSame } ?? false)
+                }
+                let resolved = games.compactMap { game -> DFSUpcomingSlate.Game? in
+                    let hits = schedule.filter { event in
+                        abs(event.startTime.timeIntervalSince(game.start)) < 300 &&
+                        ((same(game.away, event.awayTeam, event.awayTeamName) && same(game.home, event.homeTeam, event.homeTeamName)) ||
+                         (same(game.away, event.homeTeam, event.homeTeamName) && same(game.home, event.awayTeam, event.awayTeamName)))
+                    }
+                    guard hits.count == 1, let event = hits.first else { return nil }
+                    return .init(away: event.awayTeam, home: event.homeTeam, start: event.startTime)
+                }
+                guard resolved.count == games.count else { continue }
+                games = resolved
+            }
             let pricedNames = Set(records.compactMap { row -> String? in
                 guard let first = row.player?.first_name, let last = row.player?.last_name,
                       row.schedule?.salaries?.contains(where: { ($0.salary ?? 0) > 0 }) == true else { return nil }

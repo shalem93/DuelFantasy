@@ -147,7 +147,7 @@ struct DFSContestView: View {
 
     private var postedUpcomingSlates: [DFSUpcomingSlate] {
         DFSUpcomingSlate.visible(upcomingCatalog.slates[selectedSport.rawValue] ?? [], sport: selectedSport.rawValue,
-            loadedGames: selectedSportViewModel.slateGames, now: upcomingClock)
+            loadedGames: selectedSportViewModel.slateGames, loadedTournaments: selectedSportViewModel.availableTournaments, now: upcomingClock)
     }
     @State private var selectedTab: DFSTab = .today
     // Open on the highest-priority IN-SEASON sport (the off-season ones sort to
