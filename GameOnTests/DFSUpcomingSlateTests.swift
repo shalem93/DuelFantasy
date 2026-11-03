@@ -1,0 +1,146 @@
+import Foundation
+import Testing
+@testable import DuelFantasy
+
+@MainActor @Suite(.serialized)
+struct DFSUpcomingSlateTests {
+    private func date(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
+    private var now: Date { date("2099-01-07T17:00:00Z") }
+    private var tomorrow: Date { date("2099-01-09T00:00:00Z") }
+    private func posted(_ id: String = "posted", sport: String = "NBA", start: Date? = nil,
+                        single: Bool = false, games: [DFSUpcomingSlate.Game]? = nil) -> DFSUpcomingSlate {
+        .init(id: id, sport: sport, name: "Main", isSingleGame: single, start: start ?? tomorrow,
+              games: games ?? [.init(away: "A", home: "B", start: start ?? tomorrow), .init(away: "C", home: "D", start: start ?? tomorrow)], playerCount: 12)
+    }
+    private func game(_ id: String, away: String, home: String, start: Date? = nil) -> DFSSlateGame {
+        .init(id: id, awayTeam: away, homeTeam: home, startTime: start ?? tomorrow)
+    }
+
+    @Test func entryPointNeedsAnUnshownFuturePricedSlateForTheSelectedSport() {
+        let data = [posted(), posted("other-sport", sport: "NFL"), posted("today", start: now.addingTimeInterval(3600)), posted("past", start: now.addingTimeInterval(-86400))]
+        #expect(DFSUpcomingSlate.visible([], sport: "NBA", loadedGames: [], now: now).isEmpty)
+        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [], now: now).map(\.id) == ["posted"])
+        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [game("already-offered", away: "A", home: "B")], now: now).isEmpty)
+        #expect(DFSUpcomingSlate.visible(data, sport: "NHL", loadedGames: [], now: now).isEmpty)
+        #expect(DFSUpcomingSlate.visible(data, sport: "NBA", loadedGames: [], now: tomorrow).isEmpty)
+    }
+
+    @Test func fantasyDayBoundaryDoesNotExposeAnotherPastOrTodayDate() {
+        let start = date("2099-01-08T08:59:00Z") // 3:59 AM ET, still Jan 7's slate.
+        #expect(!posted(start: start).isUpcoming(at: now))
+        #expect(posted(start: start.addingTimeInterval(60)).isUpcoming(at: now))
+    }
+
+    @Test func metadataWithoutPlayerPricesNeverAdvertisesAnUpcomingContest() async {
+        let slates = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: "NBA", now: now, session: fixtureSession(empty: true))
+        #expect(slates.isEmpty)
+    }
+
+    @Test func discoveryOnlyKeepsFutureSupportedBoardsWithActualPrices() async throws {
+        let slates = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: "NBA", now: now, session: fixtureSession())
+        #expect(Set(slates.map(\.id)) == ["NBA-future-classic", "NBA-future-showdown"])
+        #expect(slates.allSatisfy { $0.isUpcoming(at: now) && $0.playerCount == 12 })
+        #expect(try #require(slates.first { $0.isSingleGame }).games.count == 1)
+        #expect(DFSSlateDateScope.selectedDate == nil)
+    }
+
+    @Test func sharedSoccerListingDoesNotAdvertiseAnotherCompetition() async {
+        let slates = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: "EPL", now: now, session: fixtureSession())
+        #expect(Set(slates.map(\.id)) == ["EPL-epl", "EPL-epl-single"])
+    }
+
+    @Test func publishedGameSetsControlWhichFormatsCanBeEntered() {
+        let games = [game("one", away: "A", home: "B"), game("two", away: "C", home: "D"), game("unpriced", away: "E", home: "F")]
+        func t(_ id: String, scope: [String]? = nil, single: String? = nil) -> DFSTournament {
+            .init(id: id, title: id, league: "NBA", entryCount: 2000, lineupSize: single == nil ? 8 : 6, salaryCap: 50000,
+                  isSingleGame: single != nil, tournamentType: single == nil ? .main : .singleGame, gameID: single, windowGameIDs: scope)
+        }
+        let tournaments = [t("main", scope: ["one", "two"]), t("wrong-main"), t("one", single: "one"), t("two", single: "two"), t("unpriced", single: "unpriced")]
+        let slate = DFSSlate(tournaments: tournaments, includedGames: games, players: [])
+        let single = posted("single", single: true, games: [.init(away: "A", home: "B", start: tomorrow)])
+        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [posted(), single]).map(\.id) == ["main", "one"])
+        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: []).isEmpty)
+        #expect(DFSUpcomingSlate.supportedTournaments(in: slate, published: [posted(sport: "NFL")]).isEmpty)
+    }
+
+    @Test func exactGameMatchingHandlesNeutralSitesButRejectsDifferentOrAmbiguousGames() {
+        let published = posted(games: [.init(away: "NU", home: "ALA", start: tomorrow)])
+        #expect(published.gameIDs(in: [game("neutral", away: "BAMA", home: "NW")]) == ["neutral"])
+        #expect(published.gameIDs(in: [game("wrong-opponent", away: "NU", home: "C")]) == nil)
+        #expect(published.gameIDs(in: [game("other-date", away: "NU", home: "ALA", start: tomorrow.addingTimeInterval(86400))]) == nil)
+        #expect(published.gameIDs(in: [game("a", away: "NU", home: "ALA"), game("b", away: "NU", home: "ALA")]) == nil)
+    }
+
+    @Test func advanceBoardCanBeReadFromTodaysListingWithoutBorrowingAnotherDatesPrices() async {
+        let future = date("2099-01-12T17:00:00Z")
+        let slates = await DFSSlateDateScope.$selectedDate.withValue(future) {
+            await RotoGrindersSalaryProvider.shared.fetchClassicSlates(sport: "nba", date: future, session: fixtureSession(advance: true))
+        }
+        #expect(slates.map(\.id) == ["advance"])
+        #expect(slates.first?.salaries.count == 12)
+    }
+
+    private func fixtureSession(empty: Bool = false, advance: Bool = false) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UpcomingSlateFixtureProtocol.self]
+        config.httpAdditionalHeaders = ["X-Empty-Prices": String(empty), "X-Advance-Listing": String(advance)]
+        return URLSession(configuration: config)
+    }
+}
+
+private final class UpcomingSlateFixtureProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let empty = request.value(forHTTPHeaderField: "X-Empty-Prices") == "true"
+        let advance = request.value(forHTTPHeaderField: "X-Advance-Listing") == "true"
+        var master: [String: Any] = [:]
+        func game(_ a: String, _ h: String, _ date: String = "2099-01-09 00:00:00") -> [String: Any] {
+            ["teamAwayHashtag": a, "teamHomeHashtag": h, "date": date]
+        }
+        func entry(_ id: String, _ type: String = "classic", _ start: String = "2099-01-08T19:00:00", games: [[String: Any]]? = nil, name: String = "Main") -> [String: Any] {
+            ["name": name, "type": type, "start": start, "salaryCap": 50000, "slate_path": "https://fixture.test/\(id).json", "games": games ?? [game("A", "B"), game("C", "D")]]
+        }
+        let object: Any
+        if url.path.hasSuffix("/scoreboard") {
+            let teams = url.path.contains("eng.1") ? [("A", "B"), ("C", "D")] : [("E", "F"), ("G", "H")]
+            object = ["events": teams.enumerated().map { index, pair in
+                ["id": "game-\(index)", "name": "\(pair.0) at \(pair.1)", "date": "2099-01-09T00:00:00Z", "status": ["type": ["state": "pre"]],
+                 "competitions": [["competitors": [["homeAway": "away", "team": ["abbreviation": pair.0]], ["homeAway": "home", "team": ["abbreviation": pair.1]]]]]] as [String: Any]
+            }]
+        } else if url.path.hasSuffix("-master.json") {
+            if advance {
+                if !url.path.contains("/2099/") {
+                    master["advance"] = entry("advance", "classic", "2099-01-12T19:00:00", games: [game("A", "B", "2099-01-13 00:00:00"), game("C", "D", "2099-01-13 00:00:00")])
+                    master["wrong-date"] = entry("wrong-date")
+                }
+            } else {
+                master = ["past": entry("past", "classic", "2099-01-06T19:00:00"), "today": entry("today", "classic", "2099-01-07T19:00:00"),
+                          "future-classic": entry("future-classic"), "future-showdown": entry("future-showdown", "showdown", games: [game("A", "B")]),
+                          "unpriced": entry("unpriced"), "pickem": entry("pickem", "pickem"),
+                          "mixed-days": entry("mixed-days", games: [game("A", "B"), game("C", "D", "2099-01-10 00:00:00")]),
+                          "one-game-classic": entry("one-game-classic", games: [game("A", "B")]),
+                          "epl": entry("epl", games: [game("A", "B"), game("C", "D")], name: "Future (EPL)"),
+                          "ucl": entry("ucl", games: [game("A", "B"), game("C", "D")], name: "Future (UCL)")]
+                if url.path.hasSuffix("soc-master.json") {
+                    master = ["epl": entry("epl", name: "Future (EPL)"),
+                              "epl-single": entry("epl-single", "showdown", games: [game("A", "B")], name: "A vs B"),
+                              "ucl": entry("ucl", games: [game("E", "F"), game("G", "H")], name: "Future (UCL)"),
+                              "mixed": entry("mixed", games: [game("A", "B"), game("E", "F")], name: "Interleague")]
+                } else { master.removeValue(forKey: "epl"); master.removeValue(forKey: "ucl") }
+            }
+            object = ["draftkings": master]
+        } else if empty || url.lastPathComponent == "unpriced.json" {
+            object = []
+        } else {
+            object = (1...12).map { i in ["player": ["first_name": "Test", "last_name": "Player \(i)"], "schedule": ["salaries": [["salary": 3000 + i * 100]]]] as [String: Any] }
+        }
+        let data = try! JSONSerialization.data(withJSONObject: object)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}

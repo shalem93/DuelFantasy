@@ -2486,6 +2486,68 @@ actor RotoGrindersSalaryProvider {
         let player_id: String?
     }
 
+    /// Discover future dates from posted boards, not a guessed calendar range.
+    /// A master row alone is insufficient: its detail must contain player prices.
+    func fetchUpcomingSlates(sport: String, now: Date = Date(), session: URLSession = .shared) async -> [DFSUpcomingSlate] {
+        let code = sport.uppercased()
+        let pathSport = ["NCAAM": "cbb", "NASCAR": "nas"][code] ?? code.lowercased()
+        let today = DFSSlateDateScope.slateDay(now)
+        let master = await fetchSlateMaster(sport: pathSport, date: now.addingTimeInterval(-4 * 3600), session: session)
+        let startFormat = DateFormatter()
+        startFormat.locale = Locale(identifier: "en_US_POSIX")
+        startFormat.timeZone = TimeZone(identifier: "America/New_York")
+        startFormat.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        let gameFormat = DateFormatter()
+        gameFormat.locale = Locale(identifier: "en_US_POSIX")
+        gameFormat.timeZone = TimeZone(secondsFromGMT: 0)
+        gameFormat.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let individual = ["PGA", "UFC", "NASCAR"].contains(code)
+        var result: [DFSUpcomingSlate] = []
+        var competitionGames: [Date: [DFSSlateGame]] = [:]
+        // Only posted entries cause salary requests. Never probe 14 empty days.
+        for (id, entry) in master.sorted(by: { $0.key < $1.key }) {
+            guard ["classic", "showdown"].contains(entry.type ?? ""), entry.salaryCap == 50000,
+                  let path = entry.slate_path, let rawStart = entry.start, let start = startFormat.date(from: rawStart),
+                  start > now, DFSSlateDateScope.slateDay(start) > today else { continue }
+            let single = entry.type == "showdown"
+            if individual && single { continue }
+            let name = entry.name ?? ""
+            let games: [DFSUpcomingSlate.Game] = (entry.games ?? []).compactMap { game in
+                guard let away = game.teamAwayHashtag, let home = game.teamHomeHashtag,
+                      let raw = game.date, let date = gameFormat.date(from: raw) else { return nil }
+                return .init(away: away, home: home, start: date)
+            }
+            if !individual {
+                guard games.count == entry.games?.count, single ? games.count == 1 : games.count >= 2,
+                      games.allSatisfy({ DFSSlateDateScope.slateDay($0.start) == DFSSlateDateScope.slateDay(start) && $0.start >= start.addingTimeInterval(-60) }) else { continue }
+            }
+            if ["EPL", "UCL", "WC"].contains(code), let league = DFSSport(rawValue: code) {
+                // Soccer's master mixes leagues; SG names have no league tag.
+                // Corroborate BOTH teams and kickoff against this competition.
+                let day = DFSSlateDateScope.slateDay(start)
+                if competitionGames[day] == nil {
+                    let schedule = (try? await DFSDatedGame.fetch(sport: league, date: day, session: session)) ?? []
+                    competitionGames[day] = schedule.map { .init(id: $0.id, awayTeam: $0.awayTeam, homeTeam: $0.homeTeam, startTime: $0.startTime, state: $0.state) }
+                }
+                let posted = DFSUpcomingSlate(id: id, sport: code, name: name, isSingleGame: single, start: start, games: games, playerCount: 0)
+                guard posted.gameIDs(in: competitionGames[day] ?? []) != nil else { continue }
+            }
+            guard !Task.isCancelled else { return [] }
+            let records = await fetchSlateDetail(slatePath: path, session: session)
+            let pricedNames = Set(records.compactMap { row -> String? in
+                guard let first = row.player?.first_name, let last = row.player?.last_name,
+                      row.schedule?.salaries?.contains(where: { ($0.salary ?? 0) > 0 }) == true else { return nil }
+                let key = Self.normalizeName("\(first) \(last)")
+                return key.isEmpty ? nil : key
+            })
+            let minimum = single || individual ? 6 : ["NBA": 8, "WNBA": 6, "NCAAM": 8, "NFL": 9, "CFB": 8, "MLB": 10, "NHL": 9][code] ?? 8
+            guard pricedNames.count >= minimum else { continue }
+            result.append(.init(id: "\(code)-\(id)", sport: code, name: name, isSingleGame: single,
+                                start: start, games: games, playerCount: pricedNames.count))
+        }
+        return result.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+    }
+
     /// Fetch the master slate index for a sport on a date. Keys are RG
     /// slate IDs, values describe the slate (name, type, games, path).
     /// RG's day file lists UPCOMING slates by their own dates, but the file
@@ -2494,8 +2556,12 @@ actor RotoGrindersSalaryProvider {
     /// showdown and classic — the NFL tab went blank on "Waiting for salary
     /// data". Walk back up to two days for a file with DraftKings slates.
     private func fetchSlateMaster(sport: String, date: Date, session: URLSession = .shared) async -> [String: RGSlateMasterEntry] {
-        for daysBack in 0...2 {
-            let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysBack, to: date) ?? date
+        var dates = (0...2).map { Calendar(identifier: .gregorian).date(byAdding: .day, value: -$0, to: date) ?? date }
+        if DFSSlateDateScope.isExplicit {
+            let listingDate = Date().addingTimeInterval(-4 * 3600)
+            if !dates.contains(where: { Self.dateKeyStatic(for: $0) == Self.dateKeyStatic(for: listingDate) }) { dates.append(listingDate) }
+        }
+        for (daysBack, day) in dates.enumerated() {
             var master = await fetchSlateMasterFile(sport: sport, date: day, session: session)
             if DFSSlateDateScope.isExplicit && sport != "pga" {
                 master = master.filter { _, entry in
@@ -2503,7 +2569,7 @@ actor RotoGrindersSalaryProvider {
                 }
             }
             if !master.isEmpty {
-                if daysBack > 0 { print("[LineupHQ-Slate] \(sport): using the \(daysBack)-day-old master (today's has no DraftKings slates)") }
+                if daysBack > 0 { print("[LineupHQ-Slate] \(sport): using an alternate published listing") }
                 return master
             }
         }

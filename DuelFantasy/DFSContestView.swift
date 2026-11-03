@@ -1,6 +1,6 @@
 import SwiftUI
 
-    enum DFSSport: String, CaseIterable {
+    enum DFSSport: String, CaseIterable, Sendable {
         case nba = "NBA"
         case nhl = "NHL"
         case mlb = "MLB"
@@ -141,6 +141,13 @@ struct DFSContestView: View {
     @State private var showUpcomingEditor = false
     @State private var upcomingEditError: String?
     @State private var isRefreshingMyContests = false
+    @State private var upcomingCatalog = DFSUpcomingCatalog()
+    @State private var upcomingClock = Date()
+
+    private var postedUpcomingSlates: [DFSUpcomingSlate] {
+        DFSUpcomingSlate.visible(upcomingCatalog.slates[selectedSport.rawValue] ?? [], sport: selectedSport.rawValue,
+            loadedGames: selectedSportViewModel.slateGames, now: upcomingClock)
+    }
     @State private var selectedTab: DFSTab = .today
     // Open on the highest-priority IN-SEASON sport (the off-season ones sort to
     // the back), so the tab never lands on a dead pill like NBA in June showing
@@ -301,28 +308,27 @@ struct DFSContestView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 4)
 
-                    NavigationLink {
-                        DFSSlateDateBrowser(sources: [viewModel, nhlViewModel, mlbViewModel,
-                            pgaViewModel, eplViewModel, uclViewModel, wcViewModel, ufcViewModel,
-                            nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel, nascarViewModel],
-                            initialSport: selectedSport)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "calendar")
-                            Text("Browse slate dates").fontWeight(.semibold)
-                            Spacer()
-                            Text("Recent & upcoming").font(.caption).foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    if !postedUpcomingSlates.isEmpty {
+                        NavigationLink {
+                            DFSUpcomingContestsView(source: selectedSportViewModel, catalog: upcomingCatalog)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "calendar.badge.plus")
+                                Text("Upcoming contests").fontWeight(.semibold)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(DuelStyle.purple)
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(DuelStyle.border))
                         }
-                        .font(.subheadline)
-                        .foregroundStyle(DuelStyle.purple)
-                        .padding(.horizontal, 14).padding(.vertical, 12)
-                        .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(DuelStyle.border))
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("dfs-upcoming-contests")
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
 
                     // Keep the inline invitation relevant to this sport.
                     // The toolbar inbox always includes every sport.
@@ -451,6 +457,8 @@ struct DFSContestView: View {
                                 await nascarViewModel.loadSlate(force: true)
                                 await nascarViewModel.refreshLive()
                             }
+                            upcomingClock = Date()
+                            await upcomingCatalog.refresh(sport: selectedSport.rawValue, force: true)
                             // Retry settlement for ended-but-unsettled contests
                             // across ALL sports. Settlement otherwise only runs
                             // once on cold launch — so a contest whose games
@@ -502,6 +510,15 @@ struct DFSContestView: View {
                         Button("Done") { showInviteInbox = false }
                     }
                 }
+            }
+        }
+        .task(id: "upcoming-\(selectedSport.rawValue)-\(selectedTab.rawValue)") {
+            guard selectedTab == .today else { return }
+            await selectedSportViewModel.loadSlateIfNeeded()
+            while !Task.isCancelled {
+                upcomingClock = Date()
+                if scenePhase == .active { await upcomingCatalog.refresh(sport: selectedSport.rawValue) }
+                do { try await Task.sleep(for: .seconds(60)) } catch { break }
             }
         }
         .onChange(of: soccerCompetitions, initial: true) { _, choices in

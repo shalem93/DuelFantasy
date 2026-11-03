@@ -1,12 +1,14 @@
 import Foundation
 
-/// Historical discovery is read-only: no roster reconstruction, bot generation,
-/// canonical salary writes or settlement. Results use the existing archive route.
+/// Schedule discovery is read-only: no roster reconstruction, bot generation,
+/// canonical salary writes or settlement.
 nonisolated struct DFSDatedGame: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let startTime: Date
     let state: String
+    var awayTeam: String = ""
+    var homeTeam: String = ""
 
     private struct Scoreboard: Decodable { let events: [Event] }
     private struct Event: Decodable {
@@ -19,7 +21,9 @@ nonisolated struct DFSDatedGame: Identifiable, Equatable, Sendable {
     }
     private struct Status: Decodable { let type: State }
     private struct State: Decodable { let state: String? }
-    private struct Competition: Decodable { let status: Status? }
+    private struct Competition: Decodable { let status: Status?; let competitors: [Competitor]? }
+    private struct Competitor: Decodable { let homeAway: String?; let team: Team? }
+    private struct Team: Decodable { let abbreviation: String? }
 
     static func decode(_ data: [Data], isGolf: Bool) throws -> [Self] {
         let events = try data.flatMap { try JSONDecoder().decode(Scoreboard.self, from: $0).events }
@@ -30,7 +34,10 @@ nonisolated struct DFSDatedGame: Identifiable, Equatable, Sendable {
             guard isGolf ? DFSSlateDateScope.containsEvent(start: start, end: end) : DFSSlateDateScope.contains(start) else { return nil }
             let states = event.competitions?.compactMap { $0.status?.type.state } ?? []
             let state = event.status?.type.state ?? (states.contains("in") ? "in" : states.first ?? "post")
-            return Self(id: event.id, title: event.name, startTime: start, state: state)
+            let teams = event.competitions?.first?.competitors ?? []
+            return Self(id: event.id, title: event.name, startTime: start, state: state,
+                awayTeam: teams.first { $0.homeAway == "away" }?.team?.abbreviation ?? "",
+                homeTeam: teams.first { $0.homeAway == "home" }?.team?.abbreviation ?? "")
         }.sorted { $0.startTime < $1.startTime }
     }
 
