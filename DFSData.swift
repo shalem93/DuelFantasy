@@ -2526,6 +2526,7 @@ actor RotoGrindersSalaryProvider {
         gameFormat.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let individual = ["PGA", "UFC", "NASCAR"].contains(code)
         var result: [DFSUpcomingSlate] = []
+        var candidates: [(id: String, path: String, name: String, start: Date, single: Bool, games: [DFSUpcomingSlate.Game])] = []
         var competitionGames: [Date: [DFSSlateGame]] = [:]
         var collegeSchedules: [Date: [DFSDatedGame]] = [:]
         // Only posted entries cause salary requests. Never probe 14 empty days.
@@ -2536,7 +2537,7 @@ actor RotoGrindersSalaryProvider {
             let single = entry.type == "showdown"
             if individual && single { continue }
             let name = entry.name ?? ""
-            var games: [DFSUpcomingSlate.Game] = (entry.games ?? []).compactMap { game in
+            let games: [DFSUpcomingSlate.Game] = (entry.games ?? []).compactMap { game in
                 guard let away = game.teamAwayHashtag, let home = game.teamHomeHashtag,
                       let raw = game.date, let date = gameFormat.date(from: raw) else { return nil }
                 return .init(away: away, home: home, start: date)
@@ -2556,8 +2557,35 @@ actor RotoGrindersSalaryProvider {
                 let posted = DFSUpcomingSlate(id: id, sport: code, name: name, isSingleGame: single, start: start, games: games, playerCount: 0)
                 guard posted.gameIDs(in: competitionGames[day] ?? []) != nil else { continue }
             }
+            candidates.append((id, path, name, start, single, games))
+        }
+        // Salary boards are independent. Keep four requests in flight instead
+        // of adding every board's network latency together, and read shared
+        // detail paths only once. The same eligibility checks still gate them.
+        let paths = Array(Set(candidates.map(\.path))).sorted()
+        let recordsByPath = await withTaskGroup(of: (String, [RGSlateDetailRecord]).self,
+                                               returning: [String: [RGSlateDetailRecord]].self) { group in
+            var pending = paths.makeIterator()
+            for _ in 0..<4 {
+                if let path = pending.next() {
+                    group.addTask { (path, await self.fetchSlateDetail(slatePath: path, session: session)) }
+                }
+            }
+            var records: [String: [RGSlateDetailRecord]] = [:]
+            for await (path, detail) in group {
+                guard !Task.isCancelled else { group.cancelAll(); break }
+                records[path] = detail
+                if let next = pending.next() {
+                    group.addTask { (next, await self.fetchSlateDetail(slatePath: next, session: session)) }
+                }
+            }
+            return records
+        }
+        for candidate in candidates {
             guard !Task.isCancelled else { return [] }
-            let records = await fetchSlateDetail(slatePath: path, session: session)
+            let (id, path, name, start, single, publishedGames) = candidate
+            var games = publishedGames
+            let records = recordsByPath[path] ?? []
             if ["CFB", "NCAAM"].contains(code), let league = DFSSport(rawValue: code) {
                 // School codes differ heavily between DK and ESPN. Confirm
                 // both teams using the board's nicknames and exact kickoff,

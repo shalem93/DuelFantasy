@@ -110,6 +110,58 @@ struct DFSUpcomingSlateTests {
         #expect(DFSSlateDateScope.selectedDate == nil)
     }
 
+    @Test func nearestValidatedDateAppearsBeforeLaterDatesFinishLoading() async {
+        let first = posted("nearest")
+        let later = posted("later", start: tomorrow.addingTimeInterval(86400))
+        let catalog = DFSUpcomingCatalog { _ in [later, first] }
+        await catalog.refresh(sport: "NBA", now: now) { day in
+            if day == later.day {
+                // This later provider has only just started. Navigation to the
+                // nearer date must already have a complete, playable snapshot.
+                #expect(catalog.slates["NBA"]?.map(\.id) == [first.id])
+                #expect(catalog.slate(sport: "NBA", day: first.day, now: now)?.players.count == 8)
+                #expect(catalog.slate(sport: "NBA", day: later.day, now: now) == nil)
+            }
+            return playableSlate(start: day == first.day ? first.start : later.start)
+        }
+        #expect(Set(catalog.slates["NBA"]?.map(\.id) ?? []) == [first.id, later.id])
+    }
+
+    @Test func interruptedDiscoveryKeepsReadyDatesAndRetriesWithoutTheFiveMinuteWait() async {
+        let first = posted("nearest")
+        let later = posted("later", start: tomorrow.addingTimeInterval(86400))
+        let catalog = DFSUpcomingCatalog { _ in [first, later] }
+        let interrupted = Task { @MainActor in
+            await catalog.refresh(sport: "NBA", now: now) { day in
+                if day == later.day {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    throw CancellationError()
+                }
+                return playableSlate()
+            }
+        }
+        await interrupted.value
+        #expect(catalog.slates["NBA"]?.map(\.id) == [first.id])
+        var retried = false
+        await catalog.refresh(sport: "NBA", now: now.addingTimeInterval(1)) { day in
+            retried = true
+            return playableSlate(start: day == first.day ? first.start : later.start)
+        }
+        #expect(retried)
+        #expect(Set(catalog.slates["NBA"]?.map(\.id) ?? []) == [first.id, later.id])
+    }
+
+    @Test func independentSalaryBoardsLoadConcurrentlyWithoutAnUnboundedBurst() async {
+        UpcomingDiscoveryConcurrencyProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UpcomingDiscoveryConcurrencyProtocol.self]
+        let slates = await RotoGrindersSalaryProvider.shared.fetchUpcomingSlates(sport: "NBA", now: now, session: URLSession(configuration: config))
+        #expect(slates.count == 8)
+        let counts = UpcomingDiscoveryConcurrencyProtocol.counts()
+        #expect(counts.requests == 8)
+        #expect(counts.peak > 1 && counts.peak <= 4)
+    }
+
     @Test func withdrawnOrUnbuildableBoardIsRemovedOnRefresh() async {
         let board = posted()
         let catalog = DFSUpcomingCatalog { _ in [board] }
@@ -188,8 +240,8 @@ struct DFSUpcomingSlateTests {
         #expect(wrong.gameIDs(in: games) == nil)
     }
 
-    private func playableSlate() -> DFSSlate {
-        let games = [game("one", away: "A", home: "B"), game("two", away: "C", home: "D")]
+    private func playableSlate(start: Date? = nil) -> DFSSlate {
+        let games = [game("one", away: "A", home: "B", start: start), game("two", away: "C", home: "D", start: start)]
         return DFSSlate(tournament: .init(id: "main", title: "Main", league: "NBA", entryCount: 2000, lineupSize: 8, salaryCap: 50000), includedGames: games,
             players: (1...8).map { .init(id: "p\($0)", name: "Player \($0)", team: "A", position: "PG", salary: 4000, projectedPoints: 20, gameID: "one") })
     }
@@ -255,6 +307,47 @@ private final class UpcomingSlateFixtureProtocol: URLProtocol, @unchecked Sendab
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Delay only board details to expose actual simultaneous URL requests, without
+/// relying on an elapsed-time threshold or hitting external services.
+private final class UpcomingDiscoveryConcurrencyProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var active = 0
+    nonisolated(unsafe) private static var peak = 0
+    nonisolated(unsafe) private static var requests = 0
+
+    static func reset() { lock.withLock { active = 0; peak = 0; requests = 0 } }
+    static func counts() -> (requests: Int, peak: Int) { lock.withLock { (requests, peak) } }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let object: Any
+        let detail = request.url!.pathExtension == "json" && !request.url!.path.hasSuffix("-master.json")
+        if detail {
+            Self.lock.withLock { Self.active += 1; Self.requests += 1; Self.peak = max(Self.peak, Self.active) }
+            object = (1...12).map { ["player": ["first_name": "Player", "last_name": "\($0)"],
+                                     "schedule": ["salaries": [["salary": 4000]]]] as [String: Any] }
+        } else {
+            let boards = Dictionary(uniqueKeysWithValues: (1...8).map { index in
+                ("board-\(index)", ["name": "Main", "type": "classic", "salaryCap": 50000,
+                    "start": "2099-01-08T19:00:00", "slate_path": "https://fixture.test/board-\(index).json",
+                    "games": [["teamAwayHashtag": "A", "teamHomeHashtag": "B", "date": "2099-01-09 00:00:00"],
+                              ["teamAwayHashtag": "C", "teamHomeHashtag": "D", "date": "2099-01-09 00:00:00"]]] as [String: Any])
+            })
+            object = ["draftkings": boards]
+        }
+        let data = try! JSONSerialization.data(withJSONObject: object)
+        let respond: @Sendable () -> Void = { [self] in
+            if detail { Self.lock.withLock { Self.active -= 1 } }
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if detail { DispatchQueue.global().asyncAfter(deadline: .now() + 0.05, execute: respond) }
+        else { respond() }
     }
     override func stopLoading() {}
 }

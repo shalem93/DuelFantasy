@@ -515,7 +515,8 @@ struct DFSContestView: View {
         }
         .task(id: "upcoming-\(selectedSport.rawValue)-\(selectedTab.rawValue)") {
             guard selectedTab == .today else { return }
-            await selectedSportViewModel.loadSlateIfNeeded()
+            // Discovery uses its own date-scoped provider; today's slate load
+            // already runs independently and must not delay the upcoming link.
             while !Task.isCancelled {
                 upcomingClock = Date()
                 if scenePhase == .active { await upcomingCatalog.refresh(source: selectedSportViewModel) }

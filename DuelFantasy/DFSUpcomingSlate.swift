@@ -175,34 +175,53 @@ final class DFSUpcomingCatalog {
         let revision = UUID()
         revisions[sport] = revision
         checkedAt[sport] = now
+        defer {
+            // A tab switch can interrupt validation halfway through. Retain
+            // completed dates, but allow an immediate retry for the rest.
+            if Task.isCancelled, revisions[sport] == revision { checkedAt[sport] = nil }
+        }
         let posted = await discover(sport).filter { $0.sport == sport && $0.isUpcoming(at: now) }
+        guard !Task.isCancelled, revisions[sport] == revision else { return }
+        let previous = prepared[sport] ?? [:]
         var ready: [Date: DFSSlate] = [:]
         var available: [DFSUpcomingSlate] = []
+        // Keep already validated, still-posted dates visible during a refresh.
+        // Withdrawn boards disappear as soon as the new listing arrives.
+        for (day, slate) in previous {
+            let boards = posted.filter { $0.day == day }
+            if let supported = Self.prepare(slate, published: boards, now: now) {
+                ready[day] = supported
+                available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
+            }
+        }
+        prepared[sport] = ready
+        slates[sport] = available
         for day in Set(posted.map(\.day)).sorted() {
             guard !Task.isCancelled, revisions[sport] == revision else { return }
             let boards = posted.filter { $0.day == day }
+            let supported: DFSSlate?
             do {
                 let loaded = try await load(day)
-                guard let supported = Self.prepare(loaded, published: boards, now: now) else { continue }
-                ready[day] = supported
-                available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
+                supported = Self.prepare(loaded, published: boards, now: now)
             } catch {
                 // A posted board is not an offer until the app can build it.
                 print("[DFS-Upcoming] \(sport) \(DFSSlateDateScope.key(day)) unavailable: \(error.localizedDescription)")
                 let transient: Set<URLError.Code> = [.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet]
-                if let urlError = error as? URLError, transient.contains(urlError.code),
-                   let previous = prepared[sport]?[day], let supported = Self.prepare(previous, published: boards, now: now) {
-                    ready[day] = supported
-                    available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
-                }
+                if let urlError = error as? URLError, transient.contains(urlError.code), let cached = previous[day] {
+                    supported = Self.prepare(cached, published: boards, now: now)
+                } else { supported = nil }
             }
+            guard !Task.isCancelled, revisions[sport] == revision else { return }
+            ready[day] = supported
+            available.removeAll { $0.day == day }
+            if let supported {
+                available += boards.filter { !DFSUpcomingSlate.supportedTournaments(in: supported, published: [$0]).isEmpty }
+            }
+            // Publish each playable date immediately. A slow later date must
+            // not hold the button (or the nearest contests) off screen.
+            prepared[sport] = ready
+            slates[sport] = available
         }
-        guard !Task.isCancelled, revisions[sport] == revision else {
-            if revisions[sport] == revision { checkedAt[sport] = nil }
-            return
-        }
-        prepared[sport] = ready
-        slates[sport] = available
     }
 
     private static func prepare(_ slate: DFSSlate, published: [DFSUpcomingSlate], now: Date) -> DFSSlate? {
