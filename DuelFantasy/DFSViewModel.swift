@@ -4826,7 +4826,7 @@ final class DFSViewModel {
         }
     }
 
-    private var supportsRecentContestRecovery: Bool { isSoccer || sport == "NFL" || sport == "CFB" }
+    private var supportsRecentContestRecovery: Bool { isSoccer || sport == "NFL" || sport == "CFB" || sport == "NCAAM" }
     private var isRecoveringRecentContests = false
     private var lastRecentRecovery = Date.distantPast
 
@@ -4887,10 +4887,87 @@ final class DFSViewModel {
 
     func openContest(tournamentID: String?, lineupNumber: Int?) async {
         if let tournamentID { selectTournament(tournamentID, lineupNumber: lineupNumber ?? 1) }
+        // A finished college contest needs its saved scope and public box
+        // scores, not tomorrow's salary board before it can show results.
+        if sport == "NCAAM", let target = tournament,
+           !SoccerContestScope.isLoaded(target, in: slateGames),
+           let entry = userEntryRecords[target.id]?.first {
+            try? await recoverRecentContest(entry)
+            if isTournamentFinished(target.id) { return }
+        }
         await loadSlateIfNeeded()
         guard !Task.isCancelled else { return }
         if let tournamentID { selectTournament(tournamentID, lineupNumber: lineupNumber ?? 1) }
         await refreshLive()
+    }
+
+    /// Update the cards from public scoring without loading salaries, building
+    /// bot fields, changing selection, or waiting for settlement/history I/O.
+    func refreshMyContestScores() async {
+        let viewer = userID
+        let gamesAtStart = slateGames
+        let targets = tournaments.filter {
+            enteredTournamentIDs.contains($0.id) && !isTournamentFinished($0.id) && isTournamentLocked($0)
+        }
+        var gamesByID: [String: DFSSlateGame] = [:]
+        var scored: [DFSTournament] = []
+        for target in targets {
+            let scoped: [DFSSlateGame]
+            if Self.embeddedSlateDay(from: target.id) != nil {
+                // A newly loaded tomorrow slate cannot score tonight's entry.
+                scoped = SoccerContestScope.games(for: target, in: gamesAtStart)
+            } else if let id = target.gameID {
+                scoped = gamesAtStart.filter { $0.id == id }
+            } else { scoped = gamesAtStart }
+            guard !scoped.isEmpty else { continue }
+            scored.append(target)
+            for game in scoped { gamesByID[game.id] = game }
+        }
+        guard let first = scored.first, !gamesByID.isEmpty else { return }
+        let games = gamesByID.values.sorted { $0.id < $1.id }
+        let provider = scoringProvider
+        guard let fetched = try? await withDFSTimeout(seconds: 15, operation: {
+            try await provider.fetchScoreSnapshot(for: games)
+        }), !Task.isCancelled, userID == viewer, slateGames == gamesAtStart else { return }
+        let snapshot = correctMLBTwoWaySnapshot(fetched)
+        guard !snapshot.playerFantasyPoints.isEmpty else { return }
+        livePlayerPoints.merge(snapshot.playerFantasyPoints) { _, new in new }
+        livePlayerPointsSlatePrefix = sportDatePrefix(from: first.id)
+        livePlayerStats.merge(snapshot.playerLiveStats) { _, new in new }
+        liveGameInfo.merge(snapshot.gameLiveInfo) { _, new in new }
+        for target in scored {
+            let isActive = activeTournamentID == target.id && fieldMatchesActiveTournament
+            let cached = liveContestCache[target.id]
+            let field = isActive ? fieldEntries : (cached?.fieldEntries ?? [])
+            guard !field.isEmpty else { continue }
+            let byID = Dictionary(computePool(for: target).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let leaderboard = await Task.detached(priority: .userInitiated) {
+                DFSEngine.computeLeaderboard(fieldEntries: field, playersByID: byID,
+                    scoreSnapshot: snapshot, isSingleGame: target.isSingleGame)
+            }.value
+            guard !Task.isCancelled, userID == viewer, slateGames == gamesAtStart else { return }
+            // Field preparation may have published a larger batch while the
+            // leaderboard computed. Keep that newer field and its metadata.
+            let currentCache = liveContestCache[target.id]
+            guard (activeTournamentID == target.id && fieldEntries == field)
+                || currentCache?.fieldEntries == field else { continue }
+            if let currentCache, currentCache.fieldEntries == field {
+                liveContestCache[target.id] = LiveContestCache(fieldEntries: currentCache.fieldEntries,
+                    leaderboard: leaderboard, remoteEntries: currentCache.remoteEntries,
+                    profileNames: currentCache.profileNames, fieldGenerated: currentCache.fieldGenerated)
+            }
+            // Navigation can change during scoring. Never publish another
+            // contest's standings over the currently open detail.
+            if isActive, activeTournamentID == target.id, fieldEntries == field { leaderboardEntries = leaderboard }
+            for entry in userEntryRecords[target.id] ?? [] {
+                guard entry.lineupPlayerIDs.allSatisfy({ snapshot.playerFantasyPoints[$0] != nil }) else { continue }
+                let total = entry.lineupPlayerIDs.enumerated().reduce(0.0) { sum, pick in
+                    sum + (snapshot.playerFantasyPoints[pick.element] ?? 0) * (target.isSingleGame && pick.offset == 0 ? 1.5 : 1)
+                }
+                publishLiveRank(key: "\(target.id)-\(entry.lineupNumber ?? 1)", userTotal: total,
+                    leaderboard: leaderboard, entryCount: target.entryCount)
+            }
+        }
     }
 
     func refreshLive() async {
@@ -5150,6 +5227,10 @@ final class DFSViewModel {
             print("[DFS-\(sport)] refreshLive: slate not loaded yet (pool \(activePlayers.count)) — showing saved field, deferring validation/scoring for \(tournament.id)")
             return
         }
+
+        // Fetch points alongside field preparation. A slow score request must
+        // not prevent the first real standings batch from appearing either.
+        async let earlyScores: Void = refreshMyContestScores()
 
         // NHL: pick up starting-goalie announcements that landed after the
         // slate loaded (throttled; no-op for other sports / once marked).
@@ -6246,6 +6327,7 @@ final class DFSViewModel {
             if ProcessInfo.processInfo.environment["DF_DEBUG_OPENTIME"] == "1" { print(String(format: "[OPEN-DBG]   instant leaderboard (%d rows) +%.2fs", leaderboardEntries.count, Date().timeIntervalSince(dbgStart))) }
         }
         
+        await earlyScores
         let snapshot: DFSScoreSnapshot
         var scoringGamesUsed: [DFSSlateGame] = []
         do {
@@ -10311,7 +10393,7 @@ final class DFSViewModel {
         // settlement we need the specific past card by date.
         // NASCAR is athlete-based too (one race event, ~40 drivers).
         let allPastSlateGames: [DFSSlateGame]
-        if isFootballTournament, let gameID = singleGameID {
+        if (isFootballTournament || sportPrefix == "ncaam"), let gameID = singleGameID {
             // College scoreboards can omit finished games or roll to next week.
             // Query the embedded event directly; only its complete final SUMMARY
             // below authorizes settlement, never this placeholder's status.
@@ -10385,9 +10467,12 @@ final class DFSViewModel {
         // scope to their one game above.
         var gatedGames = pastSlateGames
         var missingWindowGames = 0
+        let scopeRecord: DFSTournamentRecord?
+        if isSingleGameTournament { scopeRecord = nil }
+        else { scopeRecord = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token) }
         if !isSingleGameTournament,
-           let rec = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token),
-           let windowIDs = rec.windowGameIDs, !windowIDs.isEmpty {
+           let windowIDs = scopeRecord?.windowGameIDs ?? tournaments.first(where: { $0.id == tournamentID })?.windowGameIDs,
+           !windowIDs.isEmpty {
             let scoped = pastSlateGames.filter { Set(windowIDs).contains($0.id) }
             // Every window game must be PRESENT and final — a window game
             // the day's scoreboard didn't return must not read as "done".
@@ -10395,7 +10480,7 @@ final class DFSViewModel {
             if !scoped.isEmpty { gatedGames = scoped }
         }
         let allFinal = missingWindowGames == 0 && gatedGames.allSatisfy { $0.state == "post" }
-        guard allFinal || (isFootballTournament && singleGameID != nil) else {
+        guard allFinal || ((isFootballTournament || sportPrefix == "ncaam") && singleGameID != nil) else {
             print("[DFS-settle] \(tournamentID): \(gatedGames.count) contest games for \(dateString) but states=\(gatedGames.map { $0.state }) — not all final, skipping")
             return nil
         }
@@ -10424,9 +10509,9 @@ final class DFSViewModel {
         // Soccer and football need a complete final snapshot for this contest. A
         // failed summary is missing data, never a zero-point/DNP result.
         let isSoccerTournament = ["epl", "ucl", "wc"].contains(sportPrefix)
-        let scoringGames = (isSoccerTournament || isFootballTournament) ? gatedGames : pastSlateGames
+        let scoringGames = (isSoccerTournament || isFootballTournament || sportPrefix == "ncaam") ? gatedGames : pastSlateGames
         guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: scoringGames) else { return nil }
-        if isSoccerTournament || isFootballTournament, !snapshot.allGamesFinal { return nil }
+        if isSoccerTournament || isFootballTournament || sportPrefix == "ncaam", !snapshot.allGamesFinal { return nil }
 
         // Build a map of all players with their names, scores, and positions
         struct PlayerInfo {

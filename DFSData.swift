@@ -5735,7 +5735,7 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
 
     @concurrent func fetchScoreSnapshot(for games: [DFSSlateGame]) async throws -> DFSScoreSnapshot {
         let gameIDs = Set(games.map { $0.id })
-        if let cached = LiveScoreCache.shared.get(gameIDs: gameIDs) {
+        if session === URLSession.shared, let cached = LiveScoreCache.shared.get(gameIDs: gameIDs) {
             return cached
         }
 
@@ -5760,7 +5760,7 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
                         gameID: game.id,
                         gameInfo: gameInfo,
                         playerResults: playerResults,
-                        isFinal: state == "post"
+                        isFinal: state == "post" && self.hasCompleteBoxScore(payload)
                     )
                 }
             }
@@ -5777,7 +5777,6 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
         var gameLiveInfoByID: [String: DFSGameLiveInfo] = [:]
 
         let fetchedGameIDs = Set(results.map { $0.gameID })
-        let failedGames = games.filter { !fetchedGameIDs.contains($0.id) }
         var allFetchedAreFinal = true
 
         for result in results {
@@ -5791,14 +5790,9 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
             }
         }
 
-        // A game we couldn't fetch is NOT assumed done unless its start is long
-        // past (a broken/stale event). ESPN endpoints 404 for games that haven't
-        // started, so a staggered slate's late game must keep the slate LIVE
-        // until it actually finishes rather than be tolerated as a failed fetch
-        // (which would settle the contest before the late game is played).
-        let staleFetchCutoff: TimeInterval = 8 * 3600
-        let unfetchedStillPending = failedGames.contains { Date().timeIntervalSince($0.startTime) < staleFetchCutoff }
-        let allGamesFinal = allFetchedAreFinal && !results.isEmpty && !unfetchedStillPending
+        // A final header alone is insufficient. Every game in this exact
+        // contest must return complete player stats before settlement.
+        let allGamesFinal = !games.isEmpty && fetchedGameIDs == gameIDs && allFetchedAreFinal
 
         let snapshot = DFSScoreSnapshot(
             playerFantasyPoints: pointsByPlayerID,
@@ -5806,8 +5800,25 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
             gameLiveInfo: gameLiveInfoByID,
             allGamesFinal: allGamesFinal
         )
-        LiveScoreCache.shared.set(snapshot, gameIDs: gameIDs)
+        if session === URLSession.shared { LiveScoreCache.shared.set(snapshot, gameIDs: gameIDs) }
         return snapshot
+    }
+
+    nonisolated private func hasCompleteBoxScore(_ payload: [String: Any]) -> Bool {
+        guard let box = payload["boxscore"] as? [String: Any],
+              let teams = box["players"] as? [[String: Any]], teams.count == 2 else { return false }
+        return teams.allSatisfy { team in
+            (team["statistics"] as? [[String: Any]] ?? []).contains { group in
+                guard let labels = group["labels"] as? [String],
+                      ["PTS", "REB", "AST", "STL", "BLK", "TO", "3PT"].allSatisfy(labels.contains),
+                      let athletes = group["athletes"] as? [[String: Any]] else { return false }
+                return athletes.contains { athlete in
+                    guard let stats = athlete["stats"] as? [String], stats.count == labels.count,
+                          let index = labels.firstIndex(of: "PTS") else { return false }
+                    return Double(stats[index]) != nil
+                }
+            }
+        }
     }
 
     nonisolated private func extractState(fromSummaryPayload payload: [String: Any]) -> String? {
@@ -5828,6 +5839,8 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
         var clock = "0:00"
         var period = 1
         var state = "pre"
+        var awayTeam = game.awayTeam
+        var homeTeam = game.homeTeam
 
         if let header = payload["header"] as? [String: Any],
            let competitions = header["competitions"] as? [[String: Any]],
@@ -5848,16 +5861,17 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
                 for competitor in competitors {
                     let score = Int(competitor["score"] as? String ?? "0") ?? 0
                     let homeAway = competitor["homeAway"] as? String ?? ""
-                    if homeAway == "home" { homeScore = score }
-                    else { awayScore = score }
+                    let team = competitor["team"] as? [String: Any]
+                    if homeAway == "home" { homeScore = score; homeTeam = team?["abbreviation"] as? String ?? homeTeam }
+                    else { awayScore = score; awayTeam = team?["abbreviation"] as? String ?? awayTeam }
                 }
             }
         }
 
         return DFSGameLiveInfo(
             id: game.id,
-            awayTeam: game.awayTeam,
-            homeTeam: game.homeTeam,
+            awayTeam: awayTeam,
+            homeTeam: homeTeam,
             awayScore: awayScore,
             homeScore: homeScore,
             clock: clock,
@@ -7426,7 +7440,11 @@ func fetchSlateGamesForDate(_ dateKey: String) async -> [DFSSlateGame] {
 }
 
 func fetchSlateGamesForDate(_ dateKey: String, espnSport: String) async -> [DFSSlateGame] {
-    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(espnSport)/scoreboard?dates=\(dateKey)") else { return [] }
+    // College's default board omits unranked games and truncates busy days.
+    // Recovery must see every game in the saved contest's published scope.
+    let query = ["basketball/mens-college-basketball": "&groups=50&limit=500",
+                 "football/college-football": "&groups=80&limit=500"][espnSport] ?? ""
+    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(espnSport)/scoreboard?dates=\(dateKey)\(query)") else { return [] }
     guard let (data, response) = try? await URLSession.shared.data(from: url),
           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
           let scoreboard = try? JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: data) else { return [] }

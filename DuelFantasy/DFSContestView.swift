@@ -142,6 +142,7 @@ struct DFSContestView: View {
     @State private var showUpcomingEditor = false
     @State private var upcomingEditError: String?
     @State private var isRefreshingMyContests = false
+    @State private var myContestsMaintenanceTask: Task<Void, Never>?
     @State private var upcomingCatalog = DFSUpcomingCatalog()
     @State private var upcomingClock = Date()
 
@@ -591,7 +592,8 @@ struct DFSContestView: View {
             //      are painted.
             var pipelineVMs: [DFSViewModel] = [viewModel, nhlViewModel, mlbViewModel, pgaViewModel,
                                                eplViewModel, uclViewModel, wcViewModel, ufcViewModel,
-                                               nflViewModel, cfbViewModel]
+                                               nflViewModel, cfbViewModel, ncaamViewModel,
+                                               wnbaViewModel, nascarViewModel]
             let visible = selectedSportViewModel
             if let idx = pipelineVMs.firstIndex(where: { $0 === visible }) {
                 pipelineVMs.remove(at: idx)
@@ -3387,23 +3389,36 @@ struct DFSContestView: View {
                       nflViewModel, cfbViewModel, ncaamViewModel, wnbaViewModel,
                       nascarViewModel]
         let activeSports = Set(liveFirstEntries.map { sportLabelForTournament($0.tournamentID) })
-        let activeVMs = allVMs.filter { activeSports.contains($0.sport) }
-        // Keep CPU-heavy field work serial, as in the initial load pipeline.
-        for vm in activeVMs {
-            guard !Task.isCancelled else { return }
-            await vm.loadSlateIfNeeded()
-            await vm.fetchEntriesIfNeeded()
-            await vm.refreshLive()
-            await vm.preCacheAllEnteredTournaments()
+        let activeVMs = allVMs.filter { activeSports.contains($0.sport) }.sorted {
+            // Missing-score sports get their recovery turn before already
+            // populated sports prepare any additional fields.
+            ($0.livePlayerPoints.isEmpty ? 0 : 1) < ($1.livePlayerPoints.isEmpty ? 0 : 1)
         }
-        if let userID = auth.userID, let token = auth.accessToken {
-            await DFSViewModel.syncAllSportsHistoryFromServer(vms: allVMs, userID: userID, accessToken: token)
+        // Public scores and cached standings are the foreground work. Neither
+        // a new salary pool nor a 2,000-entry field should hold the gesture up.
+        await withTaskGroup(of: Void.self) { group in
+            for vm in activeVMs { group.addTask { await vm.refreshMyContestScores() } }
         }
-        await loadPreviousInProgressEntries()
-        // Settlement can outlast the score refresh; retain the toolbar's
-        // background retry without holding the pull-to-refresh spinner.
-        for vm in activeVMs {
-            Task.detached { [vm] in await vm.checkAndSettleUnsettledTournaments() }
+        guard myContestsMaintenanceTask == nil else { return }
+        let viewer = auth.userID
+        myContestsMaintenanceTask = Task { @MainActor in
+            defer { myContestsMaintenanceTask = nil }
+            // Keep expensive preparation serial in the background. Existing
+            // cards/points remain on screen while missing fields catch up.
+            for vm in activeVMs {
+                guard !Task.isCancelled, auth.userID == viewer else { return }
+                await vm.recoverRecentContestsIfNeeded()
+                await vm.loadSlateIfNeeded()
+                await vm.fetchEntriesIfNeeded()
+                await vm.refreshLive()
+                await vm.preCacheAllEnteredTournaments()
+                await vm.checkAndSettleUnsettledTournaments()
+            }
+            guard !Task.isCancelled, auth.userID == viewer else { return }
+            if let userID = auth.userID, let token = auth.accessToken {
+                await DFSViewModel.syncAllSportsHistoryFromServer(vms: allVMs, userID: userID, accessToken: token)
+            }
+            await loadPreviousInProgressEntries()
         }
     }
 

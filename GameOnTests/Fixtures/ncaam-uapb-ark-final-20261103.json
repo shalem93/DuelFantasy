@@ -1,0 +1,1075 @@
+{
+  "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary?event=401929372",
+  "captured": "2026-11-03",
+  "header": {
+    "competitions": [
+      {
+        "status": {
+          "type": {
+            "id": "3",
+            "name": "STATUS_FINAL",
+            "state": "post",
+            "completed": true,
+            "description": "Final",
+            "detail": "Final",
+            "shortDetail": "Final"
+          }
+        },
+        "competitors": [
+          {
+            "homeAway": "home",
+            "score": "106",
+            "team": {
+              "id": "8",
+              "guid": "00db8756-ca15-a3b7-4004-ac4164475eb8",
+              "uid": "s:40~l:41~t:8",
+              "location": "Arkansas",
+              "name": "Razorbacks",
+              "nickname": "Arkansas",
+              "abbreviation": "ARK",
+              "displayName": "Arkansas Razorbacks",
+              "color": "a32136",
+              "alternateColor": "ffffff",
+              "logos": [
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/8.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "default"
+                  ],
+                  "lastUpdated": "2025-12-19T23:48Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/8.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "dark"
+                  ],
+                  "lastUpdated": "2025-12-19T23:47Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/primary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/00db8756-ca15-a3b7-4004-ac4164475eb8/logos/secondary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                }
+              ],
+              "groups": {
+                "id": "23",
+                "parent": {
+                  "id": "50",
+                  "name": "NCAA Division I",
+                  "slug": "ncaa-division-i"
+                },
+                "isConference": true,
+                "slug": "southeastern-conference"
+              },
+              "links": [
+                {
+                  "rel": [
+                    "clubhouse",
+                    "desktop",
+                    "team"
+                  ],
+                  "href": "https://www.espn.com/mens-college-basketball/team/_/id/8/arkansas-razorbacks",
+                  "text": "Clubhouse"
+                }
+              ]
+            }
+          },
+          {
+            "homeAway": "away",
+            "score": "61",
+            "team": {
+              "id": "2029",
+              "guid": "7ef96f00-1f20-9767-f91a-4c6026090186",
+              "uid": "s:40~l:41~t:2029",
+              "location": "Arkansas-Pine Bluff",
+              "name": "Golden Lions",
+              "nickname": "AR-Pine Bluff",
+              "abbreviation": "UAPB",
+              "displayName": "Arkansas-Pine Bluff Golden Lions",
+              "color": "e0aa0f",
+              "alternateColor": "eaaa00",
+              "logos": [
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/2029.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "default"
+                  ],
+                  "lastUpdated": "2018-11-28T21:26Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2029.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "dark"
+                  ],
+                  "lastUpdated": "2018-11-28T21:31Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/primary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/7ef96f00-1f20-9767-f91a-4c6026090186/logos/secondary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-23T17:18Z"
+                }
+              ],
+              "groups": {
+                "id": "26",
+                "parent": {
+                  "id": "50",
+                  "name": "NCAA Division I",
+                  "slug": "ncaa-division-i"
+                },
+                "isConference": true,
+                "slug": "southwestern-athletic-conference"
+              },
+              "links": [
+                {
+                  "rel": [
+                    "clubhouse",
+                    "desktop",
+                    "team"
+                  ],
+                  "href": "https://www.espn.com/mens-college-basketball/team/_/id/2029/arkansas-pine-bluff-golden-lions",
+                  "text": "Clubhouse"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "boxscore": {
+    "players": [
+      {
+        "team": {
+          "id": "2029",
+          "uid": "s:40~l:41~t:2029",
+          "slug": "arkansas-pine-bluff-golden-lions",
+          "location": "Arkansas-Pine Bluff",
+          "name": "Golden Lions",
+          "abbreviation": "UAPB",
+          "displayName": "Arkansas-Pine Bluff Golden Lions",
+          "shortDisplayName": "AR-Pine Bluff",
+          "color": "e0aa0f",
+          "alternateColor": "eaaa00",
+          "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2029.png"
+        },
+        "statistics": [
+          {
+            "labels": [
+              "MIN",
+              "PTS",
+              "FG",
+              "3PT",
+              "FT",
+              "REB",
+              "AST",
+              "TO",
+              "STL",
+              "BLK",
+              "OREB",
+              "DREB",
+              "PF"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "5240267",
+                  "displayName": "CJ Smith"
+                },
+                "stats": [
+                  "26",
+                  "9",
+                  "4-9",
+                  "1-4",
+                  "0-0",
+                  "3",
+                  "2",
+                  "1",
+                  "1",
+                  "0",
+                  "2",
+                  "1",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5177353",
+                  "displayName": "Creed Williamson"
+                },
+                "stats": [
+                  "21",
+                  "13",
+                  "5-6",
+                  "1-1",
+                  "2-3",
+                  "3",
+                  "2",
+                  "4",
+                  "0",
+                  "0",
+                  "1",
+                  "2",
+                  "5"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5313437",
+                  "displayName": "Jahmari Hamilton-Brown"
+                },
+                "stats": [
+                  "8",
+                  "0",
+                  "0-0",
+                  "0-0",
+                  "0-0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5313436",
+                  "displayName": "Jai'chaunn Hayes"
+                },
+                "stats": [
+                  "18",
+                  "0",
+                  "0-4",
+                  "0-2",
+                  "0-0",
+                  "1",
+                  "0",
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5243345",
+                  "displayName": "Jalen Tatum"
+                },
+                "stats": [
+                  "34",
+                  "16",
+                  "4-11",
+                  "1-4",
+                  "7-8",
+                  "6",
+                  "2",
+                  "6",
+                  "0",
+                  "1",
+                  "1",
+                  "5",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5464773",
+                  "displayName": "Jeremy Nyakundi"
+                },
+                "stats": [
+                  "15",
+                  "10",
+                  "3-4",
+                  "1-1",
+                  "3-5",
+                  "3",
+                  "0",
+                  "4",
+                  "0",
+                  "0",
+                  "2",
+                  "1",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5464775",
+                  "displayName": "Cedric Dixon"
+                },
+                "stats": [
+                  "4",
+                  "0",
+                  "0-0",
+                  "0-0",
+                  "0-0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5464774",
+                  "displayName": "Kalli Johnson"
+                },
+                "stats": [
+                  "26",
+                  "1",
+                  "0-5",
+                  "0-1",
+                  "1-3",
+                  "1",
+                  "2",
+                  "1",
+                  "2",
+                  "0",
+                  "1",
+                  "0",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5313438",
+                  "displayName": "Harrison Pickett"
+                },
+                "stats": [
+                  "27",
+                  "10",
+                  "4-11",
+                  "2-6",
+                  "0-0",
+                  "2",
+                  "2",
+                  "3",
+                  "1",
+                  "0",
+                  "0",
+                  "2",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5313174",
+                  "displayName": "David Giddens"
+                },
+                "stats": [
+                  "8",
+                  "2",
+                  "1-3",
+                  "0-2",
+                  "0-0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "1"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5241337",
+                  "displayName": "Braylon Johnson"
+                },
+                "stats": [
+                  "10",
+                  "0",
+                  "0-1",
+                  "0-0",
+                  "0-0",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5106783",
+                  "displayName": "Dominic Capriotti"
+                },
+                "stats": [
+                  "3",
+                  "0",
+                  "0-0",
+                  "0-0",
+                  "0-0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5464776",
+                  "displayName": "Miles Williams"
+                },
+                "stats": [],
+                "didNotPlay": true
+              },
+              {
+                "athlete": {
+                  "id": "5322027",
+                  "displayName": "Elijah Hernandez"
+                },
+                "stats": [],
+                "didNotPlay": true
+              },
+              {
+                "athlete": {
+                  "id": "5177542",
+                  "displayName": "Lataevyon Taylor"
+                },
+                "stats": [],
+                "didNotPlay": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "8",
+          "uid": "s:40~l:41~t:8",
+          "slug": "arkansas-razorbacks",
+          "location": "Arkansas",
+          "name": "Razorbacks",
+          "abbreviation": "ARK",
+          "displayName": "Arkansas Razorbacks",
+          "shortDisplayName": "Arkansas",
+          "color": "a32136",
+          "alternateColor": "ffffff",
+          "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/8.png"
+        },
+        "statistics": [
+          {
+            "labels": [
+              "MIN",
+              "PTS",
+              "FG",
+              "3PT",
+              "FT",
+              "REB",
+              "AST",
+              "TO",
+              "STL",
+              "BLK",
+              "OREB",
+              "DREB",
+              "PF"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "5185443",
+                  "displayName": "Miikka Muurinen"
+                },
+                "stats": [
+                  "18",
+                  "10",
+                  "3-9",
+                  "0-2",
+                  "4-5",
+                  "4",
+                  "2",
+                  "1",
+                  "2",
+                  "0",
+                  "2",
+                  "2",
+                  "4"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5176136",
+                  "displayName": "Cooper Bowser"
+                },
+                "stats": [
+                  "16",
+                  "8",
+                  "4-4",
+                  "0-0",
+                  "0-3",
+                  "7",
+                  "1",
+                  "1",
+                  "1",
+                  "1",
+                  "4",
+                  "3",
+                  "3"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5165276",
+                  "displayName": "Jeremiah Wilkinson"
+                },
+                "stats": [
+                  "21",
+                  "23",
+                  "7-11",
+                  "4-7",
+                  "5-7",
+                  "6",
+                  "3",
+                  "2",
+                  "5",
+                  "1",
+                  "1",
+                  "5",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5142729",
+                  "displayName": "Jordan Smith Jr."
+                },
+                "stats": [
+                  "28",
+                  "20",
+                  "7-11",
+                  "0-0",
+                  "6-10",
+                  "4",
+                  "2",
+                  "3",
+                  "3",
+                  "0",
+                  "0",
+                  "4",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5060732",
+                  "displayName": "Billy Richmond III"
+                },
+                "stats": [
+                  "20",
+                  "8",
+                  "4-7",
+                  "0-1",
+                  "0-0",
+                  "2",
+                  "2",
+                  "1",
+                  "1",
+                  "2",
+                  "1",
+                  "1",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5383766",
+                  "displayName": "Ilia Frolov"
+                },
+                "stats": [
+                  "4",
+                  "3",
+                  "1-2",
+                  "1-1",
+                  "0-0",
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "2",
+                  "0",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5222135",
+                  "displayName": "Abdou Toure"
+                },
+                "stats": [
+                  "20",
+                  "12",
+                  "4-7",
+                  "0-2",
+                  "4-4",
+                  "3",
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "3",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5210978",
+                  "displayName": "Caleb Ourigou"
+                },
+                "stats": [
+                  "9",
+                  "3",
+                  "0-1",
+                  "0-0",
+                  "3-4",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5142711",
+                  "displayName": "JJ Andrews"
+                },
+                "stats": [
+                  "20",
+                  "4",
+                  "2-4",
+                  "0-1",
+                  "0-0",
+                  "3",
+                  "2",
+                  "1",
+                  "2",
+                  "1",
+                  "2",
+                  "1",
+                  "1"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5041952",
+                  "displayName": "Maper Maker"
+                },
+                "stats": [
+                  "23",
+                  "6",
+                  "1-1",
+                  "0-0",
+                  "4-4",
+                  "8",
+                  "1",
+                  "0",
+                  "0",
+                  "2",
+                  "3",
+                  "5",
+                  "2"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5238196",
+                  "displayName": "Ayden Kelley"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0-1",
+                  "0-1",
+                  "0-0",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5210941",
+                  "displayName": "Davion Thompson"
+                },
+                "stats": [
+                  "19",
+                  "7",
+                  "2-5",
+                  "1-3",
+                  "2-3",
+                  "1",
+                  "4",
+                  "2",
+                  "2",
+                  "0",
+                  "0",
+                  "1",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5144085",
+                  "displayName": "Amere Brown"
+                },
+                "stats": [
+                  "1",
+                  "2",
+                  "0-1",
+                  "0-0",
+                  "2-2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ],
+                "didNotPlay": false
+              },
+              {
+                "athlete": {
+                  "id": "5258495",
+                  "displayName": "Paulo Semedo"
+                },
+                "stats": [],
+                "didNotPlay": true
+              },
+              {
+                "athlete": {
+                  "id": "5101797",
+                  "displayName": "Isaiah Sealy"
+                },
+                "stats": [],
+                "didNotPlay": true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -155,7 +155,10 @@ struct DFSContestLoadTests {
         // Keep the score request suspended after the field is complete too:
         // scores must refine the screen, never gate its initial presentation.
         for _ in 0..<500 {
-            if await gate.hasStarted { break }
+            // Score fetching can now start alongside field preparation. Keep
+            // it suspended until the whole field has painted, proving neither
+            // operation holds the other one's presentation off screen.
+            if await gate.hasStarted, vm.leaderboardEntries.count == 2000 { break }
             try? await Task.sleep(for: .milliseconds(10))
         }
         #expect(await gate.hasStarted)

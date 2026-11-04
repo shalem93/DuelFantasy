@@ -91,6 +91,20 @@ struct DFSLiveContestView: View {
     }
 
     var body: some View {
+        if let result = viewModel.dfsHistory.first(where: {
+            $0.tournamentId == (expectedTournamentID ?? viewModel.activeTournamentID)
+                && ($0.lineupNumber ?? 1) == (expectedLineupNumber ?? viewModel.activeLineupNumber)
+        }) {
+            // Recovery may finish while this screen is still loading. Show
+            // the completed standings instead of leaving a rotated pool's
+            // readiness check in a permanent shimmer.
+            DFSPastStandingsView(viewModel: viewModel, result: result)
+        } else {
+            liveContent
+        }
+    }
+
+    private var liveContent: some View {
         ScrollView {
             VStack(spacing: 16) {
                 if isReady {
