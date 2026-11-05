@@ -9,6 +9,13 @@ struct UserProfileView: View {
     @State private var activePicks: [ActivePickRecord] = []
     @State private var dfsResults: [DFSTournamentResultRecord] = []
     @State private var dfsTournaments: [String: DFSTournamentRecord] = [:]
+    @State private var dfsParticipation: [DFSProfileParticipationRecord] = []
+    @State private var isLoadingDFS = true
+    @State private var dfsError: String?
+    @State private var dfsRequestID = UUID()
+    @State private var dfsOwnerID: String?
+    @State private var dfsClock = Date()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var bestBallResults: [BestBallProfileRow] = []
     @State private var survivorResults: [SurvivorProfileRow] = []
     @State private var isLoading: Bool = true
@@ -61,17 +68,27 @@ struct UserProfileView: View {
             }
             .onChange(of: page) { scroll.scrollTo("user-profile-top", anchor: .top) }
             .pullToRefresh {
+                async let dfs: () = loadDFSActivity()
                 async let breakdown: () = loadRRBreakdown()
                 async let survivor: () = loadSurvivorResults()
                 await loadUserPicks()
                 await loadFriendship()
                 await breakdown
                 await survivor
+                await dfs
             }
         }
         .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle(profile.username)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: "profile-dfs-\(profile.id)-\(auth.userID ?? "")") {
+            await loadDFSActivity()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { break }
+                guard scenePhase == .active else { continue }
+                if page == .history && (historyCategory == .all || historyCategory == .dfs) { await loadDFSActivity() }
+            }
+        }
         .task {
             async let friends: () = loadFriendship()
             async let breakdown: () = loadRRBreakdown()
@@ -190,10 +207,24 @@ struct UserProfileView: View {
     }
 
     private var dfsHistory: some View {
-        let rows = dfsResults.filter { !isFantasyTabResult($0.tournamentID) }
+        let rows = dfsResults.filter {
+            !isFantasyTabResult($0.tournamentID) && !$0.tournamentID.contains("#group-")
+                && !DFSViewModel.excludedTournamentIDs.contains($0.tournamentID)
+        }
+        let participation = DFSProfileActivity.participation(dfsParticipation, results: dfsResults,
+            userID: profile.id, now: dfsClock, excluded: DFSViewModel.excludedTournamentIDs)
         return VStack(alignment: .leading, spacing: 10) {
-            ProfileSectionTitle(title: "DFS", icon: "person.3.fill", subtitle: "Final standings & lineups", count: rows.count)
-            if rows.isEmpty { emptyHistory("No DFS results yet", icon: "trophy") }
+            ProfileSectionTitle(title: "DFS", icon: "person.3.fill", subtitle: "Active, upcoming & recent results", count: rows.count + participation.count)
+            if let dfsError { Text(dfsError).font(.caption).foregroundStyle(.secondary) }
+            if isLoadingDFS && rows.isEmpty && participation.isEmpty {
+                ProgressView("Loading contests…").frame(maxWidth: .infinity).padding(.vertical, 16)
+            } else if rows.isEmpty && participation.isEmpty && dfsError == nil {
+                emptyHistory("No DFS contests yet", icon: "trophy")
+            }
+            ForEach(participation) { entry in
+                ProfileDFSParticipationRow(entry: entry, now: dfsClock)
+                Divider()
+            }
             ForEach(rows.prefix(6)) { result in
                 let tournament = dfsTournaments[result.tournamentID]
                 NavigationLink {
@@ -437,6 +468,33 @@ struct UserProfileView: View {
         return name
     }
 
+    private func loadDFSActivity() async {
+        let request = UUID(), owner = profile.id, viewer = auth.userID
+        if dfsOwnerID != owner {
+            dfsOwnerID = owner; dfsResults = []; dfsParticipation = []; dfsTournaments = [:]
+        }
+        dfsRequestID = request; isLoadingDFS = true; dfsError = nil
+        defer { if dfsRequestID == request { isLoadingDFS = false } }
+        let token = auth.accessToken ?? accessToken
+        async let finals = try? SupabaseService.shared.fetchUserDFSHistory(userID: owner, accessToken: token)
+        async let participation = try? SupabaseService.shared.fetchProfileDFSParticipation(userID: owner, accessToken: token)
+        let (results, entries) = await (finals, participation)
+        var metadata = entries?.map(\.tournament) ?? []
+        if let results {
+            let known = Set(metadata.map(\.id))
+            let ids = Array(Set(results.map(\.tournamentID)).subtracting(known)).sorted()
+            metadata += (try? await SupabaseService.shared.fetchTournaments(ids: ids, accessToken: token)) ?? []
+        }
+        guard !Task.isCancelled, dfsRequestID == request, profile.id == owner, auth.userID == viewer else { return }
+        for tournament in metadata { dfsTournaments[tournament.id] = tournament }
+        if let results {
+            dfsResults = DFSProfileActivity.results(results, userID: owner).sortedByContestDate(dfsTournaments)
+        }
+        if let entries { dfsParticipation = entries }
+        dfsClock = Date()
+        if results == nil || entries == nil { dfsError = "Couldn't update DFS activity. Pull to refresh." }
+    }
+
     private func loadUserPicks() async {
         isLoading = true
         async let fetchedSettled = SupabaseService.shared.fetchSettledPicks(
@@ -445,17 +503,8 @@ struct UserProfileView: View {
         async let fetchedActive = SupabaseService.shared.fetchActivePicks(
             userID: profile.id, accessToken: accessToken
         )
-        async let fetchedDFS = SupabaseService.shared.fetchUserDFSHistory(
-            userID: profile.id, accessToken: accessToken
-        )
         do {
-            let (settled, active, dfs) = try await (fetchedSettled, fetchedActive, fetchedDFS)
-            // This player's own contests, not the 200 most recent: anything
-            // older lost its title and showed a made-up 500-entry field
-            // ("#1,955/500").
-            let tournaments = (try? await SupabaseService.shared.fetchTournaments(
-                ids: Array(Set(dfs.map(\.tournamentID))), accessToken: accessToken
-            )) ?? []
+            let (settled, active) = try await (fetchedSettled, fetchedActive)
             settledPicks = settled
             // Filter out stale active picks older than 7 days — these are unsettleable
             // (the ESPN lookback is 7 days, so they'll never resolve).
@@ -465,9 +514,6 @@ struct UserProfileView: View {
                 guard let createdAt = pick.createdAt else { return false }
                 return now.timeIntervalSince(createdAt) < staleThreshold
             }
-            dfsTournaments = Dictionary(tournaments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            dfsResults = dfs.sortedByContestDate(dfsTournaments)
-
             if let rows = await ProfileFantasyLeagues.loadBestBall(userID: profile.id, accessToken: accessToken) {
                 bestBallResults = rows
             }

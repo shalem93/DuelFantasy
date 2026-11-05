@@ -2018,18 +2018,52 @@ nonisolated final class SupabaseService {
         return results.first
     }
 
-    func fetchUserDFSHistory(userID: String, limit: Int = 100, offset: Int = 0, accessToken: String) async throws -> [DFSTournamentResultRecord] {
+    /// Ownership is explicit. is_current_user is the settling client's flag;
+    /// requiring it silently hides another human's results after shared grading.
+    static func userDFSHistoryURL(userID: String, limit: Int, offset: Int) throws -> URL {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_results"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "user_id", value: "eq.\(userID)"),
-            URLQueryItem(name: "is_current_user", value: "eq.true"),
             URLQueryItem(name: "select", value: "*"),
-            URLQueryItem(name: "order", value: "created_at.desc"),
+            URLQueryItem(name: "order", value: "created_at.desc,id.asc"),
             URLQueryItem(name: "limit", value: "\(limit)"),
             URLQueryItem(name: "offset", value: "\(offset)")
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
-        return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        return url
+    }
+
+    func fetchUserDFSHistory(userID: String, limit: Int = 100, offset: Int = 0, accessToken: String) async throws -> [DFSTournamentResultRecord] {
+        try await request(url: Self.userDFSHistoryURL(userID: userID, limit: limit, offset: offset),
+            method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+    }
+
+    static func profileDFSParticipationURL(userID: String, now: Date, limit: Int, offset: Int) throws -> URL {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_entries"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "user_id", value: "eq.\(userID)"),
+            URLQueryItem(name: "select", value: "id,tournament_id,user_id,submitted_at,lineup_total_points,lineup_number,tournament:dfs_tournaments!inner(id,title,league,lock_time,is_settled,total_entries,is_single_game)"),
+            // Filter by the contest's start, so an advance entry submitted
+            // weeks ago still appears when its future slate approaches.
+            URLQueryItem(name: "tournament.lock_time", value: "gte.\(ISO8601DateFormatter().string(from: now.addingTimeInterval(-7 * 86400)))"),
+            URLQueryItem(name: "order", value: "submitted_at.desc.nullslast,id.asc"),
+            URLQueryItem(name: "limit", value: "\(limit)"),
+            URLQueryItem(name: "offset", value: "\(offset)")
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        return url
+    }
+
+    func fetchProfileDFSParticipation(userID: String, now: Date = Date(), accessToken: String) async throws -> [DFSProfileParticipationRecord] {
+        var rows: [DFSProfileParticipationRecord] = []
+        let pageSize = 200
+        while true {
+            try Task.checkCancellation()
+            let url = try Self.profileDFSParticipationURL(userID: userID, now: now, limit: pageSize, offset: rows.count)
+            let page: [DFSProfileParticipationRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+            rows += page
+            if page.count < pageSize { return rows }
+        }
     }
 
     /// 5-minute in-memory cache for tournament metadata. This is called from
