@@ -582,6 +582,15 @@ final class DFSViewModel {
         liveContestCache[tournamentID]?.leaderboard
     }
 
+    /// Read-only field access for friends: never borrow the selected contest's
+    /// ownership when the panel belongs to a different contest or instance.
+    func friendLineupField(for tournamentID: String) -> [DFSFieldEntry] {
+        if activeTournamentID == tournamentID, fieldMatchesActiveTournament { return fieldEntries }
+        guard let cached = liveContestCache[tournamentID],
+              botsMatchTournament(cached.fieldEntries, tournamentID: tournamentID) else { return [] }
+        return cached.fieldEntries
+    }
+
     /// Resolve a specific saved lineup against its own field. Never use the
     /// first current-user row: one person can have five different lineups.
     func standingRows(for tournamentID: String, entry: DFSEntryRecord) -> (field: [DFSLeaderboardEntry], own: DFSLeaderboardEntry?) {

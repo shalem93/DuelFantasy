@@ -3,36 +3,124 @@ import SwiftUI
 struct DFSFriendLineupSlot: Identifiable {
     let id: Int
     /// Unstarted picks are redacted before presentation, including accessibility.
-    let player: DFSContestPlayerPreview?
+    let player: DFSFriendLineupPlayer?
+}
+
+/// All details are built only after the individual pick is safe to reveal.
+struct DFSFriendLineupPlayer: Identifiable {
+    let id: String
+    let name: String
+    let team: String
+    let position: String
+    let points: Double?
+    let isMVP: Bool
+    let state: DFSContestPlayerPreview.State
+    /// Actual submitted cost, including the captain multiplier exactly once.
+    let salary: Int?
+    let ownership: Double?
+    let game: DFSGameSummary?
+    let stats: DFSPlayerLiveStats?
+
+    func statChips(sport: String, page: Int) -> [DFSStatChip] {
+        guard let stats else { return [] }
+        switch sport.uppercased() {
+        case "NFL", "CFB": return DFSStatChipBuilder.football(stats)
+        case "EPL", "UCL", "WC": return DFSStatChipBuilder.soccer(stats)
+        case "NHL": return DFSStatChipBuilder.hockey(stats, isGoalie: position == "G")
+        case "MLB": return DFSStatChipBuilder.baseball(stats, isPitcher: ["P", "SP", "RP"].contains(position))
+        case "PGA": return DFSStatChipBuilder.golf(stats)
+        case "NASCAR": return DFSStatChipBuilder.racing(stats)
+        case "UFC": return DFSStatChipBuilder.mma(stats)
+        default: return DFSHoopsBox.columns(page: page).map {
+            DFSStatChip(value: DFSHoopsBox.value($0.label, stats), label: $0.label)
+        }
+        }
+    }
+}
+
+struct DFSFriendLineupSummary {
+    let slots: [DFSFriendLineupSlot]
+    // Even a combined salary can disclose information about hidden picks.
+    var salary: Int? {
+        guard !slots.isEmpty, slots.allSatisfy({ $0.player?.salary != nil }) else { return nil }
+        return slots.reduce(0) { $0 + ($1.player?.salary ?? 0) }
+    }
+    var points: Double? {
+        guard !slots.isEmpty, slots.allSatisfy({ $0.player?.points != nil }) else { return nil }
+        return slots.reduce(0) { $0 + ($1.player?.points ?? 0) }
+    }
 }
 
 extension DFSViewModel {
     func friendLineupSlots(_ entry: DFSEntryRecord, now: Date = Date()) -> [DFSFriendLineupSlot] {
-        let tournament = tournaments.first { $0.id == entry.tournamentID }
-        let pool = Dictionary(((tournament?.gameID.flatMap { singleGamePlayers[$0] } ?? []) + players)
-            .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard let tournament = tournaments.first(where: { $0.id == entry.tournamentID }) else {
+            return entry.lineupPlayerIDs.indices.map { .init(id: $0, player: nil) }
+        }
+        let singleGameID = singleGameID(for: tournament)
+        let showdownPool = singleGameID.flatMap { singleGamePlayers[$0] } ?? []
+        let pool = Dictionary((showdownPool + players).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let currentScores = livePointsBelongToSlate(ofParentTournamentID: entry.tournamentID)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let day = Self.embeddedSlateDay(from: entry.tournamentID)
+        let ownership = friendLineupOwnership(in: tournament, pool: pool, entry: entry)
         return entry.lineupPlayerIDs.enumerated().map { index, id in
             let player = pool[id]
-            let gameID = player?.gameID ?? tournament?.gameID
+            let candidate = currentScores ? livePlayerStats[id] : nil
+            let gameID = singleGameID ?? player?.gameID ?? candidate?.gameID
             let game = slateGames.first { $0.id == gameID }
-            let day = Self.embeddedSlateDay(from: entry.tournamentID)
-            let gameMatchesSlate = game.map { game in day.map { calendar.isDate(game.startTime.addingTimeInterval(-4 * 3600), inSameDayAs: $0) } ?? false } ?? false
-            let state = gameMatchesSlate ? (gameID.flatMap { liveGameInfo[$0]?.state } ?? game?.state) : nil
+            let gameMatchesSlate = game.map { game in day.map {
+                calendar.isDate(game.startTime.addingTimeInterval(-4 * 3600), inSameDayAs: $0)
+            } ?? false } ?? false
+            let info = gameMatchesSlate ? gameID.flatMap { liveGameInfo[$0] } : nil
+            let state = gameMatchesSlate ? (info?.state ?? game?.state) : nil
             let gameStarted = gameMatchesSlate && (state == "in" || state == "post" || game.map { now >= $0.startTime } == true)
-            // Golf/fight cards lock together; team sports preserve per-game
-            // late-swap privacy even if a different contest is selected in the VM.
-            let eventLocked = tournament.map { ["UFC", "PGA", "NASCAR"].contains($0.league.uppercased()) && now >= lockTimeForTournament($0) } ?? false
-            guard tournament != nil, gameStarted || eventLocked else { return .init(id: index, player: nil) }
-            let mvp = tournament?.isSingleGame == true && index == 0
+            // Golf/fight cards lock together; team sports retain per-game privacy.
+            let eventLocked = ["UFC", "PGA", "NASCAR"].contains(tournament.league.uppercased()) && now >= lockTimeForTournament(tournament)
+            guard gameStarted || eventLocked else { return .init(id: index, player: nil) }
+            let statsMatchGame = candidate?.gameID == nil || candidate?.gameID == gameID
+            let stats = statsMatchGame ? candidate : nil
+            let mvp = tournament.isSingleGame && index == 0
             let savedName = entry.lineupPlayerNames.flatMap { index < $0.count ? $0[index] : nil }
-            let points = currentScores ? livePlayerPoints[id].map { $0 * (mvp ? 1.5 : 1) } : nil
-            return .init(id: index, player: .init(id: id, name: player?.name ?? savedName ?? decodedStubName(for: id) ?? "Player",
-                team: player?.team ?? "", position: player?.position ?? "", points: points, isMVP: mvp,
-                state: state == "post" ? .final : state == "in" ? .live : .unknown))
+            let points = currentScores && statsMatchGame ? livePlayerPoints[id].map { $0 * (mvp ? 1.5 : 1) } : nil
+            let baseSalary = [entry.lineupPlayerSalaries?[id], tournamentPlayerSalaries[entry.tournamentID]?[id],
+                tournament.isSingleGame ? showdownPool.first { $0.id == id }?.salary : player?.salary]
+                .compactMap { $0 }.first { $0 > 0 }
+            let team = player?.team ?? stats?.team ?? ""
+            let summary = showsTeamGameScores && gameMatchesSlate ? DFSGameSummary(info: info, game: game,
+                team: team, fallbackStatus: stats?.gameStatus, fallbackFinal: stats?.gameFinal == true) : nil
+            return .init(id: index, player: .init(id: id,
+                name: player?.name ?? savedName ?? stats?.name ?? decodedStubName(for: id) ?? "Player",
+                team: team, position: player?.position ?? "", points: points, isMVP: mvp,
+                state: state == "post" || stats?.gameFinal == true ? .final : state == "in" ? .live : .unknown,
+                salary: baseSalary.map { Int(Double($0) * (mvp ? 1.5 : 1)) }, ownership: ownership[id],
+                game: summary, stats: stats))
         }
+    }
+
+    private func friendLineupOwnership(in tournament: DFSTournament, pool: [String: DFSPlayer], entry: DFSEntryRecord) -> [String: Double] {
+        let field = friendLineupField(for: tournament.id)
+        // A single cached human entry is not a 100%-owned field.
+        guard !field.isEmpty, field.count == tournament.entryCount else { return [:] }
+        var names = pool.mapValues(\.name)
+        for (index, id) in entry.lineupPlayerIDs.enumerated() {
+            if names[id] == nil, let saved = entry.lineupPlayerNames, index < saved.count { names[id] = saved[index] }
+        }
+        var keys: [String: String] = [:]
+        func key(_ id: String) -> String {
+            if let cached = keys[id] { return cached }
+            let resolved = names[id] ?? cachedPlayerName(for: id) ?? id
+            let result = dfsOwnershipNameKey(resolved)
+            keys[id] = result
+            return result
+        }
+        var counts: [String: Int] = [:]
+        for row in field {
+            for name in Set(row.playerIDs.map { key($0) }) { counts[name, default: 0] += 1 }
+        }
+        return Dictionary(entry.lineupPlayerIDs.map { id in
+            (id, Double(counts[key(id)] ?? 0) / Double(field.count) * 100)
+        }, uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -47,6 +135,7 @@ struct DFSFriendLineupsPanel: View {
     @State private var entries: [DFSEntryRecord] = []
     @State private var loaded = false
     @State private var error: String?
+    @State private var hoopsStatPage = 0
 
     private var loadKey: String {
         "\(viewModel.userID ?? ""):\(friend.id):\(tournamentIDs.sorted().joined(separator: ",")):\(showLineups):\(viewModel.accessToken != nil)"
@@ -98,8 +187,7 @@ struct DFSFriendLineupsPanel: View {
 
     private func lineup(_ entry: DFSEntryRecord) -> some View {
         let slots = viewModel.friendLineupSlots(entry)
-        let total: Double? = !slots.isEmpty && slots.allSatisfy { $0.player?.points != nil }
-            ? slots.reduce(0) { $0 + ($1.player?.points ?? 0) } : nil
+        let summary = DFSFriendLineupSummary(slots: slots)
         return VStack(alignment: .leading, spacing: 10) {
             Divider()
             HStack(alignment: .top) {
@@ -110,40 +198,58 @@ struct DFSFriendLineupsPanel: View {
                     }
                 }
                 Spacer()
-                if let total {
-                    Text(String(format: "%.1f FPTS", total)).font(.subheadline.weight(.bold).monospacedDigit())
-                }
+            }
+            if slots.contains(where: { $0.player != nil }) {
+                boxScoreHeader
             }
             ForEach(slots) { slot in
                 if let player = slot.player {
-                    HStack(spacing: 10) {
-                        PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 34)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(player.name).font(.subheadline.weight(.semibold))
-                            Text(([player.isMVP ? "MVP · 1.5×" : player.position, player.team,
-                                   player.state == .live ? "LIVE" : player.state == .final ? "FINAL" : ""])
-                                .filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption2).foregroundStyle(player.isMVP ? DuelStyle.purple : .secondary)
-                        }
-                        Spacer(minLength: 4)
-                        Text(player.points.map { String(format: "%.1f", $0) } ?? "—")
-                            .font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(DuelStyle.purple)
-                    }
-                    .accessibilityElement(children: .combine)
+                    DFSFriendLineupPlayerRow(player: player, sport: viewModel.sport, hoopsStatPage: hoopsStatPage)
                 } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: "lock.fill").frame(width: 34, height: 34)
+                    HStack(spacing: 9) {
+                        Image(systemName: "lock.fill").frame(width: 36, height: 36)
                             .background(Color.chip, in: RoundedRectangle(cornerRadius: 10))
                         Text("Hidden until game starts").font(.caption)
                         Spacer()
-                    }.foregroundStyle(.secondary)
+                    }.foregroundStyle(.secondary).padding(.vertical, 4)
                 }
+                if slot.id != slots.last?.id { Divider().padding(.leading, 45) }
+            }
+            if summary.salary != nil || summary.points != nil {
+                HStack {
+                    if let salary = summary.salary {
+                        Text("$\(viewModel.formatSalary(salary)) salary").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let points = summary.points {
+                        Text(String(format: "%.1f FPTS", points))
+                            .font(.subheadline.weight(.heavy).monospacedDigit()).foregroundStyle(DuelStyle.purple)
+                    }
+                }.padding(.top, 4)
             }
             if slots.contains(where: { $0.player == nil }) {
                 Text("Picks appear once their games start and game data is available.")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }.accessibilityIdentifier("dfs-friend-lineup-\(entry.lineupNumber ?? 1)")
+    }
+
+    private var boxScoreHeader: some View {
+        HStack {
+            Text("BOX SCORE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+            Spacer()
+            if ["NBA", "WNBA", "NCAAM"].contains(viewModel.sport) {
+                Menu {
+                    Button("PTS · REB · AST · STL · BLK") { hoopsStatPage = 0 }
+                    Button("3PM · TO · Bonuses") { hoopsStatPage = 1 }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(hoopsStatPage == 0 ? "Box score" : "3PM · TO · Bonuses")
+                        Image(systemName: "chevron.down")
+                    }.font(.caption.weight(.semibold)).foregroundStyle(DuelStyle.purple).frame(minHeight: 44)
+                }.accessibilityLabel("Choose box score statistics")
+            }
+        }
     }
 
     private func refresh() async {
