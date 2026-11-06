@@ -17,7 +17,7 @@ struct DFSFriendLineupPlayer: Identifiable {
     let state: DFSContestPlayerPreview.State
     /// Actual submitted cost, including the captain multiplier exactly once.
     let salary: Int?
-    let ownership: Double?
+    let ownership: DFSPlayerOwnership?
     let game: DFSGameSummary?
     let stats: DFSPlayerLiveStats?
 
@@ -98,7 +98,7 @@ extension DFSViewModel {
         }
     }
 
-    private func friendLineupOwnership(in tournament: DFSTournament, pool: [String: DFSPlayer], entry: DFSEntryRecord) -> [String: Double] {
+    private func friendLineupOwnership(in tournament: DFSTournament, pool: [String: DFSPlayer], entry: DFSEntryRecord) -> [String: DFSPlayerOwnership] {
         let field = friendLineupField(for: tournament.id)
         // A single cached human entry is not a 100%-owned field.
         guard !field.isEmpty, field.count == tournament.entryCount else { return [:] }
@@ -114,12 +114,10 @@ extension DFSViewModel {
             keys[id] = result
             return result
         }
-        var counts: [String: Int] = [:]
-        for row in field {
-            for name in Set(row.playerIDs.map { key($0) }) { counts[name, default: 0] += 1 }
-        }
-        return Dictionary(entry.lineupPlayerIDs.map { id in
-            (id, Double(counts[key(id)] ?? 0) / Double(field.count) * 100)
+        var counter = DFSOwnershipCounter(hasMVP: tournament.isSingleGame)
+        for row in field { counter.record(lineup: row.playerIDs.map { key($0) }) }
+        return Dictionary(entry.lineupPlayerIDs.compactMap { id in
+            counter.ownership(for: key(id)).map { (id, $0) }
         }, uniquingKeysWith: { first, _ in first })
     }
 }

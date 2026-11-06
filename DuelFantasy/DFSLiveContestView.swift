@@ -556,7 +556,7 @@ struct DFSLiveContestView: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).disabled(hidden || rawName)
-                    HStack(spacing: 5) {
+                    DFSOwnershipMetadata(ownership: hidden || !viewModel.isPlayerLocked(player) ? nil : ownershipByPlayerID[player.id]) {
                         Text(isMVP ? "MVP" : slot)
                             .font(.system(size: 9, weight: .heavy)).foregroundStyle(isMVP ? DuelStyle.ink : brandPurple)
                             .padding(.horizontal, 5).padding(.vertical, 2)
@@ -571,10 +571,6 @@ struct DFSLiveContestView: View {
                             if player.salary > 0 {
                                 Text("$\(viewModel.formatSalary(Int(Double(player.salary) * (isMVP ? 1.5 : 1))))")
                                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            if viewModel.isPlayerLocked(player), let own = ownershipPct[player.id] {
-                                Text("\(Int(own.rounded()))%").font(.system(size: 10, weight: .semibold)).foregroundStyle(brandPurple)
-                                    .accessibilityLabel("\(Int(own.rounded())) percent ownership")
                             }
                             battingOrderBadge(player.id)
                         }
@@ -739,31 +735,23 @@ struct DFSLiveContestView: View {
         return dict
     }
 
-    /// Ownership percentage for each player across all field entries.
-    /// Counted by canonical name key so dk-slug lineup IDs merge with the
-    /// real ESPN IDs the rest of the field uses (else those show 0% owned).
-    private var ownershipPct: [String: Double] {
+    /// Total and captain shares always use the entire contest field,
+    /// independent of the Friends filter or the leaderboard's current page.
+    private var ownershipByPlayerID: [String: DFSPlayerOwnership] {
         let entries = viewModel.fieldEntries
-        guard !entries.isEmpty else { return [:] }
-        var counts: [String: Int] = [:]
+        var counter = DFSOwnershipCounter(hasMVP: viewModel.tournament?.isSingleGame == true)
         var nameKeyByID: [String: String] = [:]
         for entry in entries {
-            for pid in entry.playerIDs {
-                let key: String
-                if let cached = nameKeyByID[pid] {
-                    key = cached
-                } else {
-                    let resolved = resolvePlayerName(pid)
-                    key = resolved == pid ? pid : dfsOwnershipNameKey(resolved)
-                    nameKeyByID[pid] = key
-                }
-                counts[key, default: 0] += 1
+            let keys = entry.playerIDs.map { pid in
+                if let key = nameKeyByID[pid] { return key }
+                let resolved = resolvePlayerName(pid)
+                let key = resolved == pid ? pid : dfsOwnershipNameKey(resolved)
+                nameKeyByID[pid] = key
+                return key
             }
+            counter.record(lineup: keys)
         }
-        let total = Double(entries.count)
-        return nameKeyByID.mapValues { key in
-            Double(counts[key] ?? 0) / total * 100.0
-        }
+        return nameKeyByID.compactMapValues { counter.ownership(for: $0) }
     }
 
     /// Resolves the display name for a player ID, trying multiple sources
@@ -973,7 +961,7 @@ struct DFSLiveContestView: View {
     }
 
     private func playerSearchRow(_ player: DFSPlayer) -> some View {
-        let own = ownershipPct[player.id]
+        let own = ownershipByPlayerID[player.id]
         let livePts = viewModel.livePlayerPoints[player.id]
         let liveStats = viewModel.livePlayerStats[player.id]
         let playerGameState: String = {
@@ -1006,7 +994,7 @@ struct DFSLiveContestView: View {
                     }
                     // Ownership % only once the player's game has started.
                     if viewModel.isPlayerLocked(player), let own {
-                        Text("\(Int(own.rounded()))%")
+                        DFSOwnershipLabel(ownership: own)
                             .font(.system(size: 8, weight: .medium))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 3)

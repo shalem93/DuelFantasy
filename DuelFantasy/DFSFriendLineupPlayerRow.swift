@@ -69,10 +69,9 @@ struct DFSFriendLineupPlayerRow: View {
     }
 
     @ViewBuilder private var ownership: some View {
-        if let percent = player.ownership {
-            Text("\(Int(percent.rounded()))%")
+        if let ownership = player.ownership {
+            DFSOwnershipLabel(ownership: ownership)
                 .font(.system(size: 10, weight: .semibold)).foregroundStyle(DuelStyle.purple)
-                .accessibilityLabel("\(Int(percent.rounded())) percent ownership")
         }
     }
 }

@@ -1,0 +1,53 @@
+import Testing
+@testable import DuelFantasy
+
+@MainActor struct DFSOwnershipTests {
+    @Test func captainOwnershipUsesWholeFieldRatherThanOnlyPlayersOwners() throws {
+        var field = DFSOwnershipCounter(hasMVP: true)
+        for lineup in [["henry", "washington", "strange"], ["henry", "washington", "strange"],
+                       ["washington", "henry", "strange"], ["strange", "washington", "thomas"]] {
+            field.record(lineup: lineup)
+        }
+        let henry = try #require(field.ownership(for: "henry"))
+        #expect(henry.total == 75 && henry.mvp == 50) // 2/4 entries, not 2/3 owners
+        #expect(field.ownership(for: "washington") == .init(total: 100, mvp: 25))
+        #expect(field.ownership(for: "strange") == .init(total: 100, mvp: 25))
+        #expect(field.ownership(for: "thomas") == .init(total: 25, mvp: 0))
+        #expect(field.ownership(for: "unowned") == .init(total: 0, mvp: 0))
+    }
+
+    @Test func captainSlotCountsOnceAndCanonicalAliasesDoNotInflateOwnership() {
+        var field = DFSOwnershipCounter(hasMVP: true)
+        let first = dfsOwnershipNameKey("Derrick Henry")
+        let alias = dfsOwnershipNameKey("Derrick A. Henry Jr.")
+        #expect(first == alias)
+        field.record(lineup: [first, alias, "parker"])
+        field.record(lineup: ["parker", alias])
+        #expect(field.ownership(for: first) == .init(total: 100, mvp: 50))
+        #expect(field.ownership(for: "parker") == .init(total: 100, mvp: 50))
+    }
+
+    @Test func mainSlatesNeverTreatFirstPositionAsAnMVP() throws {
+        var field = DFSOwnershipCounter(hasMVP: false)
+        field.record(lineup: ["quarterback", "running-back"])
+        let own = try #require(field.ownership(for: "quarterback"))
+        #expect(own.total == 100 && own.mvp == nil)
+        #expect(own.text == "100%")
+        #expect(own.accessibilityLabel == "100 percent total ownership")
+    }
+
+    @Test func emptyFieldsStayUnknownAndBlankEntriesCannotInflatePercentages() {
+        var field = DFSOwnershipCounter(hasMVP: true)
+        #expect(field.ownership(for: "henry") == nil)
+        field.record(lineup: ["henry", "parker"])
+        field.record(lineup: [])
+        #expect(field.ownership(for: "henry") == .init(total: 50, mvp: 50))
+    }
+
+    @Test func bothPercentagesAreLabeledClearlyForSightAndVoiceOver() {
+        let own = DFSPlayerOwnership(total: 46.1, mvp: 11.8)
+        #expect(own.text == "46% · 12% MVP")
+        #expect(own.accessibilityLabel == "46 percent total ownership, 12 percent MVP ownership")
+        #expect(DFSPlayerOwnership(total: 99.9, mvp: 0).text == "100% · 0% MVP")
+    }
+}

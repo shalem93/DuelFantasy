@@ -351,7 +351,7 @@ struct DFSPastStandingsView: View {
 
     // Cached maps — rebuilt only when the underlying data changes
     @State private var cachedResultByEntryID: [UUID: DFSTournamentResultRecord] = [:]
-    @State private var cachedOwnershipByPlayerID: [String: Int] = [:]
+    @State private var cachedOwnershipByPlayerID: [String: DFSPlayerOwnership] = [:]
     @State private var cachedDataVersion: Int = -1
     @State private var friendsRefreshID = 0
 
@@ -413,11 +413,10 @@ struct DFSPastStandingsView: View {
         cachedResultByEntryID = map
 
         let records = viewModel.pastTournamentResultRecords
-        let totalEntries = max(records.count, 1)
         // Count by canonical NAME key, not raw ID — dk-slug lineups (early-week
         // DK-only pools) carry IDs the rest of the field doesn't, and ID-keyed
         // counts left every player in those lineups at 0% ownership.
-        var counts: [String: Int] = [:]
+        var counter = DFSOwnershipCounter(hasMVP: isSingleGameTournament)
         var nameKeyByID: [String: String] = [:]
         // Per-name display info for the standings search: representative
         // pid, display name, and a fallback FPTS from stored record points
@@ -428,11 +427,7 @@ struct DFSPastStandingsView: View {
         let sgTournament = isSingleGameTournament
         for record in records {
             let names = record.lineupPlayerNames
-            // One lineup can only "own" a player once. A pool carrying the
-            // same person under two IDs (a two-way "-sp" sibling, a dk-slug
-            // alias) let a bot roster both, and the name-key rollup then
-            // counted that lineup twice — Banfield read 110% owned.
-            var countedThisLineup = Set<String>()
+            var lineupKeys: [String] = []
             for (index, pid) in record.lineupPlayerIDs.enumerated() {
                 let key: String
                 if index < names.count, !names[index].isEmpty {
@@ -440,9 +435,7 @@ struct DFSPastStandingsView: View {
                 } else {
                     key = pid
                 }
-                if countedThisLineup.insert(key).inserted {
-                    counts[key, default: 0] += 1
-                }
+                lineupKeys.append(key)
                 if nameKeyByID[pid] == nil { nameKeyByID[pid] = key }
                 if displayNameByKey[key] == nil, index < names.count, !names[index].isEmpty {
                     displayNameByKey[key] = names[index]
@@ -453,13 +446,12 @@ struct DFSPastStandingsView: View {
                     pointsByKey[key] = pts
                 }
             }
+            counter.record(lineup: lineupKeys)
         }
-        cachedOwnershipByPlayerID = nameKeyByID.mapValues { key in
-            Int((Double(counts[key] ?? 0) / Double(totalEntries) * 100).rounded())
-        }
-        cachedSearchPlayers = counts.keys.compactMap { key in
-            guard let pid = pidByKey[key] else { return nil }
-            let pct = Int((Double(counts[key] ?? 0) / Double(totalEntries) * 100).rounded())
+        cachedOwnershipByPlayerID = nameKeyByID.compactMapValues { counter.ownership(for: $0) }
+        cachedSearchPlayers = Set(nameKeyByID.values).compactMap { key in
+            guard let pid = pidByKey[key], let ownership = counter.ownership(for: key) else { return nil }
+            let pct = Int(ownership.total.rounded())
             return PastSearchPlayer(
                 id: pid,
                 name: displayNameByKey[key] ?? pid,
@@ -475,7 +467,7 @@ struct DFSPastStandingsView: View {
     }
 
     /// Ownership percentage for each player ID across the entire field
-    private var ownershipByPlayerID: [String: Int] {
+    private var ownershipByPlayerID: [String: DFSPlayerOwnership] {
         cachedOwnershipByPlayerID
     }
 
@@ -815,7 +807,7 @@ struct DFSPastStandingsView: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("pastPlayer-\(id)")
-                    HStack(spacing: 5) {
+                    DFSOwnershipMetadata(ownership: ownershipByPlayerID[id]) {
                         Text(slot).font(.system(size: 9, weight: .heavy))
                             .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)
                             .padding(.horizontal, 5).padding(.vertical, 2)
@@ -826,9 +818,6 @@ struct DFSPastStandingsView: View {
                         }
                         if !team.isEmpty { Text(team) }
                         if let salary = salaryForPlayer(id, in: record) { Text("$\(viewModel.formatSalary(salary))") }
-                        if let ownership = ownershipByPlayerID[id] {
-                            Text("\(ownership)%").foregroundStyle(brandPurple).accessibilityLabel("\(ownership) percent ownership")
-                        }
                         if isMLB, let order = stats?.extraStats?["BO"], order > 0 {
                             Text("#\(order)").foregroundStyle(.green).accessibilityLabel("Batting order \(order)")
                         }

@@ -128,7 +128,8 @@ struct DFSFriendLineupTests {
             .init(id: UUID(), name: "Entry", playerIDs: [index < 500 ? "nba-1" : index < 1000 ? "nba-dk-first-player" : "nba-3", "nba-2"], isCurrentUser: false)
         }
         let slots = vm.friendLineupSlots(entry(), now: start)
-        #expect(slots.first?.player?.ownership == 50 && slots.last?.player?.ownership == 100)
+        #expect(slots.first?.player?.ownership?.total == 50 && slots.last?.player?.ownership?.total == 100)
+        #expect(slots.first?.player?.ownership?.mvp == 50 && slots.last?.player?.ownership?.mvp == 0)
         vm.fieldEntries = Array(vm.fieldEntries.prefix(1))
         #expect(vm.friendLineupSlots(entry(), now: start).allSatisfy { $0.player?.ownership == nil })
         vm.activeTournamentID = "another-contest"
@@ -148,7 +149,8 @@ struct DFSFriendLineupTests {
             lineupSize: 2, salaryCap: 50000, isSingleGame: true, tournamentType: .singleGame, gameID: "game"))
         vm.selectTournament(otherID)
         let slots = vm.friendLineupSlots(entry(), now: start)
-        #expect(slots.first?.player?.ownership == 100 && slots.last?.player?.ownership == 100)
+        #expect(slots.first?.player?.ownership?.total == 100 && slots.last?.player?.ownership?.total == 100)
+        #expect(slots.first?.player?.ownership?.mvp == 100 && slots.last?.player?.ownership?.mvp == 0)
         #expect(vm.activeTournamentID == otherID && vm.selectedPlayers.isEmpty)
     }
     @Test func singleGameUsesItsOwnEventWhenPlayersPoolHasMovedToAnotherGame() throws {
