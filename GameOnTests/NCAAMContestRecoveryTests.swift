@@ -36,6 +36,34 @@ struct NCAAMContestRecoveryTests {
         #expect(total == 160)
     }
 
+    @Test func finalBoxScoresPreserveGameTeamColorAndJerseyWithoutTodaysRoster() async throws {
+        var json = try payload()
+        var box = json["boxscore"] as! [String: Any]
+        var teams = box["players"] as! [[String: Any]]
+        for t in teams.indices {
+            var categories = teams[t]["statistics"] as! [[String: Any]]
+            for c in categories.indices {
+                var athletes = categories[c]["athletes"] as! [[String: Any]]
+                for a in athletes.indices {
+                    var athlete = athletes[a]["athlete"] as! [String: Any]
+                    athlete["jersey"] = "24"
+                    athletes[a]["athlete"] = athlete
+                }
+                categories[c]["athletes"] = athletes
+            }
+            teams[t]["statistics"] = categories
+        }
+        box["players"] = teams; json["boxscore"] = box
+        let snapshot = try await provider(json).fetchScoreSnapshot(for: [game])
+        let billy = try #require(snapshot.playerLiveStats["ncaam-5060732"])
+        #expect(billy.team == "ARK" && billy.jersey == "24" && billy.teamColorHex == "a32136")
+        #expect(billy.portraitIdentity?.matches(name: "Billy Richmond III") == true)
+        let vm = DFSViewModel(sport: "NCAAM")
+        vm.pastTournamentPlayerTeams["ncaam-5060732"] = "ANOTHER TEAM"
+        vm.pastTournamentPlayerStats = snapshot.playerLiveStats
+        #expect(vm.teamForPastPlayer("ncaam-5060732") == "ARK")
+    }
+
     @Test func aFinalHeaderWithMissingTeamStatsCannotSettle() async throws {
         var json = try payload()
         var box = json["boxscore"] as! [String: Any]

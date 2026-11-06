@@ -1,0 +1,233 @@
+[
+  {
+    "id": "ncaam-4684843",
+    "name": "TJ Power",
+    "team": "PENN",
+    "position": "F",
+    "salary": 9400
+  },
+  {
+    "id": "ncaam-5108877",
+    "name": "Michael Zanoni",
+    "team": "PENN",
+    "position": "G",
+    "salary": 8000
+  },
+  {
+    "id": "ncaam-5137653",
+    "name": "Sir Mohammed",
+    "team": "PENN",
+    "position": "G",
+    "salary": 3300
+  },
+  {
+    "id": "ncaam-5173645",
+    "name": "Jason Jakstys",
+    "team": "ILL",
+    "position": "C",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5174665",
+    "name": "Zvonimir Ivisic",
+    "team": "ILL",
+    "position": "F",
+    "salary": 9900
+  },
+  {
+    "id": "ncaam-5175007",
+    "name": "Andrej Stojakovic",
+    "team": "ILL",
+    "position": "G",
+    "salary": 11700
+  },
+  {
+    "id": "ncaam-5176150",
+    "name": "Jake Davis",
+    "team": "ILL",
+    "position": "F",
+    "salary": 7400
+  },
+  {
+    "id": "ncaam-5182415",
+    "name": "Augustus Gerhart",
+    "team": "PENN",
+    "position": "F",
+    "salary": 5800
+  },
+  {
+    "id": "ncaam-5182416",
+    "name": "Niklas Polonowski",
+    "team": "PENN",
+    "position": "G",
+    "salary": 5200
+  },
+  {
+    "id": "ncaam-5210861",
+    "name": "Finley Billy",
+    "team": "PENN",
+    "position": "F",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5214642",
+    "name": "Tomislav Ivisic",
+    "team": "ILL",
+    "position": "C",
+    "salary": 12100
+  },
+  {
+    "id": "ncaam-5239488",
+    "name": "Quentin McCoy",
+    "team": "ILL",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5241732",
+    "name": "AJ Levine",
+    "team": "PENN",
+    "position": "G",
+    "salary": 7000
+  },
+  {
+    "id": "ncaam-5307569",
+    "name": "Quentin Coleman",
+    "team": "ILL",
+    "position": "G",
+    "salary": 10600
+  },
+  {
+    "id": "ncaam-5308441",
+    "name": "Lincoln Williams",
+    "team": "ILL",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5310771",
+    "name": "Landon Davis",
+    "team": "ILL",
+    "position": "F",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5311832",
+    "name": "David Mirkovic",
+    "team": "ILL",
+    "position": "F",
+    "salary": 12200
+  },
+  {
+    "id": "ncaam-5311834",
+    "name": "Blake Fagbemi",
+    "team": "ILL",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5311991",
+    "name": "Stefan Vaaks",
+    "team": "ILL",
+    "position": "G",
+    "salary": 11300
+  },
+  {
+    "id": "ncaam-5314644",
+    "name": "Jay Jones",
+    "team": "PENN",
+    "position": "G",
+    "salary": 4600
+  },
+  {
+    "id": "ncaam-5314645",
+    "name": "Ryan Altman",
+    "team": "PENN",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5314646",
+    "name": "Dalton Scantlebury",
+    "team": "PENN",
+    "position": "F",
+    "salary": 4400
+  },
+  {
+    "id": "ncaam-5314647",
+    "name": "Payton Kamin",
+    "team": "PENN",
+    "position": "G",
+    "salary": 2400
+  },
+  {
+    "id": "ncaam-5314648",
+    "name": "Lucas Lueth",
+    "team": "PENN",
+    "position": "F",
+    "salary": 5800
+  },
+  {
+    "id": "ncaam-5314649",
+    "name": "William Kruse",
+    "team": "PENN",
+    "position": "F",
+    "salary": 2900
+  },
+  {
+    "id": "ncaam-5317846",
+    "name": "Dorian Glogovac",
+    "team": "PENN",
+    "position": "G",
+    "salary": 2000
+  },
+  {
+    "id": "ncaam-5325990",
+    "name": "Ethan Brown",
+    "team": "ILL",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5346752",
+    "name": "Zavier Zens",
+    "team": "ILL",
+    "position": "F",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5459459",
+    "name": "Chase Geremia",
+    "team": "PENN",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5459460",
+    "name": "Isaiah Carroll",
+    "team": "PENN",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5459461",
+    "name": "Johnny Keenan",
+    "team": "PENN",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5459462",
+    "name": "Ethan Lin",
+    "team": "PENN",
+    "position": "G",
+    "salary": 1000
+  },
+  {
+    "id": "ncaam-5459463",
+    "name": "Michael Pereira",
+    "team": "PENN",
+    "position": "C",
+    "salary": 1600
+  }
+]

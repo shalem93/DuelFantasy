@@ -233,6 +233,9 @@ struct DFSPlayerLiveStats: Sendable {
     /// Team abbreviation for this row's player when the provider knows it
     /// (football/soccer) — decides W/L and which side of the score is "ours".
     var team: String? = nil
+    /// The uniform worn in this exact game, independent of today's roster.
+    var jersey: String? = nil
+    var teamColorHex: String? = nil
 }
 
 /// Races an async operation against a deadline. Throws if the deadline wins.
@@ -5964,7 +5967,7 @@ nonisolated struct ESPNNCAAMDFSLiveScoringProvider: DFSLiveScoringProvider, Send
                         gameStatus: gameStatus,
                         gameFinal: gameFinal
                     )
-                    results.append((playerID, fantasy, stats))
+                    results.append((playerID, fantasy, stats.withBoxScoreIdentity(athlete: athleteInfo, team: teamBlock["team"] as? [String: Any])))
                 }
             }
         }
@@ -10993,7 +10996,7 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
                         gameStatus: gameStatus,
                         gameFinal: gameFinal
                     )
-                    results.append((playerID, fantasy, stats))
+                    results.append((playerID, fantasy, stats.withBoxScoreIdentity(athlete: athleteInfo, team: teamBlock["team"] as? [String: Any])))
                 }
             }
         }
@@ -11889,7 +11892,7 @@ nonisolated struct ESPNWNBADFSLiveScoringProvider: DFSLiveScoringProvider, Senda
                         gameStatus: gameStatus,
                         gameFinal: gameFinal
                     )
-                    results.append((playerID, fantasy, stats))
+                    results.append((playerID, fantasy, stats.withBoxScoreIdentity(athlete: athleteInfo, team: teamBlock["team"] as? [String: Any])))
                 }
             }
         }

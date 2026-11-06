@@ -4731,9 +4731,10 @@ final class DFSViewModel {
                     if candidate.count == lineupSize, Set(candidate).count == lineupSize { ids = candidate }
                     rerolls += 1
                 }
-                guard ids.count == lineupSize, Set(ids).count == lineupSize else { break }
-                seen.insert(ids.sorted().joined(separator: "|"))
                 let salaries = Dictionary(pool.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
+                guard DFSLineupBudget.isValid(playerIDs: ids, salaries: salaries, salaryCap: salaryCap,
+                                              lineupSize: lineupSize, isSingleGame: isSingleGame) else { break }
+                seen.insert(ids.sorted().joined(separator: "|"))
                 out.append((ids: ids, salaries: salaries))
             }
             if ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM"] == "1" {
@@ -6806,6 +6807,18 @@ final class DFSViewModel {
             return
         }
 
+        let liveBaseSalaries = Dictionary(computePool(for: tournament).map { ($0.id, $0.salary) },
+            uniquingKeysWith: { first, _ in first })
+        let frozenSalaries = tournamentPlayerSalaries[tournament.id] ?? [:]
+        let validationSalaries = liveBaseSalaries.merging(frozenSalaries) { live, frozen in frozen > 0 ? frozen : live }
+        guard fieldEntries.filter({ !$0.isCurrentUser && !$0.isRealUser && $0.realUserID == nil }).allSatisfy({
+            DFSLineupBudget.isValid(playerIDs: $0.playerIDs, salaries: validationSalaries,
+                salaryCap: tournament.salaryCap, lineupSize: tournament.lineupSize, isSingleGame: tournament.isSingleGame)
+        }) else {
+            print("[DFS] Settlement deferred: live bot field exceeds cap or lacks draft prices for \(tournament.id)")
+            return
+        }
+
         let totalEntries = max(tournament.entryCount, fieldEntries.count)
         // Compute tie count for pooled RR: how many entries share the same rank as user
         let userTieCount = leaderboard.filter { $0.rank == userEntry.rank }.count
@@ -7475,7 +7488,6 @@ final class DFSViewModel {
         let playersByID = Dictionary(poolForLookup.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let isSG = targetTournament?.isSingleGame ?? (tournament?.isSingleGame ?? false)
         let entryCount = targetTournament?.entryCount ?? tournament?.entryCount ?? 1000
-        let salaryCapForCheck = targetTournament?.salaryCap ?? tournament?.salaryCap ?? 50000
         // Canonical snapshot: frozen at first user submit, persisted on
         // the dfs_tournaments row. For SG contests this is already in
         // SG dollars (see syncTournamentBackend comment). Using it for
@@ -7543,24 +7555,6 @@ final class DFSViewModel {
                 if let sal = resolveSalary(pid, slotIndex: idx) {
                     perPlayerSalaries[pid] = sal
                 }
-            }
-            // Cap-safety scale: if a saved lineup's salaries sum
-            // suspiciously above the cap (>5%), the canonical/live
-            // sources disagree with the generator's draft-time math.
-            // Scale per-player salaries proportionally so the displayed
-            // total stays at the cap — the relative weights between
-            // players are preserved, which is what matters for the
-            // "different prices" complaint. This is a safety net; the
-            // canonical priority above should normally make it a no-op.
-            let rawTotal = perPlayerSalaries.values.reduce(0, +)
-            let capCeiling = Int(Double(salaryCapForCheck) * 1.05)
-            if rawTotal > capCeiling && rawTotal > 0 {
-                let scale = Double(salaryCapForCheck) / Double(rawTotal)
-                perPlayerSalaries = perPlayerSalaries.mapValues { sal in
-                    let scaled = Int((Double(sal) * scale / 100.0).rounded()) * 100  // round to nearest $100
-                    return max(100, scaled)
-                }
-                print("[DFS-\(sport)] persistLeaderboard: scaled over-cap bot salaries \(rawTotal) → cap \(salaryCapForCheck) for \(entry.name)")
             }
             let rrDelta: Int
             if entry.isCurrentUser {
@@ -8236,8 +8230,8 @@ final class DFSViewModel {
     var pastTournamentPlayerTeams: [String: String] = [:]
 
     func teamForPastPlayer(_ playerID: String) -> String? {
-        if let t = pastTournamentPlayerTeams[playerID], !t.isEmpty { return t }
         if let t = pastTournamentPlayerStats[playerID]?.team, !t.isEmpty { return t }
+        if let t = pastTournamentPlayerTeams[playerID], !t.isEmpty { return t }
         if let p = players.first(where: { $0.id == playerID }), !p.team.isEmpty { return p.team }
         for pool in singleGamePlayers.values { if let p = pool.first(where: { $0.id == playerID }), !p.team.isEmpty { return p.team } }
         return nil
@@ -11305,25 +11299,17 @@ final class DFSViewModel {
                     let raw = (snapshot.playerFantasyPoints[pid] ?? 0)
                     return (pid, (isSingleGame && i == 0) ? raw * 1.5 : raw)
                 })
-                // Canonical-first salary lookup: in priority order,
-                //   1. the user's frozen lineup snapshot (`userStoredSalaries`) —
-                //      ensures Towns/Anunoby/etc shared between user and bot rows
-                //      display the SAME price the user paid,
-                //   2. the tournament's stored snapshot (frozen at first submit),
-                //   3. the bot's own saved salary,
-                //   4. current live pool, then a fallback floor.
-                // Without (1)+(2), bots saved with prices from a different RG fetch
-                // moment than the user submission display higher prices for the same
-                // player ($13K Towns next to user's $10K Towns in the same contest).
+                // Preserve the bot's frozen base prices; later salary sources
+                // must not reprice a legal lineup or apply the captain cost twice.
                 let psals = Dictionary(uniqueKeysWithValues: lineupIDs.enumerated().map { (i, pid) -> (String, Int) in
                     let userSal = userStoredSalaries[pid] ?? 0
                     let tourneySal = tournamentSalaries[pid] ?? 0
                     let savedSal = bot.playerSalaries?[pid] ?? 0
                     let liveSal = salaryByID[pid] ?? 0
                     let sal: Int
-                    if userSal > 0 { sal = userSal }
+                    if savedSal > 0 { sal = savedSal }
                     else if tourneySal > 0 { sal = tourneySal }
-                    else if savedSal > 0 { sal = savedSal }
+                    else if userSal > 0 { sal = userSal }
                     else { sal = liveSal }
                     let baseSal = sal > 0 ? sal : salaryFloor
                     return (pid, (isSingleGame && i == 0) ? Int(Double(baseSal) * 1.5) : baseSal)
@@ -11355,7 +11341,7 @@ final class DFSViewModel {
                     avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys,
                     tournamentID: tournamentID
                 )
-                guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+                guard generated.count == botsNeeded && generated.allSatisfy({ $0.ids.count == botLineupSize }) else {
                     print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
                     return nil
                 }
@@ -11403,7 +11389,7 @@ final class DFSViewModel {
                 avgPoints: avgPoints, contestGames: pastSlateGames, seenLineupKeys: seenLineupKeys,
                 tournamentID: tournamentID
             )
-            guard !["nfl", "mlb"].contains(sportPrefix) || (generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize })) else {
+            guard generated.count == botsToGenerate && generated.allSatisfy({ $0.ids.count == botLineupSize }) else {
                 print("[DFS] Settlement deferred: complete bot lineups unavailable for \(tournamentID)")
                 return nil
             }
@@ -11438,6 +11424,13 @@ final class DFSViewModel {
 
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
+        guard botField.allSatisfy({ DFSLineupBudget.isValid(playerIDs: $0.playerIDs,
+            salaries: $0.playerSalaries, salaryCap: salaryCap, lineupSize: botLineupSize,
+            isSingleGame: false) }) else {
+            // Result salaries already contain the one captain multiplier.
+            print("[DFS] Settlement deferred: invalid bot salary/lineup for \(tournamentID)")
+            return nil
+        }
         if sportPrefix == "mlb", isSingleGame,
            (!MLBDFSBotPolicy.isCompleteField(botField.map(\.playerIDs), expectedCount: max(0, entryCount - totalRealEntries), lineupSize: botLineupSize)
             || !MLBDFSBotPolicy.isDiverseField(botField.map(\.playerIDs), lineupSize: botLineupSize)) {

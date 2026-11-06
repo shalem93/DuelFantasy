@@ -93,12 +93,17 @@ struct PlayerPortrait: View {
     let team: String
     let position: String
     var size: CGFloat = 48
+    /// Verified uniform metadata from the displayed game's box score.
+    var appearance: PlayerIdentity? = nil
     @State private var identity: PlayerIdentity?
 
     private var matchingPlayer: Bool { identity?.matches(name: name) == true }
-    private var matchingTeam: Bool { matchingPlayer && identity?.matches(team: team) == true }
+    private var uniform: PlayerIdentity? {
+        if let appearance, appearance.matches(name: name), appearance.matches(team: team) { return appearance }
+        return matchingPlayer && identity?.matches(team: team) == true ? identity : nil
+    }
     private var teamColor: Color {
-        guard matchingTeam, let hex = identity?.colorHex, hex.count == 6, let value = UInt(hex, radix: 16) else { return DuelStyle.violet }
+        guard let hex = uniform?.colorHex, hex.count == 6, let value = UInt(hex, radix: 16) else { return DuelStyle.violet }
         return Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
     }
 
@@ -114,7 +119,7 @@ struct PlayerPortrait: View {
                 } else { portraitFallback }
             }
             .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.25))
-            if matchingTeam, let number = identity?.jersey, size >= 48 {
+            if let number = uniform?.jersey, size >= 48 {
                 Text("#\(number)").font(.system(size: max(9, size * 0.13), weight: .heavy).monospacedDigit())
                     .foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 3)
                     .background(DuelStyle.ink, in: Capsule()).offset(x: 3, y: 3)
@@ -123,6 +128,10 @@ struct PlayerPortrait: View {
         .accessibilityHidden(true)
         .task(id: playerID) {
             identity = nil
+            // College uses jerseys. A complete event uniform is available
+            // immediately and needs no per-player athlete request.
+            if ["cfb", "ncaam", "ncaab"].contains(String(playerID.prefix { $0 != "-" })),
+               uniform?.jersey != nil, uniform?.colorHex != nil { return }
             let loaded = await PlayerIdentityStore.shared.identity(for: playerID)
             guard !Task.isCancelled else { return }
             identity = loaded
@@ -133,7 +142,7 @@ struct PlayerPortrait: View {
 private extension PlayerPortrait {
     var portraitFallback: some View {
         PlayerPortraitFallback(playerID: playerID,
-                               label: matchingTeam ? (identity?.jersey ?? position) : position,
+                               label: uniform?.jersey ?? position,
                                color: teamColor, size: size)
     }
 }

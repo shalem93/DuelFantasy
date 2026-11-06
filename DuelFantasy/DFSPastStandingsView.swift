@@ -297,7 +297,7 @@ struct DFSPastStandingsView: View {
                             let name = resolvePlayerName(storedName: stored, playerID: id)
                             VStack(spacing: 4) {
                                 PlayerPortrait(playerID: id, name: name, team: viewModel.teamForPastPlayer(id) ?? "",
-                                               position: slotPosition(for: id), size: 34)
+                                               position: slotPosition(for: id), size: 34, appearance: viewModel.pastTournamentPlayerStats[id]?.portraitIdentity)
                                 Text(lastName(name)).font(textSize.isAccessibilitySize ? .caption2 : .system(size: 9, weight: .medium)).lineLimit(1)
                                 Text(String(format: "%.1f", points[id] ?? 0)).font(.caption2.weight(.bold).monospacedDigit())
                                     .foregroundStyle(brandPurple).lineLimit(1).fixedSize(horizontal: true, vertical: false)
@@ -757,7 +757,8 @@ struct DFSPastStandingsView: View {
             return "\(par == 0 ? "E" : "\(par > 0 ? "+" : "")\(par)") · Final"
         }
         guard let record else { return "Final" }
-        let salary = min(50000, record.lineupPlayerIDs.reduce(0) { $0 + (salaryForPlayer($1, in: record) ?? 0) })
+        let total = record.lineupPlayerIDs.reduce(0) { $0 + (salaryForPlayer($1, in: record) ?? 0) }
+        let salary = record.isBot ? total : min(total, 50000)
         return salary > 0 ? "$\(viewModel.formatSalary(salary)) salary" : "Final"
     }
 
@@ -801,7 +802,7 @@ struct DFSPastStandingsView: View {
         let portraitPosition = position.isEmpty ? (isNASCAR ? "D" : isGolf ? "G" : slot) : position
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 9) {
-                PlayerPortrait(playerID: id, name: name, team: team, position: portraitPosition, size: 36)
+                PlayerPortrait(playerID: id, name: name, team: team, position: portraitPosition, size: 36, appearance: raw?.portraitIdentity)
                 VStack(alignment: .leading, spacing: 4) {
                     nameButton(name, fullName: name, playerID: id, record: record)
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)

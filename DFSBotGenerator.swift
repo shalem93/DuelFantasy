@@ -682,6 +682,16 @@ nonisolated struct DFSBotGenerator: Sendable {
     }
 
     func generateBotLineup(from sourcePlayers: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, sportOverride: String? = nil, settlementCacheToken: String? = nil) -> [String] {
+        let ids = generateCandidateBotLineup(from: sourcePlayers, salaryCap: salaryCap, lineupSize: lineupSize,
+            rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride,
+            settlementCacheToken: settlementCacheToken)
+        let salaries = Dictionary(sourcePlayers.map { ($0.id, $0.salary) }, uniquingKeysWith: { first, _ in first })
+        guard DFSLineupBudget.isValid(playerIDs: ids, salaries: salaries, salaryCap: salaryCap,
+                                     lineupSize: lineupSize, isSingleGame: isSingleGame) else { return [] }
+        return ids
+    }
+
+    private func generateCandidateBotLineup(from sourcePlayers: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]?, isSingleGame: Bool, sportOverride: String?, settlementCacheToken: String?) -> [String] {
         // Use sportOverride when provided (e.g., during settlement of a different sport's tournament)
         let effectiveSport = sportOverride ?? sport
         if effectiveSport == "MLB", isSingleGame {
@@ -1507,11 +1517,19 @@ nonisolated struct DFSBotGenerator: Sendable {
         var fb_budget = salaryCap
         var fb_usedIDs = Set<String>()
         var fb_pool = (nhlSkipGoalie ? scrambled.filter { $0.position != "G" } : scrambled).shuffled()
+        // A tight projected pool may need a cheaper priced player to finish.
+        // Relaxing the reserve to zero spent the sixth player's budget on the
+        // first five, then the old emergency pad ignored the cap entirely.
+        let fallbackReserveSalary = players.map(\.salary).filter { $0 > 0 }.min() ?? cheapestSalary
         for pickIndex in 0..<lineupSize {
             let slotsLeft = lineupSize - fallback.count
             let slotsAfter = slotsLeft - 1
             let reserveRest = slotsAfter * cheapestSalary
-            var affordable = fb_pool.filter { $0.salary <= fb_budget - reserveRest }
+            let captainPick = isSingleGame && pickIndex == 0
+            var affordable = fb_pool.filter {
+                let cost = captainPick ? Int(Double($0.salary) * 1.5) : $0.salary
+                return cost <= fb_budget - reserveRest
+            }
             if let requiredPos = slots[pickIndex] {
                 affordable = affordable.filter { playerMatchesSlot($0, slot: requiredPos, isSingleGame: isSingleGame) }
             }
@@ -1527,7 +1545,8 @@ nonisolated struct DFSBotGenerator: Sendable {
             // produce a complete lineup that underspends than a short lineup.
             if affordable.isEmpty {
                 let mvpFactor = (isSingleGame && pickIndex == 0) ? 1.5 : 1.0
-                var relaxed = fb_pool.filter { Int(Double($0.salary) * mvpFactor) <= fb_budget }
+                let reserve = slotsAfter * fallbackReserveSalary
+                var relaxed = fb_pool.filter { Int(Double($0.salary) * mvpFactor) <= fb_budget - reserve }
                 if let requiredPos = slots[pickIndex] {
                     let positional = relaxed.filter { playerMatchesSlot($0, slot: requiredPos, isSingleGame: isSingleGame) }
                     if !positional.isEmpty {
@@ -1621,9 +1640,15 @@ nonisolated struct DFSBotGenerator: Sendable {
         // saved-bot validation rejecting the entry and looping on regeneration.
         if fallback.count < lineupSize {
             var usedIDs = Set(fallback.map(\.id))
+            func fitsRemainingBudget(_ player: DFSPlayer) -> Bool {
+                let cost = isSingleGame && fallback.isEmpty ? Int(Double(player.salary) * 1.5) : player.salary
+                let reserve = max(0, lineupSize - fallback.count - 1) * fallbackReserveSalary
+                return player.salary > 0 && fbEffectiveSalary(fallback) + cost + reserve <= salaryCap
+            }
             func cheapestFit(_ source: [DFSPlayer], pos: String?) -> DFSPlayer? {
                 source.filter {
-                    !usedIDs.contains($0.id) && (pos == nil || playerMatchesSlot($0, slot: pos!, isSingleGame: isSingleGame))
+                    !usedIDs.contains($0.id) && fitsRemainingBudget($0)
+                        && (pos == nil || playerMatchesSlot($0, slot: pos!, isSingleGame: isSingleGame))
                 }.min(by: { $0.salary < $1.salary })
             }
             while fallback.count < lineupSize {
@@ -1636,7 +1661,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                 // anywhere, the lineup stays short rather than mis-slotted
                 // (Salvon Ahmed showing in a QB slot).
                 if pick == nil && !isSoccer && effectiveSport != "NFL" && effectiveSport != "CFB" {
-                    pick = (eligible + players).first { !usedIDs.contains($0.id) }
+                    pick = (eligible + players).first { !usedIDs.contains($0.id) && fitsRemainingBudget($0) }
                 }
                 guard let chosen = pick else { break }
                 fallback.append(chosen)
