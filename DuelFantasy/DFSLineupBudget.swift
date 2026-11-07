@@ -16,6 +16,22 @@ nonisolated enum DFSLineupBudget {
         return total
     }
 
+    /// Old bot caches sometimes carry refreshed prices while the contest's
+    /// original salary board still prices the unchanged draft legally. Keep a
+    /// legal draft snapshot; otherwise accept only the complete, legal contest
+    /// board. Never combine the cheapest price per player or scale a total.
+    static func savedBotSalaries(playerIDs: [String], saved: [String: Int], contest: [String: Int],
+                                 salaryCap: Int, lineupSize: Int, isSingleGame: Bool) -> [String: Int]? {
+        let draft = contest.merging(saved.filter { $0.value > 0 }) { _, saved in saved }
+        for board in [draft, contest] {
+            if isValid(playerIDs: playerIDs, salaries: board, salaryCap: salaryCap,
+                       lineupSize: lineupSize, isSingleGame: isSingleGame) {
+                return Dictionary(uniqueKeysWithValues: playerIDs.map { ($0, board[$0]!) })
+            }
+        }
+        return nil
+    }
+
     static func isValid(playerIDs: [String], salaries: [String: Int], salaryCap: Int,
                         lineupSize: Int, isSingleGame: Bool) -> Bool {
         guard lineupSize > 0, playerIDs.count == lineupSize,

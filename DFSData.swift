@@ -10774,7 +10774,7 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
     @concurrent func fetchScoreSnapshot(for games: [DFSSlateGame]) async throws -> DFSScoreSnapshot {
         // Return cached snapshot if recent enough and for the same set of games
         let gameIDs = Set(games.map { $0.id })
-        if let cached = LiveScoreCache.shared.get(gameIDs: gameIDs) {
+        if session === URLSession.shared, let cached = LiveScoreCache.shared.get(gameIDs: gameIDs) {
             return cached
         }
 
@@ -10801,7 +10801,7 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
                         gameID: game.id,
                         gameInfo: gameInfo,
                         playerResults: playerResults,
-                        isFinal: state == "post"
+                        isFinal: state == "post" && self.hasCompleteBoxScore(payload)
                     )
                 }
             }
@@ -10819,8 +10819,6 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
 
         let hasMockGames = games.contains { $0.id.starts(with: "mock-") }
         let fetchedGameIDs = Set(results.map { $0.gameID })
-        let failedNonMockGames = games.filter { !$0.id.starts(with: "mock-") && !fetchedGameIDs.contains($0.id) }
-
         var allFetchedAreFinal = true
 
         for result in results {
@@ -10834,13 +10832,9 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
             }
         }
 
-        // A real game we couldn't fetch is NOT assumed done unless its start is
-        // long past (a broken/stale event). A staggered slate's late game (e.g.
-        // a midnight kickoff) must keep the slate LIVE until it finishes instead
-        // of being tolerated as a failed fetch and settling the contest early.
-        let staleFetchCutoff: TimeInterval = 8 * 3600
-        let unfetchedStillPending = failedNonMockGames.contains { Date().timeIntervalSince($0.startTime) < staleFetchCutoff }
-        let allGamesFinal = !hasMockGames && allFetchedAreFinal && !results.isEmpty && !unfetchedStillPending
+        // Missing or incomplete summaries remain pending, even after rollover.
+        // A final scoreboard header cannot substitute for player box scores.
+        let allGamesFinal = !hasMockGames && !games.isEmpty && fetchedGameIDs == gameIDs && allFetchedAreFinal
 
         let snapshot = DFSScoreSnapshot(
             playerFantasyPoints: pointsByPlayerID,
@@ -10848,8 +10842,25 @@ nonisolated struct ESPNDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable 
             gameLiveInfo: gameLiveInfoByID,
             allGamesFinal: allGamesFinal
         )
-        LiveScoreCache.shared.set(snapshot, gameIDs: gameIDs)
+        if session === URLSession.shared { LiveScoreCache.shared.set(snapshot, gameIDs: gameIDs) }
         return snapshot
+    }
+
+    nonisolated private func hasCompleteBoxScore(_ payload: [String: Any]) -> Bool {
+        guard let box = payload["boxscore"] as? [String: Any],
+              let teams = box["players"] as? [[String: Any]], teams.count == 2 else { return false }
+        return teams.allSatisfy { team in
+            (team["statistics"] as? [[String: Any]] ?? []).contains { group in
+                guard let labels = group["labels"] as? [String],
+                      ["PTS", "REB", "AST", "STL", "BLK", "TO", "3PT"].allSatisfy(labels.contains),
+                      let athletes = group["athletes"] as? [[String: Any]] else { return false }
+                return athletes.contains { athlete in
+                    guard let stats = athlete["stats"] as? [String], stats.count == labels.count,
+                          let index = labels.firstIndex(of: "PTS") else { return false }
+                    return Double(stats[index]) != nil
+                }
+            }
+        }
     }
 
     nonisolated private func extractState(fromSummaryPayload payload: [String: Any]) -> String? {

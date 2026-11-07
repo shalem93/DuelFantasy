@@ -4836,7 +4836,7 @@ final class DFSViewModel {
         }
     }
 
-    private var supportsRecentContestRecovery: Bool { isSoccer || sport == "NFL" || sport == "CFB" || sport == "NCAAM" }
+    private var supportsRecentContestRecovery: Bool { isSoccer || sport == "NFL" || sport == "CFB" || sport == "NCAAM" || sport == "NBA" }
     private var isRecoveringRecentContests = false
     private var lastRecentRecovery = Date.distantPast
 
@@ -4897,9 +4897,9 @@ final class DFSViewModel {
 
     func openContest(tournamentID: String?, lineupNumber: Int?) async {
         if let tournamentID { selectTournament(tournamentID, lineupNumber: lineupNumber ?? 1) }
-        // A finished college contest needs its saved scope and public box
+        // A finished basketball contest needs its saved scope and public box
         // scores, not tomorrow's salary board before it can show results.
-        if sport == "NCAAM", let target = tournament,
+        if ["NBA", "NCAAM"].contains(sport), let target = tournament,
            !SoccerContestScope.isLoaded(target, in: slateGames),
            let entry = userEntryRecords[target.id]?.first {
             try? await recoverRecentContest(entry)
@@ -5179,7 +5179,7 @@ final class DFSViewModel {
             await applyNewsStatusFlags()
         }
 
-        // Soccer and football can roll over as soon as today's games end.
+        // The lobby can roll over as soon as today's games end.
         // Recover the entered contest by its own date BEFORE inspecting or
         // rebuilding bots with the lobby's new pool. This path needs no DK
         // salaries or currently available slate, only the saved entry + scores.
@@ -10512,9 +10512,10 @@ final class DFSViewModel {
         // Soccer and football need a complete final snapshot for this contest. A
         // failed summary is missing data, never a zero-point/DNP result.
         let isSoccerTournament = ["epl", "ucl", "wc"].contains(sportPrefix)
-        let scoringGames = (isSoccerTournament || isFootballTournament || sportPrefix == "ncaam") ? gatedGames : pastSlateGames
+        let needsCompleteSnapshot = isSoccerTournament || isFootballTournament || ["nba", "ncaam"].contains(sportPrefix)
+        let scoringGames = needsCompleteSnapshot ? gatedGames : pastSlateGames
         guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: scoringGames) else { return nil }
-        if isSoccerTournament || isFootballTournament || sportPrefix == "ncaam", !snapshot.allGamesFinal { return nil }
+        if needsCompleteSnapshot, !snapshot.allGamesFinal { return nil }
 
         // Build a map of all players with their names, scores, and positions
         struct PlayerInfo {
@@ -11269,12 +11270,9 @@ final class DFSViewModel {
             // Only use enough saved bots to fill remaining slots (don't exceed entryCount)
             let botsToUse = max(0, entryCount - totalRealEntries)
             let trimmedSavedBots = Array(savedBots.prefix(botsToUse))
-            // Use ALL saved bots as-is — these are the lineups that were frozen at lock time.
-            // Previously, salary validation here could reject bots whose salaries didn't match
-            // the settlement salary lookup (e.g., bots generated with main-slate prices vs
-            // showdown prices), causing the settlement to regenerate different lineups than
-            // what users saw during live play. Bot lineups must be consistent from start to finish.
-            // Only filter out bots with wrong lineup size (actually corrupt data).
+            // Preserve the saved picks. Size corruption can use the existing
+            // padding path; salary-cache drift is reconciled below against
+            // the contest board, never by redrafting based on final results.
             let validSavedBots = trimmedSavedBots.filter { bot in
                 bot.playerIDs.count == botLineupSize
             }
@@ -11299,9 +11297,10 @@ final class DFSViewModel {
                     let raw = (snapshot.playerFantasyPoints[pid] ?? 0)
                     return (pid, (isSingleGame && i == 0) ? raw * 1.5 : raw)
                 })
-                // Preserve the bot's frozen base prices; later salary sources
-                // must not reprice a legal lineup or apply the captain cost twice.
-                let psals = Dictionary(uniqueKeysWithValues: lineupIDs.enumerated().map { (i, pid) -> (String, Int) in
+                // Keep legal frozen draft prices. Older caches sometimes have
+                // refreshed prices; reconcile against the original contest board
+                // without changing picks, mixing cheap prices, or hiding cap errors.
+                let savedBaseSalaries = Dictionary(uniqueKeysWithValues: lineupIDs.map { pid -> (String, Int) in
                     let userSal = userStoredSalaries[pid] ?? 0
                     let tourneySal = tournamentSalaries[pid] ?? 0
                     let savedSal = bot.playerSalaries?[pid] ?? 0
@@ -11311,8 +11310,17 @@ final class DFSViewModel {
                     else if tourneySal > 0 { sal = tourneySal }
                     else if userSal > 0 { sal = userSal }
                     else { sal = liveSal }
-                    let baseSal = sal > 0 ? sal : salaryFloor
-                    return (pid, (isSingleGame && i == 0) ? Int(Double(baseSal) * 1.5) : baseSal)
+                    return (pid, sal)
+                })
+                guard let baseSalaries = DFSLineupBudget.savedBotSalaries(playerIDs: lineupIDs,
+                    saved: savedBaseSalaries, contest: tournamentSalaries, salaryCap: salaryCap,
+                    lineupSize: botLineupSize, isSingleGame: isSingleGame) else {
+                    print("[DFS] Settlement deferred: saved bot has no legal salary board for \(tournamentID)")
+                    return nil
+                }
+                let psals = Dictionary(uniqueKeysWithValues: lineupIDs.enumerated().map { i, pid in
+                    let base = baseSalaries[pid]!
+                    return (pid, isSingleGame && i == 0 ? base + base / 2 : base)
                 })
                 field.append(SimEntry(
                     name: bot.name,
