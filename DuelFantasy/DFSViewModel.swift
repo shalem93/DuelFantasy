@@ -952,21 +952,17 @@ final class DFSViewModel {
         return daysSinceStart >= 3.0
     }
 
-    /// Time remaining label for PGA field entries
+    /// Sum the exact entered golfers' remaining regulation holes; an unknown
+    /// golfer or another tournament's stats must hide the total.
+    func pgaHolesRemaining(playerIDs: [String], tournamentID: String? = nil) -> DFSTimeRemaining.Total? {
+        guard sport == "PGA" else { return nil }
+        let eventID = tournamentID.map { pgaBaseEventID(from: $0) } ?? slateGames.first?.id
+        guard let eventID else { return nil }
+        return DFSGolfProgress.total(playerIDs: playerIDs, stats: livePlayerStats, eventID: eventID)
+    }
+
     func pgaTimeRemainingLabel(for fieldEntry: DFSFieldEntry) -> String {
-        guard sport == "PGA", let game = slateGames.first else { return "" }
-        if let info = liveGameInfo[game.id] {
-            if info.clock == "Final" { return "Final" }
-            if info.state == "in" || info.clock.contains("Active") { return "R\(info.period) Active" }
-            if info.state == "post" && info.period < 4 { return "R\(info.period) Done" }
-            if info.state == "post" { return "R\(info.period) Active" }
-            return "Pre"
-        }
-        if game.state == "post" {
-            let daysSinceStart = Date().timeIntervalSince(game.startTime) / (24 * 3600)
-            return daysSinceStart >= 3.0 ? "Final" : "R\(currentRound) Active"
-        }
-        return "Pre"
+        timeRemainingSummary(playerIDs: fieldEntry.playerIDs).text
     }
 
     // MARK: - Multi-Tournament
@@ -2876,6 +2872,11 @@ final class DFSViewModel {
     }
 
     private func timeRemainingSummary(playerIDs: [String], playersByID: [String: DFSPlayer]) -> DFSEntryTimeLabel {
+        if sport == "PGA" {
+            let total = pgaHolesRemaining(playerIDs: playerIDs)
+            let live = playerIDs.contains { livePlayerStats[$0]?.golfProgress?.status == .playing }
+            return DFSEntryTimeLabel(text: total?.label ?? "Progress pending", isLive: live, remaining: total)
+        }
         var liveCount = 0
         var preCount = 0
         var finalCount = 0

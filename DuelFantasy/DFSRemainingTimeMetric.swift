@@ -10,7 +10,7 @@ struct DFSRemainingTimeMetric: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("TIME LEFT").font(.caption2.weight(.bold)).tracking(1)
+            Text(total.unit == "holes" ? "HOLES LEFT" : "TIME LEFT").font(.caption2.weight(.bold)).tracking(1)
                 .foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.7)
             Text(total.label).font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.65)
@@ -28,7 +28,7 @@ struct DFSRemainingTimeMetric: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(total.accessibilityLabel), \(percent) of lineup game time remaining")
+        .accessibilityLabel("\(total.accessibilityLabel), \(percent) of \(total.unit == "holes" ? "lineup holes" : "lineup game time") remaining")
         .accessibilityIdentifier("dfs-time-remaining-progress")
     }
 }

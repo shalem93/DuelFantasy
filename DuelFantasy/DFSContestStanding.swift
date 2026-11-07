@@ -91,7 +91,7 @@ nonisolated enum DFSTimeRemaining {
         }
         var label: String { "\(Int(value.rounded())) \(unit)" }
         var accessibilityLabel: String {
-            "\(Int(value.rounded())) player \(unit == "PIR" ? "innings" : "minutes") remaining"
+            "\(Int(value.rounded())) player \(unit == "PIR" ? "innings" : unit == "holes" ? "holes" : "minutes") remaining"
         }
     }
 
@@ -275,7 +275,9 @@ extension DFSViewModel {
             let gameID = singleGame ?? player?.gameID
             let gameState = gameID.flatMap { gid in liveGameInfo[gid]?.state ?? slateGames.first(where: { $0.id == gid })?.state ?? upcomingContestGames[gid]?.state }
             games.append((gameState, gameID.flatMap { liveGameInfo[$0] }))
-            let status: DFSContestPlayerPreview.State = gameState == "in" ? .live : gameState == "post" ? .final : gameState == "pre" ? .upcoming : .unknown
+            let golf = sport == "PGA" ? livePlayerStats[id]?.golfProgress : nil
+            let terminalGolfer = golf?.eventID == gameID && golf?.isTerminal == true
+            let status: DFSContestPlayerPreview.State = terminalGolfer ? .final : gameState == "in" ? .live : gameState == "post" ? .final : gameState == "pre" ? .upcoming : .unknown
             let mvp = tournament.isSingleGame && index == 0
             let rawPoints = hasCurrentScores ? livePlayerPoints[id] : nil
             let points = rawPoints ?? (status == .upcoming ? 0 : nil)
@@ -304,7 +306,9 @@ extension DFSViewModel {
         return DFSActiveContestSnapshot(title: tournament.title, format: "\(size) · \(slate)", lineupNumber: lineupNumber,
             entryCount: tournament.entryCount, score: score, rank: rank, players: previews, payout: payout,
             identity: "\(entry?.userID ?? userID ?? ""):\(tournament.id):\(entry?.id ?? String(lineupNumber))",
-            game: gameSummary(for: tournament), timeRemaining: DFSTimeRemaining.total(sport: sport, games: games),
+            game: gameSummary(for: tournament), timeRemaining: sport == "PGA" && hasCurrentScores
+                ? pgaHolesRemaining(playerIDs: entry?.lineupPlayerIDs ?? [], tournamentID: tournament.id)
+                : DFSTimeRemaining.total(sport: sport, games: games),
             slateGameStates: contestGameStates(for: tournament), isUpcoming: upcoming)
     }
 }

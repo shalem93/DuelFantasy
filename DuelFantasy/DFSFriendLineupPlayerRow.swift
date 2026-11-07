@@ -12,8 +12,11 @@ struct DFSFriendLineupPlayerRow: View {
             HStack(spacing: 9) {
                 PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 36)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(player.name).font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Text(player.name).font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if sport == "PGA" { DFSGolfStatusBadge(stats: player.stats) }
+                    }
                     metadata
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 3) {

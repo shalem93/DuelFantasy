@@ -389,15 +389,9 @@ struct DFSLiveContestView: View {
                 }()
 
                 // Time remaining for user's entry
-                let userFieldEntry = viewModel.fieldEntries.first(where: { $0.isCurrentUser })
                 let userTime = viewModel.timeRemainingSummary(playerIDs: viewModel.currentUserEntry?.lineupPlayerIDs
                     ?? viewModel.selectedPlayers.map(\.id))
-                let userTimeLabel: String = {
-                    if isPGA {
-                        return userFieldEntry.map { viewModel.pgaTimeRemainingLabel(for: $0) } ?? ""
-                    }
-                    return userTime.text
-                }()
+                let userTimeLabel = userTime.text
 
                 let fieldReady = DFSViewModel.rankIsMeaningful(
                     viewModel.leaderboardEntries, userTotal: displayTotal,
@@ -550,6 +544,7 @@ struct DFSLiveContestView: View {
                             Text(hidden ? "Reserved" : name)
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(hidden ? .secondary : .primary)
                                 .lineLimit(1)
+                            if !hidden && isPGA { DFSGolfStatusBadge(stats: stats) }
                             if !hidden && isSoccer && player.isConfirmedActive {
                                 Image(systemName: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
                             }
@@ -987,6 +982,7 @@ struct DFSLiveContestView: View {
                     Text(player.name)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
+                    if isPGA { DFSGolfStatusBadge(stats: liveStats) }
                     if isSoccer && player.isConfirmedActive {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 10))
@@ -1500,10 +1496,6 @@ struct DFSLiveContestView: View {
         let scoreToPar = stats.points
         let parLabel = scoreToPar == 0 ? "E" : (scoreToPar > 0 ? "+\(scoreToPar)" : "\(scoreToPar)")
 
-        // Check for cut/withdrawn
-        let isCut = stats.steals == 1
-        let isWD = stats.blocks == 1
-
         return HStack(spacing: 6) {
             Text("R1:\(r1)  R2:\(r2)  R3:\(r3)  R4:\(r4)")
                 .font(.caption2.monospacedDigit())
@@ -1511,23 +1503,6 @@ struct DFSLiveContestView: View {
             Text(parLabel)
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(scoreToPar < 0 ? .red : (scoreToPar == 0 ? .primary : .secondary))
-            if isCut {
-                Text("MC")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(.orange)
-                    .clipShape(Capsule())
-            } else if isWD {
-                Text("WD")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(.gray)
-                    .clipShape(Capsule())
-            }
         }
     }
 

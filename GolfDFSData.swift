@@ -51,13 +51,19 @@ struct ESPNPGAHeadshot: Codable {
     let href: String?
 }
 
-struct ESPNPGACompetitorStatus: Codable {
+struct ESPNPGACompetitorStatus: Codable, Sendable {
     let period: Int?                       // current round (1-4)
     let type: ESPNPGAStatusType?
-    let displayValue: String?              // e.g. "T5", "CUT", "WD"
+    let displayValue: String?              // legacy rank, CUT/WD, or "Thru 6"
+    let thru: Int?
+    let position: ESPNPGAStatusPosition?
 }
 
-struct ESPNPGAStatusType: Codable {
+struct ESPNPGAStatusPosition: Codable, Sendable {
+    let displayName: String?
+}
+
+struct ESPNPGAStatusType: Codable, Sendable {
     let id: String?
     let name: String?                      // "STATUS_ACTIVE", "STATUS_CUT", "STATUS_WITHDRAWN"
     let state: String?
@@ -1070,9 +1076,11 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
 
 nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendable {
     private let session: URLSession
+    private let statusProvider: DFSGolfStatusProvider
 
     init(session: URLSession = .shared) {
         self.session = session
+        statusProvider = session === URLSession.shared ? .shared : DFSGolfStatusProvider(session: session)
     }
 
     @concurrent func fetchScoreSnapshot(for games: [DFSSlateGame]) async throws -> DFSScoreSnapshot {
@@ -1085,6 +1093,10 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 allGamesFinal: false
             )
         }
+
+        // The scoreboard has scoring holes but often omits golfer statuses.
+        // One event-wide leaderboard request supplies cut/WD and thru data.
+        async let golferStatuses = statusProvider.statuses(eventID: tournamentGame.id)
 
         // Fetch scoreboard to get live competitor data
         guard let baseURL = URL(string: "https://site.api.espn.com/apis/site/v2/sports/golf/pga/scoreboard") else {
@@ -1149,10 +1161,18 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             )
         }
 
+        let statuses = await golferStatuses
+        func golferStatus(_ competitor: ESPNPGACompetitor) -> ESPNPGACompetitorStatus? {
+            statuses[competitor.id] ?? competitor.status
+        }
+        func golferPosition(_ competitor: ESPNPGACompetitor) -> String? {
+            golferStatus(competitor)?.position?.displayName ?? competitor.status?.displayValue
+        }
+
         let eventState = event.status.type.state ?? "pre"
         let eventCompleted = event.status.type.completed ?? false
         let eventStatusName = event.status.type.name ?? ""
-        let currentRound = competition.status?.period ?? competition.competitors.first?.status?.period ?? 1
+        let currentRound = competition.status?.period ?? competition.competitors.compactMap { golferStatus($0)?.period }.max() ?? 1
         // PGA tournaments have 4 rounds (Thu–Sun). ESPN can temporarily mark the
         // event as "post" between rounds (e.g. after R1 finishes late Thursday night)
         // or even during the final round while late groups are still playing.
@@ -1167,7 +1187,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         let hasR4Data: Bool = {
             // Only count competitors who made the cut (not CUT/WD/DQ)
             let activeCompetitors = competition.competitors.filter { competitor in
-                let statusName = competitor.status?.type?.name ?? ""
+                let statusName = golferStatus(competitor)?.type?.name ?? ""
                 return statusName != "STATUS_CUT" && statusName != "STATUS_WITHDRAWN" && statusName != "STATUS_DISQUALIFIED"
             }
             let withR4 = activeCompetitors.filter { competitor in
@@ -1202,7 +1222,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         // returns degenerate linescores (all rounds = 67 even though the
         // actual scores differ), which previously triggered a false tie.
         let activeForLeaderCheck = competition.competitors.filter { competitor in
-            let statusName = competitor.status?.type?.name ?? ""
+            let statusName = golferStatus(competitor)?.type?.name ?? ""
             return statusName != "STATUS_CUT" && statusName != "STATUS_WITHDRAWN" && statusName != "STATUS_DISQUALIFIED"
         }
         let leadingScore: Double? = activeForLeaderCheck.compactMap { c -> Double? in
@@ -1221,7 +1241,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         // with no leading "T".
         let soloLeaderPerESPN: Bool = {
             let leadersByPosition = activeForLeaderCheck.filter { c in
-                guard let pos = c.status?.displayValue else { return false }
+                guard let pos = golferPosition(c) else { return false }
                 return pos == "1"
             }
             return leadersByPosition.count == 1
@@ -1328,7 +1348,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             }
             var entries: [CompEntry] = []
             for comp in competition.competitors {
-                let sName = comp.status?.type?.name ?? ""
+                let sName = golferStatus(comp)?.type?.name ?? ""
                 let cut = sName == "STATUS_CUT"
                 let wd = sName == "STATUS_WITHDRAWN" || sName == "STATUS_DISQUALIFIED"
                 let stp = comp.score?.value ?? 999
@@ -1377,18 +1397,18 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             let roundLinescores = competitor.linescores ?? []
 
             // Determine status (need this before processing round scores)
-            let statusName = competitor.status?.type?.name ?? ""
+            let statusName = golferStatus(competitor)?.type?.name ?? ""
             var isCut = statusName == "STATUS_CUT"
             var isWithdrawn = statusName == "STATUS_WITHDRAWN" || statusName == "STATUS_DISQUALIFIED"
-            let positionDisplay = competitor.status?.displayValue ?? "-"
+            let positionDisplay = golferPosition(competitor) ?? "-"
 
             // ESPN scoreboard often doesn't set STATUS_WITHDRAWN. Detect WD from data:
             // A round with value < 50 and no hole-by-hole data means the player withdrew
             // during that round (no valid golf round can produce a score < 50).
             // Also check STATUS_CUT with description "Withdrawn" (ESPN sometimes uses this).
             if !isWithdrawn && !isCut {
-                let statusDesc = competitor.status?.type?.description?.lowercased() ?? ""
-                let statusShort = competitor.status?.type?.state ?? ""
+                let statusDesc = golferStatus(competitor)?.type?.description?.lowercased() ?? ""
+                let statusShort = golferStatus(competitor)?.type?.state ?? ""
                 if statusDesc.contains("withdraw") || positionDisplay == "WD" {
                     isWithdrawn = true
                     isCut = false
@@ -1405,7 +1425,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             }
             // ESPN may mark WD as STATUS_CUT with description "Withdrawn"
             if isCut {
-                let statusDesc = competitor.status?.type?.description?.lowercased() ?? ""
+                let statusDesc = golferStatus(competitor)?.type?.description?.lowercased() ?? ""
                 if statusDesc.contains("withdraw") || positionDisplay == "WD" {
                     isWithdrawn = true
                     isCut = false
@@ -1562,7 +1582,10 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             }
             let positionNum = currentPos
 
-            let stats = DFSPlayerLiveStats(
+            let progress = DFSGolfProgress(competitor: competitor, status: golferStatus(competitor),
+                eventID: event.id, currentRound: currentRound, tournamentFinal: allGamesFinal,
+                isCut: isCut, isWithdrawn: isWithdrawn)
+            var stats = DFSPlayerLiveStats(
                 name: name,
                 points: scoreToPar,
                 rebounds: currentRound,
@@ -1575,9 +1598,10 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 threePM: r3, threePA: r4,
                 ftm: positionNum ?? 999, fta: totalStrokes,
                 fantasyPoints: fpts,
-                gameStatus: statusLabel,
+                gameStatus: progress.label,
                 gameFinal: allGamesFinal
             )
+            stats.golfProgress = progress
 
             playerLiveStats[playerID] = stats
 

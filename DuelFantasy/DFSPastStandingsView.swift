@@ -804,10 +804,12 @@ struct DFSPastStandingsView: View {
             HStack(spacing: 9) {
                 PlayerPortrait(playerID: id, name: name, team: team, position: portraitPosition, size: 36, appearance: raw?.portraitIdentity)
                 VStack(alignment: .leading, spacing: 4) {
-                    nameButton(name, fullName: name, playerID: id, record: record)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("pastPlayer-\(id)")
+                    HStack(spacing: 4) {
+                        nameButton(name, fullName: name, playerID: id, record: record)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            .lineLimit(1).accessibilityIdentifier("pastPlayer-\(id)")
+                        if isGolf { DFSGolfStatusBadge(stats: stats) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     DFSOwnershipMetadata(ownership: ownershipByPlayerID[id]) {
                         Text(slot).font(.system(size: 9, weight: .heavy))
                             .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)

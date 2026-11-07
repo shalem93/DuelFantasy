@@ -236,6 +236,8 @@ struct DFSPlayerLiveStats: Sendable {
     /// The uniform worn in this exact game, independent of today's roster.
     var jersey: String? = nil
     var teamColorHex: String? = nil
+    /// Exact-event golf progress, separate from team-game clocks.
+    var golfProgress: DFSGolfProgress? = nil
 }
 
 /// Races an async operation against a deadline. Throws if the deadline wins.
