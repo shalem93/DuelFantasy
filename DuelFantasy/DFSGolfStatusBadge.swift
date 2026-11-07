@@ -21,7 +21,7 @@ struct DFSGolfStatusBadge: View {
                 if label == "MC" { Image(systemName: "scissors") }
                 Text(label)
             }
-            .font(.system(size: 8, weight: .heavy))
+            .font(.caption2.weight(.bold))
             .foregroundStyle(label == "MC" ? cutColor : Color.secondary)
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background((label == "MC" ? cutColor : Color.secondary).opacity(0.12), in: Capsule())

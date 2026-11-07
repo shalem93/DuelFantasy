@@ -784,7 +784,7 @@ struct DFSPastStandingsView: View {
             }
             ForEach(Array(record.lineupPlayerIDs.enumerated()), id: \.offset) { index, id in
                 finalPlayerRow(id: id, index: index, record: record, points: points[id] ?? 0)
-                if index < record.lineupPlayerIDs.count - 1 { Divider().padding(.leading, 45) }
+                if index < record.lineupPlayerIDs.count - 1 { Divider().padding(.leading, isGolf ? 0 : 45) }
             }
             lineupTotalsRow(record: record)
         }
@@ -806,45 +806,53 @@ struct DFSPastStandingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         nameButton(name, fullName: name, playerID: id, record: record)
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            .lineLimit(1).accessibilityIdentifier("pastPlayer-\(id)")
+                            .font(isGolf ? .body.weight(.semibold) : .subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            .lineLimit(isGolf ? nil : 1).accessibilityIdentifier("pastPlayer-\(id)")
                         if isGolf { DFSGolfStatusBadge(stats: stats) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    DFSOwnershipMetadata(ownership: ownershipByPlayerID[id]) {
-                        Text(slot).font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(mvp ? DuelStyle.lime : brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
-                        if isSoccer, stats?.extraStats?["XI"] == 1 {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                .accessibilityLabel("Starting eleven")
-                        }
-                        if !team.isEmpty { Text(team) }
-                        if let salary = salaryForPlayer(id, in: record) { Text("$\(viewModel.formatSalary(salary))") }
-                        if isMLB, let order = stats?.extraStats?["BO"], order > 0 {
-                            Text("#\(order)").foregroundStyle(.green).accessibilityLabel("Batting order \(order)")
-                        }
-                    }.font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    if isGolf {
+                        DFSGolfPlayerMetadata(salary: salaryForPlayer(id, in: record), ownership: ownershipByPlayerID[id])
+                    } else {
+                        DFSOwnershipMetadata(ownership: ownershipByPlayerID[id]) {
+                            Text(slot).font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .background(mvp ? DuelStyle.lime : brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+                            if isSoccer, stats?.extraStats?["XI"] == 1 {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                    .accessibilityLabel("Starting eleven")
+                            }
+                            if !team.isEmpty { Text(team) }
+                            if let salary = salaryForPlayer(id, in: record) { Text("$\(viewModel.formatSalary(salary))") }
+                            if isMLB, let order = stats?.extraStats?["BO"], order > 0 {
+                                Text("#\(order)").foregroundStyle(.green).accessibilityLabel("Batting order \(order)")
+                            }
+                        }.font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(String(format: "%.1f", points)).font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
-                    Text(mvp ? "1.5× FPTS" : "FPTS").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                    Text(String(format: "%.1f", points)).font(isGolf ? .title2.weight(.bold).monospacedDigit() : .headline.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
+                    Text(mvp ? "1.5× FPTS" : "FPTS").font(isGolf ? .caption2.weight(.semibold) : .system(size: 8, weight: .bold)).foregroundStyle(.secondary)
                 }.fixedSize(horizontal: true, vertical: false)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                if let gid = raw?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
-                    DFSGameScoreLine(info: info, game: nil, team: team, fontSize: 10)
-                } else if let stats, !stats.gameStatus.isEmpty {
-                    Text(stats.gameStatus).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                }
-                if let stats {
-                    DFSStatChipsRow(chips: finalStatChips(stats), emptyText: "No recorded stats")
-                } else {
-                    Text(isFootball ? viewModel.missingFootballStatsText(tournamentID: record.tournamentID, fantasyPoints: points) : "Box score unavailable")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-            }.padding(.leading, 45)
-        }.padding(.vertical, 4)
+            if isGolf, let stats {
+                DFSGolfScorecard(stats: stats, showsFinishBonus: true).padding(.top, 6)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let gid = raw?.gameID, let info = viewModel.pastTournamentGameInfo[gid] {
+                        DFSGameScoreLine(info: info, game: nil, team: team, fontSize: 10)
+                    } else if let stats, !stats.gameStatus.isEmpty {
+                        Text(stats.gameStatus).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                    if let stats {
+                        DFSStatChipsRow(chips: finalStatChips(stats), emptyText: "No recorded stats")
+                    } else {
+                        Text(isFootball ? viewModel.missingFootballStatsText(tournamentID: record.tournamentID, fantasyPoints: points) : "Box score unavailable")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }.padding(.leading, 45)
+            }
+        }.padding(.vertical, isGolf ? 10 : 4)
     }
 
     private func finalSlot(id: String, index: Int, count: Int) -> String {
