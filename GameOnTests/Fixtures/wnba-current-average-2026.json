@@ -1,0 +1,1535 @@
+{
+  "filters": [
+    {
+      "displayName": "League",
+      "name": "league",
+      "value": "wnba",
+      "options": [
+        {
+          "value": "wnba",
+          "displayValue": "Women's National Basketball Association",
+          "shortDisplayName": "WNBA"
+        },
+        {
+          "value": "womens-college-basketball",
+          "displayValue": "NCAA Women's Basketball",
+          "shortDisplayName": "NCAAW"
+        }
+      ]
+    },
+    {
+      "displayName": "Season",
+      "name": "season",
+      "value": "2026",
+      "options": [
+        {
+          "value": "2026",
+          "displayValue": "2026"
+        },
+        {
+          "value": "2025",
+          "displayValue": "2025"
+        },
+        {
+          "value": "2024",
+          "displayValue": "2024"
+        }
+      ]
+    }
+  ],
+  "labels": [
+    "MIN",
+    "PTS",
+    "REB",
+    "AST",
+    "STL",
+    "BLK",
+    "TO",
+    "FG",
+    "FG%",
+    "3PT",
+    "3P%",
+    "FT",
+    "FT%",
+    "PF"
+  ],
+  "events": {
+    "401918022": {
+      "id": "401918022",
+      "atVs": "@",
+      "gameDate": "2026-10-02T01:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "17",
+        "displayName": "Las Vegas Aces",
+        "abbreviation": "LV"
+      }
+    },
+    "401918018": {
+      "id": "401918018",
+      "atVs": "vs",
+      "gameDate": "2026-09-29T22:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "17",
+        "displayName": "Las Vegas Aces",
+        "abbreviation": "LV"
+      }
+    },
+    "401918015": {
+      "id": "401918015",
+      "atVs": "@",
+      "gameDate": "2026-09-27T20:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "17",
+        "displayName": "Las Vegas Aces",
+        "abbreviation": "LV"
+      }
+    },
+    "401857217": {
+      "id": "401857217",
+      "atVs": "@",
+      "gameDate": "2026-09-25T00:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "8",
+        "displayName": "Minnesota Lynx",
+        "abbreviation": "MIN"
+      }
+    },
+    "401857209": {
+      "id": "401857209",
+      "atVs": "vs",
+      "gameDate": "2026-09-23T00:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "8",
+        "displayName": "Minnesota Lynx",
+        "abbreviation": "MIN"
+      }
+    },
+    "401857203": {
+      "id": "401857203",
+      "atVs": "vs",
+      "gameDate": "2026-09-20T20:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "16",
+        "displayName": "Washington Mystics",
+        "abbreviation": "WSH"
+      }
+    },
+    "401857195": {
+      "id": "401857195",
+      "atVs": "@",
+      "gameDate": "2026-09-18T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "131935",
+        "displayName": "Toronto Tempo",
+        "abbreviation": "TOR"
+      }
+    },
+    "401857181": {
+      "id": "401857181",
+      "atVs": "vs",
+      "gameDate": "2026-08-28T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "18",
+        "displayName": "Connecticut Sun",
+        "abbreviation": "CON"
+      }
+    },
+    "401857168": {
+      "id": "401857168",
+      "atVs": "@",
+      "gameDate": "2026-08-23T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "19",
+        "displayName": "Chicago Sky",
+        "abbreviation": "CHI"
+      }
+    },
+    "401857164": {
+      "id": "401857164",
+      "atVs": "@",
+      "gameDate": "2026-08-22T23:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "9",
+        "displayName": "New York Liberty",
+        "abbreviation": "NY"
+      }
+    },
+    "401857158": {
+      "id": "401857158",
+      "atVs": "@",
+      "gameDate": "2026-08-21T00:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "3",
+        "displayName": "Dallas Wings",
+        "abbreviation": "DAL"
+      }
+    },
+    "401857153": {
+      "id": "401857153",
+      "atVs": "@",
+      "gameDate": "2026-08-18T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "131935",
+        "displayName": "Toronto Tempo",
+        "abbreviation": "TOR"
+      }
+    },
+    "401857150": {
+      "id": "401857150",
+      "atVs": "@",
+      "gameDate": "2026-08-16T21:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "20",
+        "displayName": "Atlanta Dream",
+        "abbreviation": "ATL"
+      }
+    },
+    "401857143": {
+      "id": "401857143",
+      "atVs": "vs",
+      "gameDate": "2026-08-14T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "3",
+        "displayName": "Dallas Wings",
+        "abbreviation": "DAL"
+      }
+    },
+    "401857134": {
+      "id": "401857134",
+      "atVs": "vs",
+      "gameDate": "2026-08-11T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "9",
+        "displayName": "New York Liberty",
+        "abbreviation": "NY"
+      }
+    },
+    "401857126": {
+      "id": "401857126",
+      "atVs": "@",
+      "gameDate": "2026-08-08T19:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "19",
+        "displayName": "Chicago Sky",
+        "abbreviation": "CHI"
+      }
+    },
+    "401857119": {
+      "id": "401857119",
+      "atVs": "vs",
+      "gameDate": "2026-08-06T23:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "17",
+        "displayName": "Las Vegas Aces",
+        "abbreviation": "LV"
+      }
+    },
+    "401857107": {
+      "id": "401857107",
+      "atVs": "@",
+      "gameDate": "2026-08-02T17:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "8",
+        "displayName": "Minnesota Lynx",
+        "abbreviation": "MIN"
+      }
+    },
+    "401857104": {
+      "id": "401857104",
+      "atVs": "@",
+      "gameDate": "2026-08-01T02:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "132052",
+        "displayName": "Portland Fire",
+        "abbreviation": "POR"
+      }
+    },
+    "401857094": {
+      "id": "401857094",
+      "atVs": "@",
+      "gameDate": "2026-07-29T01:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "14",
+        "displayName": "Seattle Storm",
+        "abbreviation": "SEA"
+      }
+    },
+    "401857320": {
+      "id": "401857320",
+      "atVs": "@",
+      "gameDate": "2026-07-26T00:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "133384",
+        "displayName": "TEAM COOP",
+        "abbreviation": "COOP"
+      }
+    },
+    "401857090": {
+      "id": "401857090",
+      "atVs": "vs",
+      "gameDate": "2026-07-23T00:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "18",
+        "displayName": "Connecticut Sun",
+        "abbreviation": "CON"
+      }
+    },
+    "401857077": {
+      "id": "401857077",
+      "atVs": "vs",
+      "gameDate": "2026-07-19T00:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "9",
+        "displayName": "New York Liberty",
+        "abbreviation": "NY"
+      }
+    },
+    "401857073": {
+      "id": "401857073",
+      "atVs": "vs",
+      "gameDate": "2026-07-17T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "14",
+        "displayName": "Seattle Storm",
+        "abbreviation": "SEA"
+      }
+    },
+    "401857070": {
+      "id": "401857070",
+      "atVs": "vs",
+      "gameDate": "2026-07-16T00:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "129689",
+        "displayName": "Golden State Valkyries",
+        "abbreviation": "GS"
+      }
+    },
+    "401857063": {
+      "id": "401857063",
+      "atVs": "@",
+      "gameDate": "2026-07-13T01:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "17",
+        "displayName": "Las Vegas Aces",
+        "abbreviation": "LV"
+      }
+    },
+    "401857050": {
+      "id": "401857050",
+      "atVs": "@",
+      "gameDate": "2026-07-09T02:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "6",
+        "displayName": "Los Angeles Sparks",
+        "abbreviation": "LA"
+      }
+    },
+    "401857017": {
+      "id": "401857017",
+      "atVs": "vs",
+      "gameDate": "2026-06-24T23:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "11",
+        "displayName": "Phoenix Mercury",
+        "abbreviation": "PHX"
+      }
+    },
+    "401857014": {
+      "id": "401857014",
+      "atVs": "vs",
+      "gameDate": "2026-06-23T00:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "11",
+        "displayName": "Phoenix Mercury",
+        "abbreviation": "PHX"
+      }
+    },
+    "401857006": {
+      "id": "401857006",
+      "atVs": "@",
+      "gameDate": "2026-06-20T17:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "20",
+        "displayName": "Atlanta Dream",
+        "abbreviation": "ATL"
+      }
+    },
+    "401857002": {
+      "id": "401857002",
+      "atVs": "vs",
+      "gameDate": "2026-06-18T23:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "20",
+        "displayName": "Atlanta Dream",
+        "abbreviation": "ATL"
+      }
+    },
+    "401856995": {
+      "id": "401856995",
+      "atVs": "vs",
+      "gameDate": "2026-06-16T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "131935",
+        "displayName": "Toronto Tempo",
+        "abbreviation": "TOR"
+      }
+    },
+    "401856986": {
+      "id": "401856986",
+      "atVs": "@",
+      "gameDate": "2026-06-13T22:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "18",
+        "displayName": "Connecticut Sun",
+        "abbreviation": "CON"
+      }
+    },
+    "401856980": {
+      "id": "401856980",
+      "atVs": "vs",
+      "gameDate": "2026-06-11T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "19",
+        "displayName": "Chicago Sky",
+        "abbreviation": "CHI"
+      }
+    },
+    "401856973": {
+      "id": "401856973",
+      "atVs": "@",
+      "gameDate": "2026-06-08T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "16",
+        "displayName": "Washington Mystics",
+        "abbreviation": "WSH"
+      }
+    },
+    "401856969": {
+      "id": "401856969",
+      "atVs": "@",
+      "gameDate": "2026-06-07T00:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "9",
+        "displayName": "New York Liberty",
+        "abbreviation": "NY"
+      }
+    },
+    "401856961": {
+      "id": "401856961",
+      "atVs": "vs",
+      "gameDate": "2026-06-04T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "20",
+        "displayName": "Atlanta Dream",
+        "abbreviation": "ATL"
+      }
+    },
+    "401856951": {
+      "id": "401856951",
+      "atVs": "@",
+      "gameDate": "2026-05-31T00:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "132052",
+        "displayName": "Portland Fire",
+        "abbreviation": "POR"
+      }
+    },
+    "401856944": {
+      "id": "401856944",
+      "atVs": "@",
+      "gameDate": "2026-05-29T02:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "129689",
+        "displayName": "Golden State Valkyries",
+        "abbreviation": "GS"
+      }
+    },
+    "401856928": {
+      "id": "401856928",
+      "atVs": "vs",
+      "gameDate": "2026-05-22T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "129689",
+        "displayName": "Golden State Valkyries",
+        "abbreviation": "GS"
+      }
+    },
+    "401856916": {
+      "id": "401856916",
+      "atVs": "vs",
+      "gameDate": "2026-05-17T22:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "14",
+        "displayName": "Seattle Storm",
+        "abbreviation": "SEA"
+      }
+    },
+    "401856911": {
+      "id": "401856911",
+      "atVs": "vs",
+      "gameDate": "2026-05-15T23:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "16",
+        "displayName": "Washington Mystics",
+        "abbreviation": "WSH"
+      }
+    },
+    "401856907": {
+      "id": "401856907",
+      "atVs": "@",
+      "gameDate": "2026-05-14T02:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "6",
+        "displayName": "Los Angeles Sparks",
+        "abbreviation": "LA"
+      }
+    },
+    "401856893": {
+      "id": "401856893",
+      "atVs": "vs",
+      "gameDate": "2026-05-09T17:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "3",
+        "displayName": "Dallas Wings",
+        "abbreviation": "DAL"
+      }
+    },
+    "401867794": {
+      "id": "401867794",
+      "atVs": "vs",
+      "gameDate": "2026-05-02T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "17476",
+        "displayName": "NIGERIA",
+        "abbreviation": "NIGER"
+      }
+    },
+    "401866518": {
+      "id": "401866518",
+      "atVs": "vs",
+      "gameDate": "2026-04-30T23:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "3",
+        "displayName": "Dallas Wings",
+        "abbreviation": "DAL"
+      }
+    },
+    "401866150": {
+      "id": "401866150",
+      "atVs": "@",
+      "gameDate": "2026-04-25T19:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "9",
+        "displayName": "New York Liberty",
+        "abbreviation": "NY"
+      }
+    }
+  },
+  "seasonTypes": [
+    {
+      "displayName": "2026 Postseason",
+      "displayTeam": "IND",
+      "categories": [
+        {
+          "displayName": "Postseason",
+          "type": "event",
+          "splitType": "3",
+          "events": [
+            {
+              "eventId": "401918022",
+              "stats": [
+                "37",
+                "18",
+                "2",
+                "4",
+                "2",
+                "4",
+                "6",
+                "6-18",
+                "33.3",
+                "3-12",
+                "25.0",
+                "3-4",
+                "75.0",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401918018",
+              "stats": [
+                "33",
+                "27",
+                "7",
+                "15",
+                "0",
+                "0",
+                "5",
+                "9-18",
+                "50.0",
+                "5-11",
+                "45.5",
+                "4-4",
+                "100.0",
+                "6"
+              ]
+            },
+            {
+              "eventId": "401918015",
+              "stats": [
+                "34",
+                "15",
+                "3",
+                "10",
+                "0",
+                "0",
+                "6",
+                "6-17",
+                "35.3",
+                "3-10",
+                "30.0",
+                "0-0",
+                "0.0",
+                "5"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "displayName": "2026 Regular Season",
+      "displayTeam": "IND",
+      "categories": [
+        {
+          "displayName": "september",
+          "type": "event",
+          "splitType": "september",
+          "events": [
+            {
+              "eventId": "401857217",
+              "stats": [
+                "18",
+                "2",
+                "4",
+                "3",
+                "1",
+                "0",
+                "1",
+                "1-12",
+                "8.3",
+                "0-7",
+                "0.0",
+                "0-0",
+                "0.0",
+                "1"
+              ]
+            },
+            {
+              "eventId": "401857209",
+              "stats": [
+                "33",
+                "27",
+                "7",
+                "9",
+                "4",
+                "0",
+                "5",
+                "9-18",
+                "50.0",
+                "3-7",
+                "42.9",
+                "6-6",
+                "100.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401857203",
+              "stats": [
+                "34",
+                "25",
+                "2",
+                "5",
+                "2",
+                "1",
+                "5",
+                "6-20",
+                "30.0",
+                "3-10",
+                "30.0",
+                "10-10",
+                "100.0",
+                "1"
+              ]
+            },
+            {
+              "eventId": "401857195",
+              "stats": [
+                "34",
+                "28",
+                "6",
+                "14",
+                "0",
+                "0",
+                "6",
+                "7-15",
+                "46.7",
+                "2-8",
+                "25.0",
+                "12-12",
+                "100.0",
+                "5"
+              ]
+            }
+          ]
+        },
+        {
+          "displayName": "august",
+          "type": "event",
+          "splitType": "august",
+          "events": [
+            {
+              "eventId": "401857181",
+              "stats": [
+                "34",
+                "34",
+                "5",
+                "12",
+                "3",
+                "0",
+                "5",
+                "12-19",
+                "63.2",
+                "6-12",
+                "50.0",
+                "4-6",
+                "66.7",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857168",
+              "stats": [
+                "32",
+                "37",
+                "3",
+                "10",
+                "1",
+                "0",
+                "5",
+                "13-24",
+                "54.2",
+                "8-12",
+                "66.7",
+                "3-4",
+                "75.0",
+                "0"
+              ]
+            },
+            {
+              "eventId": "401857164",
+              "stats": [
+                "35",
+                "21",
+                "4",
+                "7",
+                "1",
+                "0",
+                "2",
+                "9-18",
+                "50.0",
+                "2-6",
+                "33.3",
+                "1-4",
+                "25.0",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857158",
+              "stats": [
+                "35",
+                "10",
+                "4",
+                "9",
+                "1",
+                "1",
+                "3",
+                "4-15",
+                "26.7",
+                "2-8",
+                "25.0",
+                "0-1",
+                "0.0",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857153",
+              "stats": [
+                "33",
+                "24",
+                "3",
+                "7",
+                "0",
+                "0",
+                "7",
+                "7-16",
+                "43.8",
+                "4-9",
+                "44.4",
+                "6-7",
+                "85.7",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401857150",
+              "stats": [
+                "41",
+                "26",
+                "3",
+                "9",
+                "0",
+                "0",
+                "5",
+                "9-20",
+                "45.0",
+                "3-10",
+                "30.0",
+                "5-6",
+                "83.3",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857143",
+              "stats": [
+                "34",
+                "29",
+                "3",
+                "10",
+                "1",
+                "0",
+                "1",
+                "11-18",
+                "61.1",
+                "2-8",
+                "25.0",
+                "5-6",
+                "83.3",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401857134",
+              "stats": [
+                "35",
+                "22",
+                "4",
+                "10",
+                "1",
+                "0",
+                "4",
+                "7-15",
+                "46.7",
+                "4-8",
+                "50.0",
+                "4-4",
+                "100.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401857126",
+              "stats": [
+                "36",
+                "26",
+                "4",
+                "11",
+                "2",
+                "1",
+                "6",
+                "7-15",
+                "46.7",
+                "5-6",
+                "83.3",
+                "7-10",
+                "70.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401857119",
+              "stats": [
+                "38",
+                "20",
+                "3",
+                "8",
+                "1",
+                "0",
+                "8",
+                "7-20",
+                "35.0",
+                "2-10",
+                "20.0",
+                "4-6",
+                "66.7",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857107",
+              "stats": [
+                "34",
+                "19",
+                "1",
+                "10",
+                "1",
+                "0",
+                "4",
+                "8-18",
+                "44.4",
+                "2-9",
+                "22.2",
+                "1-1",
+                "100.0",
+                "1"
+              ]
+            }
+          ]
+        },
+        {
+          "displayName": "july",
+          "type": "event",
+          "splitType": "july",
+          "events": [
+            {
+              "eventId": "401857104",
+              "stats": [
+                "34",
+                "26",
+                "10",
+                "10",
+                "2",
+                "1",
+                "4",
+                "5-9",
+                "55.6",
+                "2-5",
+                "40.0",
+                "14-17",
+                "82.4",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857094",
+              "stats": [
+                "33",
+                "32",
+                "4",
+                "7",
+                "1",
+                "1",
+                "4",
+                "9-14",
+                "64.3",
+                "4-7",
+                "57.1",
+                "10-10",
+                "100.0",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857320",
+              "stats": [
+                "21",
+                "17",
+                "4",
+                "5",
+                "1",
+                "0",
+                "5",
+                "6-17",
+                "35.3",
+                "5-15",
+                "33.3",
+                "0-0",
+                "0.0",
+                "0"
+              ]
+            },
+            {
+              "eventId": "401857090",
+              "stats": [
+                "27",
+                "27",
+                "2",
+                "11",
+                "1",
+                "1",
+                "6",
+                "8-13",
+                "61.5",
+                "5-9",
+                "55.6",
+                "6-6",
+                "100.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401857077",
+              "stats": [
+                "26",
+                "17",
+                "2",
+                "7",
+                "0",
+                "0",
+                "7",
+                "5-14",
+                "35.7",
+                "2-8",
+                "25.0",
+                "5-5",
+                "100.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401857073",
+              "stats": [
+                "29",
+                "45",
+                "2",
+                "10",
+                "4",
+                "2",
+                "4",
+                "11-18",
+                "61.1",
+                "6-10",
+                "60.0",
+                "17-19",
+                "89.5",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401857070",
+              "stats": [
+                "26",
+                "13",
+                "3",
+                "6",
+                "1",
+                "1",
+                "4",
+                "4-14",
+                "28.6",
+                "1-8",
+                "12.5",
+                "4-5",
+                "80.0",
+                "0"
+              ]
+            },
+            {
+              "eventId": "401857063",
+              "stats": [
+                "24",
+                "12",
+                "7",
+                "6",
+                "0",
+                "0",
+                "4",
+                "5-11",
+                "45.5",
+                "1-5",
+                "20.0",
+                "1-2",
+                "50.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401857050",
+              "stats": [
+                "16",
+                "9",
+                "4",
+                "3",
+                "1",
+                "0",
+                "4",
+                "4-12",
+                "33.3",
+                "1-6",
+                "16.7",
+                "0-0",
+                "0.0",
+                "1"
+              ]
+            }
+          ]
+        },
+        {
+          "displayName": "june",
+          "type": "event",
+          "splitType": "june",
+          "events": [
+            {
+              "eventId": "401857017",
+              "stats": [
+                "20",
+                "19",
+                "0",
+                "8",
+                "1",
+                "0",
+                "4",
+                "5-9",
+                "55.6",
+                "3-4",
+                "75.0",
+                "6-6",
+                "100.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401857014",
+              "stats": [
+                "29",
+                "24",
+                "3",
+                "9",
+                "0",
+                "0",
+                "3",
+                "8-17",
+                "47.1",
+                "3-10",
+                "30.0",
+                "5-6",
+                "83.3",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401857006",
+              "stats": [
+                "34",
+                "26",
+                "3",
+                "7",
+                "1",
+                "0",
+                "7",
+                "11-18",
+                "61.1",
+                "3-7",
+                "42.9",
+                "1-2",
+                "50.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401857002",
+              "stats": [
+                "31",
+                "26",
+                "2",
+                "7",
+                "0",
+                "0",
+                "5",
+                "8-17",
+                "47.1",
+                "2-5",
+                "40.0",
+                "8-12",
+                "66.7",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401856995",
+              "stats": [
+                "32",
+                "21",
+                "5",
+                "14",
+                "1",
+                "1",
+                "6",
+                "5-15",
+                "33.3",
+                "1-8",
+                "12.5",
+                "10-14",
+                "71.4",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401856986",
+              "stats": [
+                "36",
+                "25",
+                "3",
+                "5",
+                "0",
+                "1",
+                "6",
+                "10-17",
+                "58.8",
+                "5-10",
+                "50.0",
+                "0-0",
+                "0.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401856980",
+              "stats": [
+                "40",
+                "32",
+                "7",
+                "10",
+                "0",
+                "0",
+                "5",
+                "8-18",
+                "44.4",
+                "1-6",
+                "16.7",
+                "15-15",
+                "100.0",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401856973",
+              "stats": [
+                "31",
+                "19",
+                "3",
+                "5",
+                "1",
+                "0",
+                "5",
+                "7-16",
+                "43.8",
+                "4-10",
+                "40.0",
+                "1-3",
+                "33.3",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401856969",
+              "stats": [
+                "34",
+                "10",
+                "7",
+                "9",
+                "0",
+                "1",
+                "3",
+                "4-14",
+                "28.6",
+                "2-6",
+                "33.3",
+                "0-0",
+                "0.0",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401856961",
+              "stats": [
+                "31",
+                "17",
+                "7",
+                "8",
+                "0",
+                "1",
+                "3",
+                "6-17",
+                "35.3",
+                "2-8",
+                "25.0",
+                "3-4",
+                "75.0",
+                "4"
+              ]
+            }
+          ]
+        },
+        {
+          "displayName": "may",
+          "type": "event",
+          "splitType": "may",
+          "events": [
+            {
+              "eventId": "401856951",
+              "stats": [
+                "22",
+                "6",
+                "2",
+                "6",
+                "1",
+                "0",
+                "1",
+                "1-7",
+                "14.3",
+                "0-2",
+                "0.0",
+                "4-5",
+                "80.0",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401856944",
+              "stats": [
+                "29",
+                "16",
+                "4",
+                "6",
+                "3",
+                "1",
+                "5",
+                "3-12",
+                "25.0",
+                "2-6",
+                "33.3",
+                "8-8",
+                "100.0",
+                "4"
+              ]
+            },
+            {
+              "eventId": "401856928",
+              "stats": [
+                "32",
+                "22",
+                "2",
+                "9",
+                "1",
+                "1",
+                "6",
+                "7-15",
+                "46.7",
+                "4-9",
+                "44.4",
+                "4-5",
+                "80.0",
+                "5"
+              ]
+            },
+            {
+              "eventId": "401856916",
+              "stats": [
+                "24",
+                "21",
+                "7",
+                "10",
+                "0",
+                "2",
+                "5",
+                "5-10",
+                "50.0",
+                "2-4",
+                "50.0",
+                "9-9",
+                "100.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401856911",
+              "stats": [
+                "37",
+                "32",
+                "4",
+                "10",
+                "2",
+                "1",
+                "4",
+                "10-28",
+                "35.7",
+                "7-17",
+                "41.2",
+                "5-5",
+                "100.0",
+                "3"
+              ]
+            },
+            {
+              "eventId": "401856907",
+              "stats": [
+                "31",
+                "24",
+                "4",
+                "9",
+                "2",
+                "1",
+                "6",
+                "9-17",
+                "52.9",
+                "1-7",
+                "14.3",
+                "5-5",
+                "100.0",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401856893",
+              "stats": [
+                "31",
+                "20",
+                "5",
+                "7",
+                "0",
+                "0",
+                "5",
+                "7-18",
+                "38.9",
+                "2-9",
+                "22.2",
+                "4-4",
+                "100.0",
+                "4"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "displayName": "2026 Preseason",
+      "categories": [
+        {
+          "displayName": "Preseason",
+          "type": "event",
+          "events": [
+            {
+              "eventId": "401867794",
+              "stats": [
+                "13",
+                "12",
+                "2",
+                "4",
+                "1",
+                "0",
+                "1",
+                "3-4",
+                "75.0",
+                "2-3",
+                "66.7",
+                "4-4",
+                "100.0",
+                "1"
+              ]
+            },
+            {
+              "eventId": "401866518",
+              "stats": [
+                "16",
+                "21",
+                "2",
+                "4",
+                "1",
+                "0",
+                "3",
+                "4-6",
+                "66.7",
+                "2-3",
+                "66.7",
+                "11-13",
+                "84.6",
+                "2"
+              ]
+            },
+            {
+              "eventId": "401866150",
+              "stats": [
+                "17",
+                "7",
+                "3",
+                "4",
+                "0",
+                "1",
+                "0",
+                "2-10",
+                "20.0",
+                "1-5",
+                "20.0",
+                "2-2",
+                "100.0",
+                "0"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

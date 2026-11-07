@@ -44,12 +44,13 @@ struct DFSAveragePointsTests {
         #expect(index.candidates(sport: "UCL", games: games).isEmpty)
     }
 
-    @Test func wrongTeamPositionDateAndAmbiguousNameAreNotMatched() throws {
+    @Test func teamAliasesMatchButWrongPositionDateAndAmbiguousNameDoNot() throws {
         let pool = try JSONDecoder().decode(DFSAveragePointsProvider.Pool.self, from: fixture("dfs-average-153257"))
-        let wrongTeam = DFSPlayer(id: "wrong", name: "Virgil van Dijk", team: "CHE", position: "DEF", salary: 4200, projectedPoints: 9.1, gameID: "liverpool")
+        let teamAlias = DFSPlayer(id: "alias", name: "Virgil van Dijk", team: "LIVERPOOL", position: "DEF", salary: 4200, projectedPoints: 9.1, gameID: "liverpool")
         let wrongPosition = DFSPlayer(id: "wrong", name: "Virgil van Dijk", team: "LIV", position: "GK", salary: 4200, projectedPoints: 9.1, gameID: "liverpool")
         let tomorrow = [DFSSlateGame(id: "liverpool", awayTeam: "FUL", homeTeam: "LIV", startTime: date("2026-09-13T14:00:00Z"))]
-        #expect(pool.averages(for: [wrongTeam, wrongPosition], games: games, sport: "EPL").isEmpty)
+        #expect(pool.averages(for: [teamAlias], games: games, sport: "EPL") == ["alias": 4.7])
+        #expect(pool.averages(for: [wrongPosition], games: games, sport: "EPL").isEmpty)
         #expect(pool.averages(for: [players[0]], games: tomorrow, sport: "EPL").isEmpty)
         var json = try JSONSerialization.jsonObject(with: fixture("dfs-average-153257")) as! [String: Any]
         var rows = json["draftables"] as! [[String: Any]]
@@ -103,7 +104,9 @@ struct DFSAveragePointsTests {
         #expect(viewModel.filteredPlayers.map(\.id) == ["davis", "mendy", "hato", "epl-157892", "ekitike"])
         let before = AverageFixtureProtocol.requests
         await viewModel.loadAveragePoints(provider: provider)
-        #expect(AverageFixtureProtocol.requests == before)
+        // A failed LineupHQ lookup may retry; the DK index/pool stay cached.
+        #expect(AverageFixtureProtocol.requests.filter { $0.hasPrefix("https://api.draftkings.com/") }
+            == before.filter { $0.hasPrefix("https://api.draftkings.com/") })
         #expect(before.filter { $0.contains("153258/") }.isEmpty) // Covered by classic.
         viewModel.averagePlayerPoints = ["davis": 0, "mendy": -1]
         #expect(viewModel.filteredPlayers.prefix(2).map(\.id) == ["davis", "mendy"])

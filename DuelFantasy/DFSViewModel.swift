@@ -341,16 +341,20 @@ final class DFSViewModel {
         return "\(sport)|\(activeTournamentID ?? tournament?.id ?? "")|\(games)|\(activePlayers.map(\.id).sorted().joined(separator: ","))"
     }
 
-    func loadAveragePoints(provider: DFSAveragePointsProvider = .shared) async {
+    func loadAveragePoints(provider: DFSAveragePointsProvider = .shared, now: Date = Date()) async {
         let context = averagePointsContextKey
         let pool = activePlayers
         let gameIDs = Set(pool.compactMap(\.gameID))
         averagePlayerPoints = [:]
         var values = await provider.averages(sport: sport, players: pool,
-                                             games: slateGames.filter { gameIDs.contains($0.id) })
+                                             games: slateGames.filter { gameIDs.contains($0.id) }, now: now)
         guard !Task.isCancelled, context == averagePointsContextKey else { return }
-        averagePointsLabel = values.isEmpty ? "L15 AVG" : "SZN AVG"
+        let isSeasonAverage = DFSBasketballSeason.sports.contains(sport)
+        averagePointsLabel = isSeasonAverage || !values.isEmpty ? "SZN AVG" : "L15 AVG"
         averagePlayerPoints = values
+        // Empty means no completed games this season, not permission to
+        // substitute last season, a last-15 sample, or a bot projection.
+        if isSeasonAverage { return }
 
         // DK drops a draft group from its index the moment it locks, so a
         // late single game (SD @ COL after the main slate started) has no

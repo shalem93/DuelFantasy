@@ -1,0 +1,470 @@
+{
+  "filters": [
+    {
+      "displayName": "League",
+      "name": "league",
+      "value": "nba",
+      "options": [
+        {
+          "value": "nba",
+          "displayValue": "National Basketball Association",
+          "shortDisplayName": "NBA"
+        }
+      ]
+    },
+    {
+      "displayName": "Season",
+      "name": "season",
+      "value": "2027",
+      "options": [
+        {
+          "value": "2027",
+          "displayValue": "2026-27"
+        },
+        {
+          "value": "2026",
+          "displayValue": "2025-26"
+        },
+        {
+          "value": "2025",
+          "displayValue": "2024-25"
+        },
+        {
+          "value": "2024",
+          "displayValue": "2023-24"
+        },
+        {
+          "value": "2023",
+          "displayValue": "2022-23"
+        },
+        {
+          "value": "2022",
+          "displayValue": "2021-22"
+        },
+        {
+          "value": "2021",
+          "displayValue": "2020-21"
+        },
+        {
+          "value": "2020",
+          "displayValue": "2019-20"
+        },
+        {
+          "value": "2019",
+          "displayValue": "2018-19"
+        },
+        {
+          "value": "2018",
+          "displayValue": "2017-18"
+        },
+        {
+          "value": "2017",
+          "displayValue": "2016-17"
+        },
+        {
+          "value": "2016",
+          "displayValue": "2015-16"
+        },
+        {
+          "value": "2015",
+          "displayValue": "2014-15"
+        },
+        {
+          "value": "2014",
+          "displayValue": "2013-14"
+        },
+        {
+          "value": "2013",
+          "displayValue": "2012-13"
+        },
+        {
+          "value": "2012",
+          "displayValue": "2011-12"
+        },
+        {
+          "value": "2011",
+          "displayValue": "2010-11"
+        },
+        {
+          "value": "2010",
+          "displayValue": "2009-10"
+        },
+        {
+          "value": "2009",
+          "displayValue": "2008-09"
+        },
+        {
+          "value": "2008",
+          "displayValue": "2007-08"
+        },
+        {
+          "value": "2007",
+          "displayValue": "2006-07"
+        },
+        {
+          "value": "2006",
+          "displayValue": "2005-06"
+        },
+        {
+          "value": "2005",
+          "displayValue": "2004-05"
+        },
+        {
+          "value": "2004",
+          "displayValue": "2003-04"
+        }
+      ]
+    }
+  ],
+  "labels": [
+    "MIN",
+    "FG",
+    "FG%",
+    "3PT",
+    "3P%",
+    "FT",
+    "FT%",
+    "REB",
+    "AST",
+    "BLK",
+    "STL",
+    "PF",
+    "TO",
+    "PTS"
+  ],
+  "events": {
+    "401909289": {
+      "id": "401909289",
+      "atVs": "@",
+      "gameDate": "2026-11-07T00:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "5",
+        "displayName": "Cleveland Cavaliers",
+        "abbreviation": "CLE"
+      }
+    },
+    "401909922": {
+      "id": "401909922",
+      "atVs": "@",
+      "gameDate": "2026-11-05T00:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "8",
+        "displayName": "Detroit Pistons",
+        "abbreviation": "DET"
+      }
+    },
+    "401909912": {
+      "id": "401909912",
+      "atVs": "vs",
+      "gameDate": "2026-11-03T00:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "4",
+        "displayName": "Chicago Bulls",
+        "abbreviation": "CHI"
+      }
+    },
+    "401909280": {
+      "id": "401909280",
+      "atVs": "vs",
+      "gameDate": "2026-10-30T23:30:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "18",
+        "displayName": "New York Knicks",
+        "abbreviation": "NY"
+      }
+    },
+    "401909884": {
+      "id": "401909884",
+      "atVs": "@",
+      "gameDate": "2026-10-28T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "11",
+        "displayName": "Indiana Pacers",
+        "abbreviation": "IND"
+      }
+    },
+    "401909866": {
+      "id": "401909866",
+      "atVs": "vs",
+      "gameDate": "2026-10-25T23:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "8",
+        "displayName": "Detroit Pistons",
+        "abbreviation": "DET"
+      }
+    },
+    "401909093": {
+      "id": "401909093",
+      "atVs": "vs",
+      "gameDate": "2026-10-22T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "5",
+        "displayName": "Cleveland Cavaliers",
+        "abbreviation": "CLE"
+      }
+    },
+    "401909089": {
+      "id": "401909089",
+      "atVs": "@",
+      "gameDate": "2026-10-20T23:00:00.000+00:00",
+      "gameResult": "W",
+      "opponent": {
+        "id": "18",
+        "displayName": "New York Knicks",
+        "abbreviation": "NY"
+      }
+    },
+    "401898407": {
+      "id": "401898407",
+      "atVs": "vs",
+      "gameDate": "2026-10-16T23:00:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "2",
+        "displayName": "Boston Celtics",
+        "abbreviation": "BOS"
+      }
+    },
+    "401901823": {
+      "id": "401901823",
+      "atVs": "@",
+      "gameDate": "2026-10-08T23:30:00.000+00:00",
+      "gameResult": "L",
+      "opponent": {
+        "id": "17",
+        "displayName": "Brooklyn Nets",
+        "abbreviation": "BKN"
+      }
+    }
+  },
+  "seasonTypes": [
+    {
+      "displayName": "2026-27 Regular Season",
+      "displayTeam": "PHI",
+      "categories": [
+        {
+          "displayName": "november",
+          "type": "event",
+          "splitType": "november",
+          "events": [
+            {
+              "eventId": "401909289",
+              "stats": [
+                "32",
+                "3-12",
+                "25.0",
+                "0-4",
+                "0.0",
+                "2-2",
+                "100.0",
+                "7",
+                "3",
+                "1",
+                "2",
+                "2",
+                "6",
+                "8"
+              ]
+            },
+            {
+              "eventId": "401909922",
+              "stats": [
+                "33",
+                "5-10",
+                "50.0",
+                "1-2",
+                "50.0",
+                "2-2",
+                "100.0",
+                "10",
+                "8",
+                "1",
+                "1",
+                "0",
+                "3",
+                "13"
+              ]
+            },
+            {
+              "eventId": "401909912",
+              "stats": [
+                "31",
+                "6-13",
+                "46.2",
+                "0-2",
+                "0.0",
+                "3-5",
+                "60.0",
+                "7",
+                "9",
+                "0",
+                "1",
+                "1",
+                "3",
+                "15"
+              ]
+            }
+          ]
+        },
+        {
+          "displayName": "october",
+          "type": "event",
+          "splitType": "october",
+          "events": [
+            {
+              "eventId": "401909280",
+              "stats": [
+                "34",
+                "8-15",
+                "53.3",
+                "2-6",
+                "33.3",
+                "2-3",
+                "66.7",
+                "9",
+                "8",
+                "1",
+                "1",
+                "2",
+                "2",
+                "20"
+              ]
+            },
+            {
+              "eventId": "401909884",
+              "stats": [
+                "33",
+                "5-12",
+                "41.7",
+                "2-3",
+                "66.7",
+                "1-2",
+                "50.0",
+                "5",
+                "10",
+                "2",
+                "1",
+                "4",
+                "0",
+                "13"
+              ]
+            },
+            {
+              "eventId": "401909866",
+              "stats": [
+                "33",
+                "8-15",
+                "53.3",
+                "0-3",
+                "0.0",
+                "2-6",
+                "33.3",
+                "2",
+                "5",
+                "0",
+                "2",
+                "1",
+                "3",
+                "18"
+              ]
+            },
+            {
+              "eventId": "401909093",
+              "stats": [
+                "33",
+                "5-14",
+                "35.7",
+                "1-4",
+                "25.0",
+                "6-7",
+                "85.7",
+                "10",
+                "5",
+                "1",
+                "3",
+                "3",
+                "5",
+                "17"
+              ]
+            },
+            {
+              "eventId": "401909089",
+              "stats": [
+                "34",
+                "5-13",
+                "38.5",
+                "0-3",
+                "0.0",
+                "4-6",
+                "66.7",
+                "9",
+                "7",
+                "1",
+                "1",
+                "4",
+                "1",
+                "14"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "displayName": "2026-27 Preseason",
+      "categories": [
+        {
+          "displayName": "Preseason",
+          "type": "event",
+          "events": [
+            {
+              "eventId": "401898407",
+              "stats": [
+                "25",
+                "4-9",
+                "44.4",
+                "0-2",
+                "0.0",
+                "0-3",
+                "0.0",
+                "8",
+                "7",
+                "0",
+                "1",
+                "1",
+                "4",
+                "8"
+              ]
+            },
+            {
+              "eventId": "401901823",
+              "stats": [
+                "18",
+                "1-1",
+                "100.0",
+                "0-0",
+                "0.0",
+                "8-8",
+                "100.0",
+                "4",
+                "5",
+                "0",
+                "1",
+                "1",
+                "2",
+                "10"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

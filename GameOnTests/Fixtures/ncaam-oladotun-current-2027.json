@@ -1,0 +1,91 @@
+{
+  "filters": [
+    {
+      "displayName": "League",
+      "name": "league",
+      "value": "mens-college-basketball",
+      "options": [
+        {
+          "value": "mens-college-basketball",
+          "displayValue": "NCAA Men's Basketball",
+          "shortDisplayName": "NCAAM"
+        }
+      ]
+    },
+    {
+      "displayName": "Season",
+      "name": "season",
+      "value": "2027",
+      "options": [
+        {
+          "value": "2027",
+          "displayValue": "2026-27"
+        }
+      ]
+    }
+  ],
+  "labels": [
+    "MIN",
+    "FG",
+    "FG%",
+    "3PT",
+    "3P%",
+    "FT",
+    "FT%",
+    "REB",
+    "AST",
+    "BLK",
+    "STL",
+    "PF",
+    "TO",
+    "PTS"
+  ],
+  "events": {
+    "401916296": {
+      "id": "401916296",
+      "atVs": "vs",
+      "gameDate": "2026-11-03T00:00:00.000+00:00",
+      "score": "96-67",
+      "gameResult": "W",
+      "opponent": {
+        "id": "2083",
+        "displayName": "Bucknell Bison",
+        "abbreviation": "BUCK"
+      }
+    }
+  },
+  "seasonTypes": [
+    {
+      "displayName": "2026-27 Season",
+      "displayTeam": "MD",
+      "categories": [
+        {
+          "displayName": "Regular Season Stats",
+          "type": "event",
+          "splitType": "2",
+          "events": [
+            {
+              "eventId": "401916296",
+              "stats": [
+                "19",
+                "3-6",
+                "50.0",
+                "0-2",
+                "0.0",
+                "1-4",
+                "25.0",
+                "4",
+                "1",
+                "2",
+                "0",
+                "1",
+                "1",
+                "7"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -626,11 +626,12 @@ struct DFSLineupBuilderView: View {
                         Text("$\(viewModel.formatSalary(player.salary))")
                             .font(.subheadline.weight(.medium).monospacedDigit())
                             .foregroundStyle(.primary)
-                        Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") AVG")
+                        Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") \(DFSBasketballSeason.sports.contains(viewModel.sport) ? "SZN AVG" : "AVG")")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(brandPurple)
                             .accessibilityLabel(viewModel.averagePlayerPoints[player.id].map {
-                                String(format: "Average %.1f fantasy points per game", $0)
+                                String(format: DFSBasketballSeason.sports.contains(viewModel.sport)
+                                    ? "This season average %.1f fantasy points per game" : "Average %.1f fantasy points per game", $0)
                             } ?? "Average fantasy points unavailable")
                     }
 

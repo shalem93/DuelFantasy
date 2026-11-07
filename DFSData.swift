@@ -9897,6 +9897,67 @@ nonisolated struct ESPNPlayerGameLogProvider {
         }
     }
 
+    /// Full current-season basketball FPPG, independent of DK's sometimes
+    /// prior-season FPPG and of the player sheet's last-15/live-row display.
+    @concurrent func fetchBasketballSeasonAverage(playerID: String, season: Int, now: Date = Date()) async throws -> Double? {
+        let sport = String(playerID.prefix { $0 != "-" }).uppercased()
+        guard DFSBasketballSeason.sports.contains(sport) else { return nil }
+        let (athleteID, sportPath) = Self.parsePlayerID(playerID)
+        guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/\(sportPath)/athletes/\(athleteID)/gamelog?season=\(season)") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              var json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // ESPN can respond with its most recent season when the requested one
+        // is unavailable. Never silently present that as this season.
+        if let filter = (json["filters"] as? [[String: Any]])?.first(where: { ($0["name"] as? String) == "season" }),
+           String(describing: filter["value"] ?? "") != String(season) { return nil }
+        guard let labels = json["labels"] as? [String],
+              let pointsIndex = labels.firstIndex(of: "PTS"),
+              let minutesIndex = labels.firstIndex(of: "MIN"),
+              let types = json["seasonTypes"] as? [[String: Any]] else { return nil }
+        // Regular season and playoffs belong to this season. Preseason and
+        // all-star exhibitions don't. DNP rows must not lower the average.
+        json["seasonTypes"] = types.map { type in
+            var type = type
+            let seasonName = (type["displayName"] as? String ?? "").lowercased()
+            let namedSeason = seasonName.contains("regular season") || seasonName.contains("postseason")
+            type["categories"] = ((type["categories"] as? [[String: Any]]) ?? []).compactMap { category -> [String: Any]? in
+                let categoryName = (category["displayName"] as? String ?? "").lowercased()
+                let split = category["splitType"].map { String(describing: $0) } ?? ""
+                // NBA/WNBA group regular-season events by month; college
+                // uses numeric split 2. The parent names those month groups.
+                guard !seasonName.contains("preseason"), !seasonName.contains("all-star"),
+                      !categoryName.contains("preseason"), !categoryName.contains("all-star"),
+                      !["1", "4"].contains(split),
+                      namedSeason || ["2", "3"].contains(split) else { return nil }
+                var category = category
+                category["events"] = ((category["events"] as? [[String: Any]]) ?? []).filter { event in
+                    guard let values = event["stats"] as? [String], values.count == labels.count,
+                          Double(values[pointsIndex]) != nil else { return false }
+                    let minutes = values[minutesIndex]
+                    return Double(minutes) != nil || (minutes.contains(":") && minutes.split(separator: ":").allSatisfy { Int($0) != nil })
+                }
+                return category
+            }
+            return type
+        }
+        let start = DFSBasketballSeason.start(sport: sport, season: season)
+        let events = json["events"] as? [String: [String: Any]] ?? [:]
+        var seen = Set<String>()
+        let logs = parseGameLog(json: json, limit: Int.max).filter { log in
+            // A recorded win/loss marks a completed appearance; don't let a
+            // partial live line enter a season average mid-game.
+            guard let result = events[log.id]?["gameResult"] as? String,
+                  ["W", "L", "T"].contains(result.uppercased()) else { return false }
+            return log.sortDate >= start && log.sortDate <= now && seen.insert(log.id).inserted
+        }
+        guard !logs.isEmpty else { return nil }
+        return logs.reduce(0.0) { $0 + $1.fantasyPoints } / Double(logs.count)
+    }
+
     private func parseGameLog(json: [String: Any], limit: Int) -> [DFSPlayerGameLog] {
         // ESPN web API structure:
         // - labels at top level: json["labels"] = ["MIN", "FG", "FG%", ...]

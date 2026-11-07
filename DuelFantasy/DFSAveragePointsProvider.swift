@@ -1,7 +1,7 @@
 import Foundation
 
-/// The builder's AVG is DraftKings' published FPPG, never a projection or
-/// a salary-derived estimate. Keep it separate from bot projections.
+/// Basketball AVG uses this season's completed ESPN game logs. Other sports
+/// use DK's published FPPG. Never display bot projections or salary estimates.
 actor DFSAveragePointsProvider {
     static let shared = DFSAveragePointsProvider()
     private let session: URLSession
@@ -9,11 +9,16 @@ actor DFSAveragePointsProvider {
     private var poolCache: [Int: (Date, Pool)] = [:]
     private var masterCache: [String: (Date, [Int: StartedGroup])] = [:]
     private let lifetime: TimeInterval = 600
+    private var seasonCache: [String: (at: Date, average: Double?)] = [:]
+    private var seasonTasks: [String: Task<Double?, Never>] = [:]
 
     init(session: URLSession = .shared) { self.session = session }
 
-    func averages(sport: String, players: [DFSPlayer], games: [DFSSlateGame]) async -> [String: Double] {
+    func averages(sport: String, players: [DFSPlayer], games: [DFSSlateGame], now: Date = Date()) async -> [String: Double] {
         guard !players.isEmpty, !games.isEmpty else { return [:] }
+        if DFSBasketballSeason.sports.contains(sport) {
+            return await basketballAverages(sport: sport, players: players, now: now)
+        }
         let candidates = await candidateGroups(sport: sport, games: games)
         var result: [String: Double] = [:]
         var coveredGames = Set<Int>()
@@ -30,6 +35,39 @@ actor DFSAveragePointsProvider {
             coveredGames.formUnion(gameIDs)
         }
         return result
+    }
+
+    private func basketballAverages(sport: String, players: [DFSPlayer], now: Date) async -> [String: Double] {
+        let season = DFSBasketballSeason.year(sport: sport, at: now)
+        var result: [String: Double] = [:]
+        // Bounded fan-out for large classic pools; showdown shares the same
+        // season/player cache and pending requests, never one request per row.
+        for offset in stride(from: 0, to: players.count, by: 8) {
+            if Task.isCancelled { break }
+            let batch = Array(players[offset..<min(offset + 8, players.count)])
+            await withTaskGroup(of: (String, Double?).self) { group in
+                for player in batch {
+                    group.addTask { (player.id, await self.basketballAverage(player: player, sport: sport, season: season, now: now)) }
+                }
+                for await (id, average) in group { if let average { result[id] = average } }
+            }
+        }
+        return result
+    }
+
+    private func basketballAverage(player: DFSPlayer, sport: String, season: Int, now: Date) async -> Double? {
+        guard player.id.hasPrefix(sport.lowercased() + "-") else { return nil }
+        let key = "\(sport)|\(season)|\(player.id)"
+        if let hit = seasonCache[key], Date().timeIntervalSince(hit.at) < lifetime { return hit.average }
+        if let task = seasonTasks[key] { return await task.value }
+        let provider = ESPNPlayerGameLogProvider(session: session)
+        let task = Task { try? await provider.fetchBasketballSeasonAverage(playerID: player.id, season: season, now: now) }
+        seasonTasks[key] = task
+        let average = await task.value
+        seasonTasks[key] = nil
+        seasonCache = seasonCache.filter { Date().timeIntervalSince($0.value.at) < lifetime }
+        seasonCache[key] = (Date(), average)
+        return average
     }
 
     /// DK's injury/availability flag per player, mapped to the app's codes
