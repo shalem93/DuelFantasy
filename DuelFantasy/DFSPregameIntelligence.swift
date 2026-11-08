@@ -6,13 +6,14 @@ nonisolated struct DFSPregameSignal: Codable, Hashable, Sendable {
     let out: Bool
     let starter: Bool
     var roleKnown: Bool? = nil
+    var seasonRotation: Bool? = nil
     let battingOrder: Int?
     let observedAt: Date
     let gameID: String
     let sources: [String]
     enum CodingKeys: String, CodingKey {
         case projection, out, starter, sources
-        case roleKnown = "role_known"
+        case roleKnown = "role_known", seasonRotation = "season_rotation"
         case battingOrder = "batting_order", observedAt = "observed_at", gameID = "game_id"
     }
 }

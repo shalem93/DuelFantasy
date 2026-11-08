@@ -117,6 +117,17 @@ nonisolated struct DFSBotGenerator: Sendable {
     let startedGameIDs: Set<String>
     let poolsCache: DFSBotGenPoolsCache
     var pregameSignals: [String: DFSPregameSignal] = [:]
+    var ncaamSeasonForms: [String: NCAAMBotForm] = [:]
+
+    private func hasCollegeRotationEvidence(_ player: DFSPlayer) -> Bool {
+        if let form = ncaamSeasonForms[player.id], form.gameID == player.gameID, form.asOf <= Date(),
+           slateGames.contains(where: { $0.id == form.gameID && form.asOf < $0.startTime && form.season == DFSBasketballSeason.year(sport: "NCAAM", at: $0.startTime) }), form.production.isRotation { return true }
+        guard let signal = pregameSignals[player.id], signal.seasonRotation == true, signal.gameID == player.gameID,
+              let game = slateGames.first(where: { $0.id == signal.gameID }), signal.observedAt < game.startTime,
+              signal.observedAt <= Date(), game.startTime.timeIntervalSince(signal.observedAt) <= 6 * 3600,
+              !signal.out, signal.projection.isFinite, signal.projection > 0 else { return false }
+        return true
+    }
 
     private func gameHasStarted(_ gameID: String?) -> Bool {
         guard let gid = gameID else { return false }
@@ -440,7 +451,8 @@ nonisolated struct DFSBotGenerator: Sendable {
             // NHL goalies use a lower projection floor — they naturally score fewer
             // fantasy points than skaters but are required roster positions
             let floor = (effectiveSport == "NHL" && p.position == "G") ? 1.0 : projFloor
-            return !isOut && p.projectedPoints > floor
+            let collegeRotation = effectiveSport == "NCAAM" && isSingleGame && hasCollegeRotationEvidence(p)
+            return !isOut && p.projectedPoints > (collegeRotation ? 3 : floor)
         }
 
         // Strongly prefer confirmed active players (matched by real salary data).
@@ -701,7 +713,10 @@ nonisolated struct DFSBotGenerator: Sendable {
             && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
         // padding, and greedy fallbacks cannot reintroduce excluded backups.
-        let informedPlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport)
+        let pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport)
+        let informedPlayers = effectiveSport == "NCAAM" && isSingleGame
+            ? NCAAMBotForm.applying(to: pregamePlayers, baseline: sourcePlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals)
+            : pregamePlayers
         let players = enforceNFLDepth
             ? NFLDFSBotPolicy.promotingPastUnavailable(informedPlayers).filter(NFLDFSBotPolicy.isEligible)
             : informedPlayers
@@ -1277,7 +1292,8 @@ nonisolated struct DFSBotGenerator: Sendable {
                                 // ratio ~0.48, just over the cliff. The generic
                                 // 0.3 then buried mandatory min-priced starters
                                 // at 0% ownership.
-                                w *= (effectiveSport == "MLB" ? 0.8 : 0.3)
+                                let collegeValue = effectiveSport == "NCAAM" && hasCollegeRotationEvidence(p) && value >= 3.5
+                                w *= collegeValue ? 1.0 : (effectiveSport == "MLB" ? 0.8 : 0.3)
                             }
                         } else if effectiveSport == "NHL" || effectiveSport == "NBA" || effectiveSport == "NCAAM" {
                             // An announced value starter should not be faded just
@@ -1479,6 +1495,9 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // come only from the weighted draft.
                         && !(isMVPSlot && candidate.position == "K")
                         && candidate.projectedPoints > cheapPlayer.projectedPoints
+                        // Do not spend away a proven college value for a tiny gain.
+                        && !(effectiveSport == "NCAAM" && isSingleGame && hasCollegeRotationEvidence(cheapPlayer)
+                             && candidate.projectedPoints < cheapPlayer.projectedPoints * 1.2)
                         && candidate.salary > cheapPlayer.salary
                         && candidate.salary <= cheapPlayer.salary + maxRawSalaryIncrease
                         && (requiredPos == nil || self.playerMatchesSlot(candidate, slot: requiredPos!, isSingleGame: isSingleGame))

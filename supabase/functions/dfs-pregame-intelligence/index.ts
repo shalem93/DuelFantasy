@@ -1,4 +1,5 @@
 import { type Scope, type Fact, paths, eligibleGames, etDay, mergeFacts, rotowireNBA, espnFacts, draftKingsFacts, signalsFor, materialKey, repairBots, footballOpportunity, officialGame, newsRoleFacts } from './core.ts';
+import { ncaamSeasonFacts } from './ncaam-season.ts';
 
 const base = Deno.env.get('SUPABASE_URL')!;
 const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -27,6 +28,18 @@ function sourceLoader() {
     })());
     return cache.get(url)!;
   };
+}
+// Reuse season logs across ticks; each parser still applies its exact game
+// cutoff. A transient ESPN failure can retain the same athlete's prior log.
+const seasonCache = new Map<string, { at: number; payload: any }>();
+async function seasonLog(url: string, load: (url: string) => Promise<any>): Promise<any> {
+  const old = seasonCache.get(url);
+  if (old && Date.now() - old.at < 600000) return old.payload;
+  const payload = await load(url);
+  if (!payload) return old?.payload ?? null;
+  if (seasonCache.size >= 512) seasonCache.delete(seasonCache.keys().next().value!);
+  seasonCache.set(url, { at: Date.now(), payload });
+  return payload;
 }
 const rgPaths: Record<string, string> = { NBA: 'nba', WNBA: 'wnba', NCAAM: 'cbb', NFL: 'nfl', CFB: 'cfb', NHL: 'nhl', MLB: 'mlb', PGA: 'pga', UFC: 'mma', NASCAR: 'nas', EPL: 'soc', UCL: 'soc', WC: 'soc' };
 
@@ -116,6 +129,16 @@ Deno.serve(async request => {
           const payload = await load(`https://api.draftkings.com/draftgroups/v1/draftgroups/${id}/draftables`);
           return payload ? draftKingsFacts(payload, dataScope, new Date()) : {};
         })) factLists.push(facts);
+        if (scope.sport === 'NCAAM' && scope.is_single_game) {
+          const byGame = new Map(dataScope.games.map(g => [g.id, g]));
+          const eligible = scope.players.filter(p => byGame.has(p.game_id) && /^ncaam-\d+$/.test(p.id));
+          for (const facts of await mapLimit(eligible, 8, async p => {
+            const game = byGame.get(p.game_id)!;
+            const season = Number(etDay(game.start).slice(0, 4)) + (Number(etDay(game.start).slice(5, 7)) >= 8 ? 1 : 0);
+            const payload = await seasonLog(`https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/athletes/${p.id.slice(6)}/gamelog?season=${season}`, load);
+            return ncaamSeasonFacts(payload, p, game, new Date());
+          })) factLists.push(facts);
+        }
         const facts = footballOpportunity(scope, mergeFacts(...factLists));
         if (!Object.keys(facts).length) throw new Error('No usable pregame data');
         // Recheck time AFTER network I/O; crossed game locks cannot enter a snapshot.

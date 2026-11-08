@@ -1,8 +1,9 @@
 // Pregame facts and role-adjusted estimates. No live box-score totals enter projections.
+import { seasonEstimate, validSeasonForm, type SeasonForm } from './ncaam-season.ts';
 export type Game = { id: string; start: string; away: string; home: string };
 export type Player = { id: string; name: string; team: string; position: string; salary: number; projection: number; game_id: string; injury?: string; batting_order?: number; starting_goalie?: boolean; nfl_depth_rank?: number };
-export type Fact = { starter?: boolean; expected_starter?: boolean; available?: boolean; out?: boolean; questionable?: boolean; average?: number; batting_order?: number; source: string };
-export type Signal = { projection: number; out: boolean; starter: boolean; role_known?: boolean; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
+export type Fact = { starter?: boolean; expected_starter?: boolean; available?: boolean; out?: boolean; questionable?: boolean; average?: number; season_form?: SeasonForm; batting_order?: number; source: string };
+export type Signal = { projection: number; out: boolean; starter: boolean; role_known?: boolean; season_rotation?: boolean; season_form?: SeasonForm; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
 export type Bot = { name: string; player_ids: string[]; player_salaries?: Record<string, number> };
 export type Scope = { tournament_id: string; sport: string; games: Game[]; players: Player[]; slots: string[] | null; salary_cap: number; is_single_game: boolean; signals?: Record<string, Signal>; revision?: number; bot_field?: Bot[] };
 export const paths: Record<string, string> = { NBA: 'basketball/nba', WNBA: 'basketball/wnba', NCAAM: 'basketball/mens-college-basketball', NFL: 'football/nfl', CFB: 'football/college-football', NHL: 'hockey/nhl', MLB: 'baseball/mlb', EPL: 'soccer/eng.1', UCL: 'soccer/uefa.champions', WC: 'soccer/fifa.world', PGA: 'golf/pga', UFC: 'mma/ufc', NASCAR: 'racing/nascar-premier' };
@@ -218,7 +219,12 @@ export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date)
     const hasRole = fact.starter !== undefined;
     const starter = hasRole ? fact.starter === true : prior?.starter === true;
     const out = fact.out === true || (scope.sport === 'NHL' && p.position === 'G' && hasRole && !starter) || (prior?.out === true && !starter && !fact.available) || /^(O|IR|IL|D)$/.test(p.injury ?? '') && !starter && !fact.available;
-    const baseline = Math.max(0, Number.isFinite(fact.average) ? fact.average! : (Number.isFinite(p.projection) ? p.projection : 0));
+    const form = scope.sport === 'NCAAM' && scope.is_single_game
+      ? [fact.season_form, prior?.season_form].find(f => validSeasonForm(f, game, now)) : undefined;
+    // DK FPPG can still describe last year's roster. Current-season results
+    // take precedence, with a conservative blend while the sample is small.
+    const baseline = form ? seasonEstimate(form, p.projection)
+      : Math.max(0, Number.isFinite(fact.average) ? fact.average! : (Number.isFinite(p.projection) ? p.projection : 0));
     const opportunity = scope.players.filter(q => q.game_id === p.game_id && teamKey(q.team) === teamKey(p.team)
       && facts[q.id]?.out === true && q.position.split('/').some(pos => p.position.split('/').includes(pos))).length;
     let projection = starter || fact.expected_starter ? Math.max(baseline, starterFloor(scope.sport, p.position)) : baseline;
@@ -226,6 +232,7 @@ export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date)
     if (fact.questionable && !starter) projection *= 0.65;
     if (out) projection = 0;
     result[p.id] = { projection: Math.round(projection * 10) / 10, out, starter, role_known: hasRole || prior?.role_known === true,
+      season_form: form, season_rotation: form ? form.minutes >= 10 && form.average >= 5 : undefined,
       batting_order: fact.batting_order, observed_at: now.toISOString(), game_id: p.game_id, sources: fact.source.split(',') };
   }
   return result;
@@ -319,5 +326,5 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
 }
 // Timestamps alone do not cause field churn.
 export function materialKey(signals: Record<string, Signal>): string {
-  return JSON.stringify(Object.entries(signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, s]) => [id, s.projection, s.out, s.starter, s.role_known ?? false, s.batting_order ?? null]));
+  return JSON.stringify(Object.entries(signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, s]) => [id, s.projection, s.out, s.starter, s.role_known ?? false, s.season_rotation ?? false, s.batting_order ?? null]));
 }

@@ -9902,6 +9902,10 @@ nonisolated struct ESPNPlayerGameLogProvider {
     /// Full current-season basketball FPPG, independent of DK's sometimes
     /// prior-season FPPG and of the player sheet's last-15/live-row display.
     @concurrent func fetchBasketballSeasonAverage(playerID: String, season: Int, now: Date = Date()) async throws -> Double? {
+        try await fetchBasketballSeasonForm(playerID: playerID, season: season, now: now)?.average
+    }
+
+    @concurrent func fetchBasketballSeasonForm(playerID: String, season: Int, now: Date = Date(), excludingEventID: String? = nil) async throws -> DFSBasketballSeasonForm? {
         let sport = String(playerID.prefix { $0 != "-" }).uppercased()
         guard DFSBasketballSeason.sports.contains(sport) else { return nil }
         let (athleteID, sportPath) = Self.parsePlayerID(playerID)
@@ -9954,10 +9958,15 @@ nonisolated struct ESPNPlayerGameLogProvider {
             // partial live line enter a season average mid-game.
             guard let result = events[log.id]?["gameResult"] as? String,
                   ["W", "L", "T"].contains(result.uppercased()) else { return false }
-            return log.sortDate >= start && log.sortDate <= now && seen.insert(log.id).inserted
+            return log.id != excludingEventID && log.sortDate >= start && log.sortDate <= now && seen.insert(log.id).inserted
         }
         guard !logs.isEmpty else { return nil }
-        return logs.reduce(0.0) { $0 + $1.fantasyPoints } / Double(logs.count)
+        let minutes = logs.map { log -> Double in
+            let pieces = log.minutes.split(separator: ":").compactMap { Double($0) }
+            return (pieces.first ?? 0) + (pieces.count == 2 ? pieces[1] / 60 : 0)
+        }
+        return .init(games: logs.count, average: logs.reduce(0.0) { $0 + $1.fantasyPoints } / Double(logs.count),
+                     minutes: minutes.reduce(0, +) / Double(logs.count))
     }
 
     private func parseGameLog(json: [String: Any], limit: Int) -> [DFSPlayerGameLog] {

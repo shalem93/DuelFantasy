@@ -4083,6 +4083,7 @@ final class DFSViewModel {
     /// Lock-guarded pools cache shared by every generator snapshot this VM
     /// hands out — survives across batches and pre-cache task-group members.
     @ObservationIgnored private let botGenPoolsCache = DFSBotGenPoolsCache()
+    @ObservationIgnored private var ncaamBotSeasonForms: [String: NCAAMBotForm] = [:]
 
     /// Snapshot everything bot generation reads from this VM so the
     /// generation itself (DFSBotGenerator, nonisolated) can run off the main
@@ -4092,7 +4093,8 @@ final class DFSViewModel {
         return DFSBotGenerator(
             sport: sport, activeTournamentID: tournamentID ?? activeTournamentID, poolRevision: poolRevision,
             slateGames: slateGames, startedGameIDs: started, poolsCache: botGenPoolsCache,
-            pregameSignals: botPregameSignals[tournamentID ?? activeTournamentID ?? ""] ?? [:]
+            pregameSignals: botPregameSignals[tournamentID ?? activeTournamentID ?? ""] ?? [:],
+            ncaamSeasonForms: ncaamBotSeasonForms
         )
     }
 
@@ -4481,9 +4483,14 @@ final class DFSViewModel {
         rosterSlots: [String]? = nil, isSingleGame: Bool = false,
         sportOverride: String? = nil, settlementCacheToken: String? = nil,
         batchSize: Int = 50, pregameTournamentID: String? = nil,
+        collegeFormProvider: NCAAMBotFormProvider = .shared,
         onBatch: ([[String]]) -> Void = { _ in }
     ) async -> [[String]] {
         guard count > 0 else { return [] }
+        if (sportOverride ?? sport) == "NCAAM", isSingleGame {
+            let forms = await collegeFormProvider.forms(players: players, games: slateGames)
+            if !forms.isEmpty { ncaamBotSeasonForms.merge(forms, uniquingKeysWith: { _, fresh in fresh }); poolRevision &+= 1 }
+        }
         let gen = makeBotGenerator(tournamentID: pregameTournamentID)
         var all: [[String]] = []
         all.reserveCapacity(count)
@@ -4661,9 +4668,14 @@ final class DFSViewModel {
         tournamentID: String = ""
     ) async -> [(ids: [String], salaries: [String: Int])] {
         guard count > 0 else { return [] }
+        let formPlayers = sportOverride == "NCAAM" && isSingleGame ? basePlayers.map { p in
+            DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position, salary: p.salary,
+                      projectedPoints: 0, gameID: contestGames.first?.id)
+        } : []
+        let seasonForms = await NCAAMBotFormProvider.shared.forms(players: formPlayers, games: contestGames)
         let gen = DFSBotGenerator(sport: sportOverride, activeTournamentID: nil, poolRevision: poolRevision,
                                   slateGames: contestGames, startedGameIDs: Set(contestGames.map(\.id)),
-                                  poolsCache: DFSBotGenPoolsCache())
+                                  poolsCache: DFSBotGenPoolsCache(), ncaamSeasonForms: seasonForms)
         // Football regen: the live slate stamps playedRecently from game logs
         // (played the team's latest game, produces, top QB per team). This
         // path only had id/salary/position, so the CFB gate rejected everyone,
@@ -4711,12 +4723,13 @@ final class DFSViewModel {
                     let salaryRatio = Double(p.salary) / Double(salaryCap) * Double(lineupSize)
                     // MLB showdown must not use even the game's average
                     // final score as a projection input when rebuilding a field.
-                    let projectionScale = sportOverride == "MLB" ? 8.0 : avgPoints
+                    let projectionScale = sportOverride == "MLB" ? 8.0 : (sportOverride == "NCAAM" && isSingleGame ? 20.0 : avgPoints)
                     let baseProj = salaryRatio * projectionScale * Double.random(in: 0.8...1.2)
                     let noise = Double.random(in: -0.1...0.1) * projectionScale
                     var player = DFSPlayer(
                         id: p.id, name: p.name, team: p.team, position: p.position,
                         salary: p.salary, projectedPoints: max(baseProj + noise, 1.0),
+                        gameID: sportOverride == "NCAAM" && isSingleGame ? contestGames.first?.id : nil,
                         battingOrder: battingOrders[p.id]
                     )
                     player.isConfirmedActive = p.hasRealSalary
