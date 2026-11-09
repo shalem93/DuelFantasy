@@ -2988,6 +2988,12 @@ final class DFSViewModel {
             }
         }
 
+        // CFB kickers belong to showdown only. Keep them in the shared
+        // pool for single games, but omit them from classic browsing/search.
+        if sport == "CFB", tournament?.isSingleGame != true {
+            result.removeAll { ["K", "PK"].contains($0.position.uppercased()) }
+        }
+
         // Hide backup goalies when confirmed starters are known for their team
         if sport == "NHL" {
             let teamsWithStarters = Set(result.filter { $0.position == "G" && $0.isStartingGoalie }.map { $0.team })

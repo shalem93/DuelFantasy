@@ -430,6 +430,7 @@ struct DFSLineupBuilderView: View {
             unique.insert("FLEX")
             if viewModel.sport == "CFB" {
                 unique.insert("SFLEX")
+                unique = unique.filter { !["K", "PK"].contains($0.uppercased()) }
             }
         }
         // NHL reads C, W, D, G like the roster, with UTIL (all skaters) last.
