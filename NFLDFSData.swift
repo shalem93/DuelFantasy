@@ -1181,7 +1181,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
     /// - Receiving TD: +6.0 pts
     /// - Fumble Lost: -1.0 pt
     /// - 2PT Conversion: +2.0 pts
-    /// - FG Made: +3.0 pts
+    /// - FG Made: +3.0 pts (0–39 yards), +4.0 (40–49), +5.0 (50+)
     /// - PAT Made: +1.0 pt
     /// - Sack (DEF): +1.0 pt
     /// - INT (DEF): +2.0 pts
@@ -1313,6 +1313,28 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         )
     }
 
+    /// ESPN's box score supplies FG makes/attempts, while scoring plays supply
+    /// each made kick's distance. Never infer all distances from the longest FG.
+    nonisolated private func kickingDistanceBonus(payload: [String: Any], name: String, team: String, made: Int) -> Double {
+        guard !team.isEmpty, let plays = payload["scoringPlays"] as? [[String: Any]],
+              let pattern = try? NSRegularExpression(pattern: "^\\s*" + NSRegularExpression.escapedPattern(for: name)
+                + "\\s+(\\d{1,2})\\s+(?:yd|yard)\\s+field\\s+goal\\b", options: .caseInsensitive) else { return 0 }
+        var distances: [String: Int] = [:]
+        for play in plays {
+            let type = play["type"] as? [String: Any] ?? [:]
+            guard (type["id"] as? String == "59" || (type["text"] as? String)?.lowercased() == "field goal good"),
+                  (play["team"] as? [String: Any])?["abbreviation"] as? String == team,
+                  let id = play["id"] as? String, !id.isEmpty, let text = play["text"] as? String,
+                  let match = pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text), let yards = Int(text[range]), yards > 0 else { continue }
+            distances[id] = yards
+        }
+        // Score corrections and partial feeds can temporarily disagree. Count
+        // the official makes once; add bonuses only from a coherent kick list.
+        guard distances.count == made else { return 0 }
+        return distances.values.reduce(0) { $0 + ($1 >= 50 ? 2 : $1 >= 40 ? 1 : 0) }
+    }
+
     // MARK: - Extract NFL Player Stats from Boxscore
 
     nonisolated private func extractNFLPlayerStats(
@@ -1380,8 +1402,12 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                         let rawValue = statsArr[i]
                         let upperLabel = label.uppercased()
 
-                        if upperLabel == "C/ATT" {
-                            let parts = rawValue.split(separator: "/")
+                        let key = (statCategory["keys"] as? [String]).flatMap { i < $0.count ? $0[i].lowercased() : nil } ?? ""
+                        let isFieldGoal = categoryName == "kicking"
+                            && (["FG", "FGM/A", "FGM/ATT", "C/ATT"].contains(upperLabel)
+                                || key == "fieldgoalsmade/fieldgoalattempts" || key == "fieldgoalsmade-fieldgoalattempts")
+                        if upperLabel == "C/ATT" || isFieldGoal {
+                            let parts = rawValue.split(whereSeparator: { $0 == "/" || $0 == "-" })
                             if parts.count == 2 {
                                 if categoryName == "passing" {
                                     playerStatAccum[playerID]?.completions += Double(parts[0]) ?? 0
@@ -1423,8 +1449,8 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             default: break
                             }
                         } else if categoryName == "kicking" {
-                            if upperLabel == "XP" {
-                                let parts = rawValue.split(separator: "/")
+                            if upperLabel == "XP" || key == "extrapointsmade/extrapointattempts" || key == "extrapointsmade-extrapointattempts" {
+                                let parts = rawValue.split(whereSeparator: { $0 == "/" || $0 == "-" })
                                 if parts.count == 2 {
                                     playerStatAccum[playerID]?.patMade += Double(parts[0]) ?? 0
                                     playerStatAccum[playerID]?.patAtt += Double(parts[1]) ?? 0
@@ -1473,6 +1499,9 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             // Kicking
             pts += stats.fgMade * 3.0
             pts += stats.patMade * 1.0
+            if stats.fgMade > 0 {
+                pts += kickingDistanceBonus(payload: payload, name: stats.name, team: teamByPlayerID[playerID] ?? "", made: Int(stats.fgMade))
+            }
 
             // Kick / punt return TDs
             pts += stats.returnTDs * 6.0
@@ -1512,7 +1541,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 threePM: Int(stats.recTDs),             // receiving TDs
                 threePA: Int(stats.targets),            // targets
                 ftm: Int(stats.fgMade),                 // field goals made
-                fta: Int(stats.recYards),               // REC YARDS (kickers aren't rosterable, so fgAtt was always 0 here)
+                fta: Int(stats.recYards),               // REC YARDS; kicker attempts live in extraStats["FGA"]
                 fantasyPoints: roundedPts,
                 gameStatus: gameStatus,
                 gameFinal: gameFinal

@@ -1,0 +1,3918 @@
+{
+  "header": {
+    "id": "401873050",
+    "uid": "s:20~l:28~e:401873050",
+    "season": {
+      "year": 2026,
+      "current": true,
+      "type": 2
+    },
+    "timeValid": true,
+    "competitions": [
+      {
+        "id": "401873050",
+        "uid": "s:20~l:28~e:401873050~c:401873050",
+        "date": "2026-11-09T01:20Z",
+        "neutralSite": false,
+        "conferenceCompetition": false,
+        "boxscoreAvailable": true,
+        "commentaryAvailable": false,
+        "liveAvailable": true,
+        "onWatchESPN": false,
+        "recent": true,
+        "wallclockAvailable": true,
+        "boxscoreSource": "full",
+        "playByPlaySource": "full",
+        "competitors": [
+          {
+            "id": "3",
+            "uid": "s:20~l:28~t:3",
+            "order": 0,
+            "homeAway": "home",
+            "team": {
+              "id": "3",
+              "guid": "19d73366-b5a5-cca2-a176-a2c024ce0bb3",
+              "uid": "s:20~l:28~t:3",
+              "location": "Chicago",
+              "name": "Bears",
+              "nickname": "Bears",
+              "abbreviation": "CHI",
+              "displayName": "Chicago Bears",
+              "color": "0b1c3a",
+              "alternateColor": "e64100",
+              "logos": [
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500/chi.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "default"
+                  ],
+                  "lastUpdated": "2024-06-25T18:46Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500-dark/chi.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "dark"
+                  ],
+                  "lastUpdated": "2024-06-25T18:46Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500/scoreboard/chi.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "scoreboard"
+                  ],
+                  "lastUpdated": "2024-06-25T18:46Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500-dark/scoreboard/chi.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "scoreboard",
+                    "dark"
+                  ],
+                  "lastUpdated": "2024-06-25T18:46Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/grayscale.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "grayscale"
+                  ],
+                  "lastUpdated": "2026-03-31T12:53Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/primary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/19d73366-b5a5-cca2-a176-a2c024ce0bb3/logos/secondary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                }
+              ],
+              "links": [
+                {
+                  "rel": [
+                    "clubhouse",
+                    "desktop",
+                    "team"
+                  ],
+                  "href": "https://www.espn.com/nfl/team/_/name/chi/chicago-bears",
+                  "text": "Clubhouse"
+                }
+              ]
+            },
+            "score": "24",
+            "linescores": [
+              {
+                "displayValue": "14"
+              },
+              {
+                "displayValue": "3"
+              },
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "0"
+              }
+            ],
+            "record": [
+              {
+                "type": "total",
+                "summary": "6-2",
+                "displayValue": "6-2"
+              },
+              {
+                "type": "home",
+                "summary": "3-1",
+                "displayValue": "3-1"
+              },
+              {
+                "type": "vsconf",
+                "summary": "4-2",
+                "displayValue": "4-2"
+              }
+            ],
+            "timeoutsUsed": 0,
+            "possession": false
+          },
+          {
+            "id": "27",
+            "uid": "s:20~l:28~t:27",
+            "order": 1,
+            "homeAway": "away",
+            "team": {
+              "id": "27",
+              "guid": "13e8b157-a75a-ff24-ae91-fa3d52ddf204",
+              "uid": "s:20~l:28~t:27",
+              "location": "Tampa Bay",
+              "name": "Buccaneers",
+              "nickname": "Buccaneers",
+              "abbreviation": "TB",
+              "displayName": "Tampa Bay Buccaneers",
+              "color": "bd1c36",
+              "alternateColor": "3e3a35",
+              "logos": [
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500/tb.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "default"
+                  ],
+                  "lastUpdated": "2024-06-25T18:57Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500-dark/tb.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "dark"
+                  ],
+                  "lastUpdated": "2024-06-25T18:57Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500/scoreboard/tb.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "scoreboard"
+                  ],
+                  "lastUpdated": "2024-06-25T18:57Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/i/teamlogos/nfl/500-dark/scoreboard/tb.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "scoreboard",
+                    "dark"
+                  ],
+                  "lastUpdated": "2024-06-25T18:57Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/grayscale.png",
+                  "width": 500,
+                  "height": 500,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "grayscale"
+                  ],
+                  "lastUpdated": "2026-03-31T12:53Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/primary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "primary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_on_white_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_white_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_on_black_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_black_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_on_primary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_primary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_on_secondary_color.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_on_secondary_color"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_black.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_black"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                },
+                {
+                  "href": "https://a.espncdn.com/guid/13e8b157-a75a-ff24-ae91-fa3d52ddf204/logos/secondary_logo_white.png",
+                  "width": 4096,
+                  "height": 4096,
+                  "alt": "",
+                  "rel": [
+                    "full",
+                    "secondary_logo_white"
+                  ],
+                  "lastUpdated": "2026-07-22T20:30Z"
+                }
+              ],
+              "links": [
+                {
+                  "rel": [
+                    "clubhouse",
+                    "desktop",
+                    "team"
+                  ],
+                  "href": "https://www.espn.com/nfl/team/_/name/tb/tampa-bay-buccaneers",
+                  "text": "Clubhouse"
+                }
+              ]
+            },
+            "score": "16",
+            "linescores": [
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "6"
+              },
+              {
+                "displayValue": "7"
+              },
+              {
+                "displayValue": "3"
+              }
+            ],
+            "record": [
+              {
+                "type": "total",
+                "summary": "3-5",
+                "displayValue": "3-5"
+              },
+              {
+                "type": "road",
+                "summary": "2-1",
+                "displayValue": "2-1"
+              },
+              {
+                "type": "vsconf",
+                "summary": "3-2",
+                "displayValue": "3-2"
+              }
+            ],
+            "timeoutsUsed": 0,
+            "possession": true
+          }
+        ],
+        "status": {
+          "displayClock": "11:24",
+          "period": 4,
+          "type": {
+            "id": "2",
+            "name": "STATUS_IN_PROGRESS",
+            "state": "in",
+            "completed": false,
+            "description": "In Progress",
+            "detail": "11:24 - 4th Quarter",
+            "shortDetail": "11:24 - 4th",
+            "statusPrimary": "11:24",
+            "statusSecondary": "4th"
+          },
+          "isTBDFlex": false,
+          "displayPeriod": "4th"
+        },
+        "odds": [
+          {
+            "awayTeamOdds": {
+              "favorite": false,
+              "underdog": true,
+              "moneyLine": 245,
+              "spreadOdds": -105.0,
+              "open": {
+                "favorite": false,
+                "pointSpread": {
+                  "alternateDisplayValue": "+3.5",
+                  "american": "+3.5"
+                },
+                "spread": {
+                  "value": 1.9,
+                  "displayValue": "10/11",
+                  "alternateDisplayValue": "-110",
+                  "decimal": 1.9,
+                  "fraction": "10/11",
+                  "american": "-110"
+                },
+                "moneyLine": {
+                  "value": 2.6,
+                  "displayValue": "8/5",
+                  "alternateDisplayValue": "+160",
+                  "decimal": 2.6,
+                  "fraction": "8/5",
+                  "american": "+160"
+                }
+              },
+              "close": {
+                "pointSpread": {
+                  "alternateDisplayValue": "+6.5",
+                  "american": "+6.5"
+                },
+                "spread": {
+                  "value": 1.95,
+                  "displayValue": "20/21",
+                  "alternateDisplayValue": "-105",
+                  "decimal": 1.95,
+                  "fraction": "20/21",
+                  "american": "-105"
+                },
+                "moneyLine": {
+                  "value": 3.45,
+                  "displayValue": "49/20",
+                  "alternateDisplayValue": "+245",
+                  "decimal": 3.45,
+                  "fraction": "49/20",
+                  "american": "+245"
+                }
+              },
+              "current": {
+                "pointSpread": {
+                  "alternateDisplayValue": "+6.5",
+                  "american": "+6.5"
+                },
+                "spread": {
+                  "value": 1.95,
+                  "displayValue": "20/21",
+                  "alternateDisplayValue": "-105",
+                  "decimal": 1.95,
+                  "fraction": "20/21",
+                  "american": "-105"
+                },
+                "moneyLine": {
+                  "value": 3.45,
+                  "displayValue": "49/20",
+                  "alternateDisplayValue": "+245",
+                  "decimal": 3.45,
+                  "fraction": "49/20",
+                  "american": "+245"
+                }
+              },
+              "team": {
+                "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/nfl/seasons/2026/teams/27?lang=en&region=us"
+              }
+            },
+            "homeTeamOdds": {
+              "favorite": true,
+              "underdog": false,
+              "moneyLine": -305,
+              "spreadOdds": -115.0,
+              "open": {
+                "favorite": true,
+                "pointSpread": {
+                  "alternateDisplayValue": "-3.5",
+                  "american": "-3.5"
+                },
+                "spread": {
+                  "value": 1.9,
+                  "displayValue": "10/11",
+                  "alternateDisplayValue": "-110",
+                  "decimal": 1.9,
+                  "fraction": "10/11",
+                  "american": "-110"
+                },
+                "moneyLine": {
+                  "value": 1.52,
+                  "displayValue": "25/48",
+                  "alternateDisplayValue": "-192",
+                  "decimal": 1.52,
+                  "fraction": "25/48",
+                  "american": "-192"
+                }
+              },
+              "close": {
+                "pointSpread": {
+                  "alternateDisplayValue": "-6.5",
+                  "american": "-6.5"
+                },
+                "spread": {
+                  "value": 1.86,
+                  "displayValue": "20/23",
+                  "alternateDisplayValue": "-115",
+                  "decimal": 1.86,
+                  "fraction": "20/23",
+                  "american": "-115"
+                },
+                "moneyLine": {
+                  "value": 1.32,
+                  "displayValue": "20/61",
+                  "alternateDisplayValue": "-305",
+                  "decimal": 1.32,
+                  "fraction": "20/61",
+                  "american": "-305"
+                }
+              },
+              "current": {
+                "pointSpread": {
+                  "alternateDisplayValue": "-6.5",
+                  "american": "-6.5"
+                },
+                "spread": {
+                  "value": 1.86,
+                  "displayValue": "20/23",
+                  "alternateDisplayValue": "-115",
+                  "decimal": 1.86,
+                  "fraction": "20/23",
+                  "american": "-115"
+                },
+                "moneyLine": {
+                  "value": 1.32,
+                  "displayValue": "20/61",
+                  "alternateDisplayValue": "-305",
+                  "decimal": 1.32,
+                  "fraction": "20/61",
+                  "american": "-305"
+                }
+              },
+              "team": {
+                "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/nfl/seasons/2026/teams/3?lang=en&region=us"
+              }
+            },
+            "close": {
+              "over": {
+                "value": 1.95,
+                "displayValue": "20/21",
+                "alternateDisplayValue": "-105",
+                "decimal": 1.95,
+                "fraction": "20/21",
+                "american": "-105"
+              },
+              "under": {
+                "value": 1.86,
+                "displayValue": "20/23",
+                "alternateDisplayValue": "-115",
+                "decimal": 1.86,
+                "fraction": "20/23",
+                "american": "-115"
+              },
+              "total": {
+                "alternateDisplayValue": "47.5",
+                "american": "47.5"
+              }
+            },
+            "current": {
+              "over": {
+                "value": 1.95,
+                "displayValue": "20/21",
+                "alternateDisplayValue": "-105",
+                "decimal": 1.95,
+                "fraction": "20/21",
+                "american": "-105"
+              },
+              "under": {
+                "value": 1.86,
+                "displayValue": "20/23",
+                "alternateDisplayValue": "-115",
+                "decimal": 1.86,
+                "fraction": "20/23",
+                "american": "-115"
+              },
+              "total": {
+                "alternateDisplayValue": "47.5",
+                "american": "47.5"
+              }
+            },
+            "propBets": [
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              }
+            ]
+          },
+          {
+            "awayTeamOdds": {
+              "favorite": false,
+              "underdog": true,
+              "moneyLine": 1220,
+              "spreadOdds": -108.0,
+              "open": {
+                "favorite": false,
+                "pointSpread": {
+                  "alternateDisplayValue": "+6.5",
+                  "american": "+6.5"
+                },
+                "spread": {
+                  "value": 1.92,
+                  "displayValue": "25/27",
+                  "alternateDisplayValue": "-108",
+                  "decimal": 1.92,
+                  "fraction": "25/27",
+                  "american": "-108"
+                },
+                "moneyLine": {
+                  "value": 3.32,
+                  "displayValue": "58/25",
+                  "alternateDisplayValue": "+232",
+                  "decimal": 3.32,
+                  "fraction": "58/25",
+                  "american": "+232"
+                }
+              },
+              "current": {
+                "pointSpread": {
+                  "alternateDisplayValue": "+11.5",
+                  "american": "+11.5"
+                },
+                "spread": {
+                  "value": 1.92,
+                  "displayValue": "25/27",
+                  "alternateDisplayValue": "-108",
+                  "decimal": 1.92,
+                  "fraction": "25/27",
+                  "american": "-108"
+                },
+                "moneyLine": {
+                  "value": 13.2,
+                  "displayValue": "61/5",
+                  "alternateDisplayValue": "+1220",
+                  "decimal": 13.2,
+                  "fraction": "61/5",
+                  "american": "+1220"
+                }
+              },
+              "team": {
+                "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/nfl/seasons/2026/teams/27?lang=en&region=us"
+              }
+            },
+            "homeTeamOdds": {
+              "favorite": true,
+              "underdog": false,
+              "moneyLine": -4200,
+              "spreadOdds": -122.0,
+              "open": {
+                "favorite": true,
+                "pointSpread": {
+                  "alternateDisplayValue": "-6.5",
+                  "american": "-6.5"
+                },
+                "spread": {
+                  "value": 1.81,
+                  "displayValue": "50/61",
+                  "alternateDisplayValue": "-122",
+                  "decimal": 1.81,
+                  "fraction": "50/61",
+                  "american": "-122"
+                },
+                "moneyLine": {
+                  "value": 1.3,
+                  "displayValue": "25/81",
+                  "alternateDisplayValue": "-324",
+                  "decimal": 1.3,
+                  "fraction": "25/81",
+                  "american": "-324"
+                }
+              },
+              "current": {
+                "pointSpread": {
+                  "alternateDisplayValue": "-11.5",
+                  "american": "-11.5"
+                },
+                "spread": {
+                  "value": 1.81,
+                  "displayValue": "50/61",
+                  "alternateDisplayValue": "-122",
+                  "decimal": 1.81,
+                  "fraction": "50/61",
+                  "american": "-122"
+                },
+                "moneyLine": {
+                  "value": 1.02,
+                  "displayValue": "1/42",
+                  "alternateDisplayValue": "-4200",
+                  "decimal": 1.02,
+                  "fraction": "1/42",
+                  "american": "-4200"
+                }
+              },
+              "team": {
+                "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/nfl/seasons/2026/teams/3?lang=en&region=us"
+              }
+            },
+            "current": {
+              "over": {
+                "value": 1.9,
+                "displayValue": "10/11",
+                "alternateDisplayValue": "-110",
+                "decimal": 1.9,
+                "fraction": "10/11",
+                "american": "-110"
+              },
+              "under": {
+                "value": 1.83,
+                "displayValue": "5/6",
+                "alternateDisplayValue": "-120",
+                "decimal": 1.83,
+                "fraction": "5/6",
+                "american": "-120"
+              },
+              "total": {
+                "alternateDisplayValue": "50.5",
+                "american": "50.5"
+              }
+            },
+            "propBets": [
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "8",
+                  "name": "Total Passing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "9",
+                  "name": "Total Pass Completions (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "10",
+                  "name": "Total Passing Touchdowns (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "11",
+                  "name": "Total Carries (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              },
+              {
+                "type": {
+                  "id": "12",
+                  "name": "Total Rushing Yards (incl. overtime)"
+                }
+              }
+            ]
+          }
+        ],
+        "broadcasts": [
+          {
+            "type": {
+              "id": "1",
+              "shortName": "TV"
+            },
+            "market": {
+              "id": "1",
+              "type": "National"
+            },
+            "media": {
+              "shortName": "NBC"
+            },
+            "lang": "en",
+            "region": "us",
+            "isNational": true
+          }
+        ],
+        "boxscoreMinutes": true
+      }
+    ],
+    "links": [
+      {
+        "rel": [
+          "live",
+          "desktop",
+          "event"
+        ],
+        "href": "https://www.espn.com/nfl/game?gameId=401873050",
+        "text": "Gamecast",
+        "shortText": "Gamecast",
+        "isExternal": false,
+        "isPremium": false
+      },
+      {
+        "rel": [
+          "boxscore",
+          "desktop",
+          "event"
+        ],
+        "href": "https://www.espn.com/nfl/boxscore/_/gameId/401873050",
+        "text": "Box Score",
+        "shortText": "Box Score",
+        "isExternal": false,
+        "isPremium": false
+      },
+      {
+        "rel": [
+          "pbp",
+          "desktop",
+          "event"
+        ],
+        "href": "https://www.espn.com/nfl/playbyplay/_/gameId/401873050",
+        "text": "Play-by-Play",
+        "shortText": "Play-by-Play",
+        "isExternal": false,
+        "isPremium": false
+      },
+      {
+        "rel": [
+          "teamstats",
+          "desktop",
+          "event"
+        ],
+        "href": "https://www.espn.com/nfl/matchup?gameId=401873050",
+        "text": "Team Stats",
+        "shortText": "Team Stats",
+        "isExternal": false,
+        "isPremium": false
+      },
+      {
+        "rel": [
+          "odds",
+          "desktop",
+          "event"
+        ],
+        "href": "https://www.espn.com/nfl/odds/_/gameId/401873050",
+        "text": "Odds",
+        "shortText": "Odds",
+        "isExternal": false,
+        "isPremium": false
+      }
+    ],
+    "week": 9,
+    "league": {
+      "id": "28",
+      "uid": "s:20~l:28",
+      "name": "National Football League",
+      "abbreviation": "NFL",
+      "shortName": "NFL",
+      "slug": "nfl",
+      "isTournament": false,
+      "links": [
+        {
+          "rel": [
+            "index",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/",
+          "text": "Index"
+        },
+        {
+          "rel": [
+            "index",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28",
+          "text": "Index"
+        },
+        {
+          "rel": [
+            "schedule",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/schedule",
+          "text": "Schedule"
+        },
+        {
+          "rel": [
+            "schedule",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=scores",
+          "text": "Schedule"
+        },
+        {
+          "rel": [
+            "standings",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/standings",
+          "text": "Standings"
+        },
+        {
+          "rel": [
+            "standings",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=standings",
+          "text": "Standings"
+        },
+        {
+          "rel": [
+            "rankings",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/powerrankings",
+          "text": "Power Rankings"
+        },
+        {
+          "rel": [
+            "scores",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/scoreboard",
+          "text": "Scores"
+        },
+        {
+          "rel": [
+            "scores",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=scores",
+          "text": "Scores"
+        },
+        {
+          "rel": [
+            "stats",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/stats",
+          "text": "Stats"
+        },
+        {
+          "rel": [
+            "stats",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=stats",
+          "text": "Stats"
+        },
+        {
+          "rel": [
+            "teams",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/teams",
+          "text": "Teams"
+        },
+        {
+          "rel": [
+            "athletes",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/players",
+          "text": "Players"
+        },
+        {
+          "rel": [
+            "injuries",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/injuries",
+          "text": "Injuries"
+        },
+        {
+          "rel": [
+            "odds",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/odds",
+          "text": "Odds"
+        },
+        {
+          "rel": [
+            "odds",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=odds",
+          "text": "Odds"
+        },
+        {
+          "rel": [
+            "playoff-bracket",
+            "desktop",
+            "league"
+          ],
+          "href": "https://www.espn.com/nfl/playoff-bracket",
+          "text": "Bracket"
+        },
+        {
+          "rel": [
+            "playoff-bracket",
+            "sportscenter",
+            "app",
+            "league"
+          ],
+          "href": "sportscenter://x-callback-url/showClubhouse?uid=s:20~l:28&section=bracket",
+          "text": "Bracket"
+        },
+        {
+          "rel": [
+            "freeagency",
+            "desktop",
+            "league"
+          ],
+          "href": "https://insider.espn.com/nfl/freeagency/",
+          "text": "Freeagency"
+        }
+      ],
+      "logos": [
+        {
+          "href": "https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png",
+          "rel": [
+            "full",
+            "default"
+          ]
+        },
+        {
+          "href": "https://a.espncdn.com/i/teamlogos/leagues/500-dark/nfl.png",
+          "rel": [
+            "full",
+            "dark"
+          ]
+        }
+      ]
+    }
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "27",
+          "uid": "s:20~l:28~t:27",
+          "slug": "tampa-bay-buccaneers",
+          "location": "Tampa Bay",
+          "name": "Buccaneers",
+          "abbreviation": "TB",
+          "displayName": "Tampa Bay Buccaneers",
+          "shortDisplayName": "Buccaneers",
+          "color": "bd1c36",
+          "alternateColor": "3e3a35",
+          "logo": "https://a.espncdn.com/i/teamlogos/nfl/500/tb.png"
+        },
+        "statistics": [
+          {
+            "name": "firstDowns",
+            "displayValue": "15",
+            "value": 15.0,
+            "label": "1st Downs"
+          },
+          {
+            "name": "firstDownsPassing",
+            "displayValue": "9",
+            "value": 9.0,
+            "label": "Passing 1st downs"
+          },
+          {
+            "name": "firstDownsRushing",
+            "displayValue": "5",
+            "value": 5.0,
+            "label": "Rushing 1st downs"
+          },
+          {
+            "name": "firstDownsPenalty",
+            "displayValue": "1",
+            "value": 1.0,
+            "label": "1st downs from penalties"
+          },
+          {
+            "name": "thirdDownEff",
+            "displayValue": "2-11",
+            "value": 0.1818181818,
+            "label": "3rd down efficiency"
+          },
+          {
+            "name": "fourthDownEff",
+            "displayValue": "1-2",
+            "value": 0.5,
+            "label": "4th down efficiency"
+          },
+          {
+            "name": "totalOffensivePlays",
+            "displayValue": "57",
+            "value": 57.0,
+            "label": "Total Plays"
+          },
+          {
+            "name": "totalYards",
+            "displayValue": "329",
+            "value": "-",
+            "label": "Total Yards"
+          },
+          {
+            "name": "yardsPerPlay",
+            "displayValue": "5.8",
+            "value": 5.7719298246,
+            "label": "Yards per Play"
+          },
+          {
+            "name": "totalDrives",
+            "displayValue": "12",
+            "value": 12.0,
+            "label": "Total Drives"
+          },
+          {
+            "name": "netPassingYards",
+            "displayValue": "220",
+            "value": 220.0,
+            "label": "Passing"
+          },
+          {
+            "name": "completionAttempts",
+            "displayValue": "16/29",
+            "value": "-",
+            "label": "Comp/Att"
+          },
+          {
+            "name": "yardsPerPass",
+            "displayValue": "7.1",
+            "value": 7.096774193548387,
+            "label": "Yards per pass"
+          },
+          {
+            "name": "interceptions",
+            "displayValue": "2",
+            "value": 2.0,
+            "label": "Interceptions thrown"
+          },
+          {
+            "name": "sacksYardsLost",
+            "displayValue": "2-6",
+            "value": "-",
+            "label": "Sacks-Yards Lost"
+          },
+          {
+            "name": "rushingYards",
+            "displayValue": "109",
+            "value": 109.0,
+            "label": "Rushing"
+          },
+          {
+            "name": "rushingAttempts",
+            "displayValue": "26",
+            "value": 26.0,
+            "label": "Rushing Attempts"
+          },
+          {
+            "name": "yardsPerRushAttempt",
+            "displayValue": "4.2",
+            "value": 4.192,
+            "label": "Yards per rush"
+          },
+          {
+            "name": "redZoneAttempts",
+            "displayValue": "1-4",
+            "value": 0.25,
+            "label": "Red Zone (Made-Att)"
+          },
+          {
+            "name": "totalPenaltiesYards",
+            "displayValue": "7-40",
+            "value": "-",
+            "label": "Penalties"
+          },
+          {
+            "name": "turnovers",
+            "displayValue": "2",
+            "value": "-",
+            "label": "Turnovers"
+          },
+          {
+            "name": "fumblesLost",
+            "displayValue": "0",
+            "value": 0.0,
+            "label": "Fumbles lost"
+          },
+          {
+            "name": "interceptions",
+            "displayValue": "2",
+            "value": 2.0,
+            "label": "Interceptions thrown"
+          },
+          {
+            "name": "defensiveTouchdowns",
+            "displayValue": "0",
+            "value": 0.0,
+            "label": "Defensive / Special Teams TDs"
+          },
+          {
+            "name": "possessionTime",
+            "displayValue": "28:29",
+            "value": 1709,
+            "label": "Possession"
+          }
+        ],
+        "displayOrder": 1,
+        "homeAway": "away"
+      },
+      {
+        "team": {
+          "id": "3",
+          "uid": "s:20~l:28~t:3",
+          "slug": "chicago-bears",
+          "location": "Chicago",
+          "name": "Bears",
+          "abbreviation": "CHI",
+          "displayName": "Chicago Bears",
+          "shortDisplayName": "Bears",
+          "color": "0b1c3a",
+          "alternateColor": "e64100",
+          "logo": "https://a.espncdn.com/i/teamlogos/nfl/500/chi.png"
+        },
+        "statistics": [
+          {
+            "name": "firstDowns",
+            "displayValue": "12",
+            "value": 12.0,
+            "label": "1st Downs"
+          },
+          {
+            "name": "firstDownsPassing",
+            "displayValue": "8",
+            "value": 8.0,
+            "label": "Passing 1st downs"
+          },
+          {
+            "name": "firstDownsRushing",
+            "displayValue": "4",
+            "value": 4.0,
+            "label": "Rushing 1st downs"
+          },
+          {
+            "name": "firstDownsPenalty",
+            "displayValue": "0",
+            "value": 0.0,
+            "label": "1st downs from penalties"
+          },
+          {
+            "name": "thirdDownEff",
+            "displayValue": "6-10",
+            "value": 0.6,
+            "label": "3rd down efficiency"
+          },
+          {
+            "name": "fourthDownEff",
+            "displayValue": "0-0",
+            "value": "-",
+            "label": "4th down efficiency"
+          },
+          {
+            "name": "totalOffensivePlays",
+            "displayValue": "45",
+            "value": 45.0,
+            "label": "Total Plays"
+          },
+          {
+            "name": "totalYards",
+            "displayValue": "269",
+            "value": "-",
+            "label": "Total Yards"
+          },
+          {
+            "name": "yardsPerPlay",
+            "displayValue": "6.0",
+            "value": 5.9777777778,
+            "label": "Yards per Play"
+          },
+          {
+            "name": "totalDrives",
+            "displayValue": "10",
+            "value": 10.0,
+            "label": "Total Drives"
+          },
+          {
+            "name": "netPassingYards",
+            "displayValue": "207",
+            "value": 207.0,
+            "label": "Passing"
+          },
+          {
+            "name": "completionAttempts",
+            "displayValue": "16/30",
+            "value": "-",
+            "label": "Comp/Att"
+          },
+          {
+            "name": "yardsPerPass",
+            "displayValue": "6.9",
+            "value": 6.9,
+            "label": "Yards per pass"
+          },
+          {
+            "name": "interceptions",
+            "displayValue": "4",
+            "value": 4.0,
+            "label": "Interceptions thrown"
+          },
+          {
+            "name": "sacksYardsLost",
+            "displayValue": "0-0",
+            "value": "-",
+            "label": "Sacks-Yards Lost"
+          },
+          {
+            "name": "rushingYards",
+            "displayValue": "62",
+            "value": 62.0,
+            "label": "Rushing"
+          },
+          {
+            "name": "rushingAttempts",
+            "displayValue": "15",
+            "value": 15.0,
+            "label": "Rushing Attempts"
+          },
+          {
+            "name": "yardsPerRushAttempt",
+            "displayValue": "4.1",
+            "value": 4.133,
+            "label": "Yards per rush"
+          },
+          {
+            "name": "redZoneAttempts",
+            "displayValue": "1-3",
+            "value": 0.3333333333333333,
+            "label": "Red Zone (Made-Att)"
+          },
+          {
+            "name": "totalPenaltiesYards",
+            "displayValue": "6-44",
+            "value": "-",
+            "label": "Penalties"
+          },
+          {
+            "name": "turnovers",
+            "displayValue": "4",
+            "value": "-",
+            "label": "Turnovers"
+          },
+          {
+            "name": "fumblesLost",
+            "displayValue": "0",
+            "value": 0.0,
+            "label": "Fumbles lost"
+          },
+          {
+            "name": "interceptions",
+            "displayValue": "4",
+            "value": 4.0,
+            "label": "Interceptions thrown"
+          },
+          {
+            "name": "defensiveTouchdowns",
+            "displayValue": "1",
+            "value": 1.0,
+            "label": "Defensive / Special Teams TDs"
+          },
+          {
+            "name": "possessionTime",
+            "displayValue": "20:07",
+            "value": 1207,
+            "label": "Possession"
+          }
+        ],
+        "displayOrder": 2,
+        "homeAway": "home"
+      }
+    ],
+    "players": [
+      {
+        "team": {
+          "id": "27",
+          "abbreviation": "TB",
+          "displayName": "Tampa Bay Buccaneers"
+        },
+        "statistics": [
+          {
+            "name": "passing",
+            "keys": [
+              "completions/passingAttempts",
+              "passingYards",
+              "yardsPerPassAttempt",
+              "passingTouchdowns",
+              "interceptions",
+              "sacks-sackYardsLost",
+              "adjQBR",
+              "QBRating"
+            ],
+            "text": "Tampa Bay Passing",
+            "labels": [
+              "C/ATT",
+              "YDS",
+              "AVG",
+              "TD",
+              "INT",
+              "SACKS",
+              "RTG"
+            ],
+            "descriptions": [
+              "Completions/Attempts",
+              "Yards",
+              "Yards Per Pass Attempt",
+              "Touchdowns",
+              "Interceptions",
+              "Sacks",
+              "Passer Rating"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "3052587",
+                  "displayName": "Baker Mayfield"
+                },
+                "stats": [
+                  "16/29",
+                  "226",
+                  "7.8",
+                  "0",
+                  "2",
+                  "2-6",
+                  "51.8"
+                ]
+              }
+            ],
+            "totals": [
+              "16/29",
+              "220",
+              "7.8",
+              "0",
+              "2",
+              "2-6",
+              "51.8"
+            ]
+          },
+          {
+            "name": "rushing",
+            "keys": [
+              "rushingAttempts",
+              "rushingYards",
+              "yardsPerRushAttempt",
+              "rushingTouchdowns",
+              "longRushing"
+            ],
+            "text": "Tampa Bay Rushing",
+            "labels": [
+              "CAR",
+              "YDS",
+              "AVG",
+              "TD",
+              "LONG"
+            ],
+            "descriptions": [
+              "Rushing Attempts",
+              "Yards",
+              "Yards Per Rushing Attempt",
+              "Touchdowns",
+              "Longest Run"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4596448",
+                  "displayName": "Bucky Irving"
+                },
+                "stats": [
+                  "18",
+                  "80",
+                  "4.4",
+                  "1",
+                  "25"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4371733",
+                  "displayName": "Kenny Gainwell"
+                },
+                "stats": [
+                  "5",
+                  "16",
+                  "3.2",
+                  "0",
+                  "8"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3116165",
+                  "displayName": "Chris Godwin Jr."
+                },
+                "stats": [
+                  "1",
+                  "12",
+                  "12.0",
+                  "0",
+                  "12"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4567750",
+                  "displayName": "Emeka Egbuka"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "1.0",
+                  "0",
+                  "1"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3052587",
+                  "displayName": "Baker Mayfield"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0.0",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "26",
+              "109",
+              "4.2",
+              "1",
+              "25"
+            ]
+          },
+          {
+            "name": "receiving",
+            "keys": [
+              "receptions",
+              "receivingYards",
+              "yardsPerReception",
+              "receivingTouchdowns",
+              "longReception",
+              "receivingTargets"
+            ],
+            "text": "Tampa Bay Receiving",
+            "labels": [
+              "REC",
+              "YDS",
+              "AVG",
+              "TD",
+              "LONG",
+              "TGTS"
+            ],
+            "descriptions": [
+              "Receptions",
+              "Yards",
+              "Yards Per Reception",
+              "Touchdowns",
+              "Longest Reception",
+              "Receiving Targets"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4608810",
+                  "displayName": "Tez Johnson"
+                },
+                "stats": [
+                  "2",
+                  "76",
+                  "38.0",
+                  "0",
+                  "58",
+                  "5"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4371733",
+                  "displayName": "Kenny Gainwell"
+                },
+                "stats": [
+                  "2",
+                  "50",
+                  "25.0",
+                  "0",
+                  "44",
+                  "2"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4567750",
+                  "displayName": "Emeka Egbuka"
+                },
+                "stats": [
+                  "3",
+                  "38",
+                  "12.7",
+                  "0",
+                  "21",
+                  "5"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4243331",
+                  "displayName": "Cade Otton"
+                },
+                "stats": [
+                  "4",
+                  "25",
+                  "6.3",
+                  "0",
+                  "9",
+                  "8"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4596448",
+                  "displayName": "Bucky Irving"
+                },
+                "stats": [
+                  "3",
+                  "21",
+                  "7.0",
+                  "0",
+                  "10",
+                  "4"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3116165",
+                  "displayName": "Chris Godwin Jr."
+                },
+                "stats": [
+                  "2",
+                  "16",
+                  "8.0",
+                  "0",
+                  "9",
+                  "3"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "5220680",
+                  "displayName": "Ted Hurst III"
+                },
+                "stats": [
+                  "0",
+                  "0",
+                  "0.0",
+                  "0",
+                  "0",
+                  "1"
+                ]
+              }
+            ],
+            "totals": [
+              "16",
+              "226",
+              "14.1",
+              "0",
+              "58",
+              "28"
+            ]
+          },
+          {
+            "name": "fumbles",
+            "keys": [
+              "fumbles",
+              "fumblesLost",
+              "fumblesRecovered"
+            ],
+            "text": "Tampa Bay Fumbles",
+            "labels": [
+              "FUM",
+              "LOST",
+              "REC"
+            ],
+            "descriptions": [
+              "Fumbles",
+              "Fumbles Lost",
+              "Fumbles Recovered"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4596448",
+                  "displayName": "Bucky Irving"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "1",
+              "0",
+              "0"
+            ]
+          },
+          {
+            "name": "defensive",
+            "keys": [
+              "totalTackles",
+              "soloTackles",
+              "sacks",
+              "tacklesForLoss",
+              "passesDefended",
+              "QBHits",
+              "defensiveTouchdowns"
+            ],
+            "text": "Tampa Bay Defense",
+            "labels": [
+              "TOT",
+              "SOLO",
+              "SACKS",
+              "TFL",
+              "PD",
+              "QB HTS",
+              "TD"
+            ],
+            "descriptions": [
+              "Tackles",
+              "Solo Tackles",
+              "Sacks",
+              "Tackles For Loss",
+              "Passes Defended",
+              "Quarterback Hits",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4428522",
+                  "displayName": "Tykee Smith"
+                },
+                "stats": [
+                  "6",
+                  "3",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4870998",
+                  "displayName": "Josiah Trotter"
+                },
+                "stats": [
+                  "6",
+                  "3",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4250392",
+                  "displayName": "Zyon McCollum"
+                },
+                "stats": [
+                  "4",
+                  "3",
+                  "0",
+                  "0",
+                  "2",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4034790",
+                  "displayName": "Antoine Winfield Jr."
+                },
+                "stats": [
+                  "4",
+                  "2",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "5093694",
+                  "displayName": "Keionte Scott"
+                },
+                "stats": [
+                  "3",
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4602648",
+                  "displayName": "Kevin Knowles"
+                },
+                "stats": [
+                  "3",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3043107",
+                  "displayName": "Alex Anzalone"
+                },
+                "stats": [
+                  "2",
+                  "2",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4912847",
+                  "displayName": "Jacob Parrish"
+                },
+                "stats": [
+                  "2",
+                  "2",
+                  "0",
+                  "1",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3894856",
+                  "displayName": "Anthony Nelson"
+                },
+                "stats": [
+                  "2",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "5097554",
+                  "displayName": "Kameron Johnson"
+                },
+                "stats": [
+                  "2",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3054857",
+                  "displayName": "A'Shawn Robinson"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "5085355",
+                  "displayName": "David Walker"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3051942",
+                  "displayName": "Al-Quadin Muhammad"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4240401",
+                  "displayName": "Ifeatu Melifonwu"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4372505",
+                  "displayName": "Payne Durham"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4608810",
+                  "displayName": "Tez Johnson"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3134362",
+                  "displayName": "Vita Vea"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3871102",
+                  "displayName": "David Sills V"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4427673",
+                  "displayName": "Calijah Kancey"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4429511",
+                  "displayName": "SirVocea Dennis"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4430478",
+                  "displayName": "Elijah Simmons"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4870617",
+                  "displayName": "Rueben Bain Jr."
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "48",
+              "24",
+              "0",
+              "2",
+              "6",
+              "2",
+              "0"
+            ]
+          },
+          {
+            "name": "interceptions",
+            "keys": [
+              "interceptions",
+              "interceptionYards",
+              "interceptionTouchdowns"
+            ],
+            "text": "Tampa Bay Interceptions",
+            "labels": [
+              "INT",
+              "YDS",
+              "TD"
+            ],
+            "descriptions": [
+              "Interceptions",
+              "Yards",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4250392",
+                  "displayName": "Zyon McCollum"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4428522",
+                  "displayName": "Tykee Smith"
+                },
+                "stats": [
+                  "1",
+                  "23",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3043107",
+                  "displayName": "Alex Anzalone"
+                },
+                "stats": [
+                  "1",
+                  "6",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "4",
+              "29",
+              "0"
+            ]
+          },
+          {
+            "name": "kickReturns",
+            "keys": [
+              "kickReturns",
+              "kickReturnYards",
+              "yardsPerKickReturn",
+              "longKickReturn",
+              "kickReturnTouchdowns"
+            ],
+            "text": "Tampa Bay Kick Returns",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "LONG",
+              "TD"
+            ],
+            "descriptions": [
+              "Kick Returns",
+              "Yards",
+              "Yards Per Kick Return",
+              "Longest Kick Return",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4430871",
+                  "displayName": "Sean Tucker"
+                },
+                "stats": [
+                  "4",
+                  "92",
+                  "23.0",
+                  "24",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "4",
+              "92",
+              "23.0",
+              "24",
+              "0"
+            ]
+          },
+          {
+            "name": "puntReturns",
+            "keys": [
+              "puntReturns",
+              "puntReturnYards",
+              "yardsPerPuntReturn",
+              "longPuntReturn",
+              "puntReturnTouchdowns"
+            ],
+            "text": "Tampa Bay Punt Returns",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "LONG",
+              "TD"
+            ],
+            "descriptions": [
+              "Punt Returns",
+              "Yards",
+              "Yards Per Punt Return",
+              "Longest Punt Return",
+              "Touchdowns"
+            ],
+            "athletes": [],
+            "totals": []
+          },
+          {
+            "name": "kicking",
+            "keys": [
+              "fieldGoalsMade/fieldGoalAttempts",
+              "fieldGoalPct",
+              "longFieldGoalMade",
+              "extraPointsMade/extraPointAttempts",
+              "totalKickingPoints"
+            ],
+            "text": "Tampa Bay Kicking",
+            "labels": [
+              "FG",
+              "PCT",
+              "LONG",
+              "XP",
+              "PTS"
+            ],
+            "descriptions": [
+              "Field Goals Made/Attempts",
+              "Field Goal Percentage",
+              "Longest Field Goal Made",
+              "Extra Points Made/Attempts",
+              "Kicking Points"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "3150744",
+                  "displayName": "Chase McLaughlin"
+                },
+                "stats": [
+                  "3/3",
+                  "100.0",
+                  "35",
+                  "1/1",
+                  "10"
+                ]
+              }
+            ],
+            "totals": [
+              "3/3",
+              "100.0",
+              "35",
+              "1/1",
+              "10"
+            ]
+          },
+          {
+            "name": "punting",
+            "keys": [
+              "punts",
+              "puntYards",
+              "grossAvgPuntYards",
+              "touchbacks",
+              "puntsInside20",
+              "longPunt"
+            ],
+            "text": "Tampa Bay Punting",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "TB",
+              "In 20",
+              "LONG"
+            ],
+            "descriptions": [
+              "Punts",
+              "Yards",
+              "Average Punt Yards",
+              "Touchbacks",
+              "Punts Inside 20",
+              "Longest Punt"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "2577619",
+                  "displayName": "Riley Dixon"
+                },
+                "stats": [
+                  "5",
+                  "246",
+                  "49.2",
+                  "0",
+                  "2",
+                  "54"
+                ]
+              }
+            ],
+            "totals": [
+              "5",
+              "246",
+              "49.2",
+              "0",
+              "2",
+              "54"
+            ]
+          }
+        ],
+        "displayOrder": 1
+      },
+      {
+        "team": {
+          "id": "3",
+          "abbreviation": "CHI",
+          "displayName": "Chicago Bears"
+        },
+        "statistics": [
+          {
+            "name": "passing",
+            "keys": [
+              "completions/passingAttempts",
+              "passingYards",
+              "yardsPerPassAttempt",
+              "passingTouchdowns",
+              "interceptions",
+              "sacks-sackYardsLost",
+              "adjQBR",
+              "QBRating"
+            ],
+            "text": "Chicago Passing",
+            "labels": [
+              "C/ATT",
+              "YDS",
+              "AVG",
+              "TD",
+              "INT",
+              "SACKS",
+              "RTG"
+            ],
+            "descriptions": [
+              "Completions/Attempts",
+              "Yards",
+              "Yards Per Pass Attempt",
+              "Touchdowns",
+              "Interceptions",
+              "Sacks",
+              "Passer Rating"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4431611",
+                  "displayName": "Caleb Williams"
+                },
+                "stats": [
+                  "16/30",
+                  "207",
+                  "6.9",
+                  "2",
+                  "4",
+                  "0-0",
+                  "57.9"
+                ]
+              }
+            ],
+            "totals": [
+              "16/30",
+              "207",
+              "6.9",
+              "2",
+              "4",
+              "0-0",
+              "57.9"
+            ]
+          },
+          {
+            "name": "rushing",
+            "keys": [
+              "rushingAttempts",
+              "rushingYards",
+              "yardsPerRushAttempt",
+              "rushingTouchdowns",
+              "longRushing"
+            ],
+            "text": "Chicago Rushing",
+            "labels": [
+              "CAR",
+              "YDS",
+              "AVG",
+              "TD",
+              "LONG"
+            ],
+            "descriptions": [
+              "Rushing Attempts",
+              "Yards",
+              "Yards Per Rushing Attempt",
+              "Touchdowns",
+              "Longest Run"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4259545",
+                  "displayName": "D'Andre Swift"
+                },
+                "stats": [
+                  "8",
+                  "24",
+                  "3.0",
+                  "0",
+                  "6"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4431611",
+                  "displayName": "Caleb Williams"
+                },
+                "stats": [
+                  "3",
+                  "20",
+                  "6.7",
+                  "0",
+                  "9"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4243315",
+                  "displayName": "Salvon Ahmed"
+                },
+                "stats": [
+                  "4",
+                  "18",
+                  "4.5",
+                  "0",
+                  "8"
+                ]
+              }
+            ],
+            "totals": [
+              "15",
+              "62",
+              "4.1",
+              "0",
+              "9"
+            ]
+          },
+          {
+            "name": "receiving",
+            "keys": [
+              "receptions",
+              "receivingYards",
+              "yardsPerReception",
+              "receivingTouchdowns",
+              "longReception",
+              "receivingTargets"
+            ],
+            "text": "Chicago Receiving",
+            "labels": [
+              "REC",
+              "YDS",
+              "AVG",
+              "TD",
+              "LONG",
+              "TGTS"
+            ],
+            "descriptions": [
+              "Receptions",
+              "Yards",
+              "Yards Per Reception",
+              "Touchdowns",
+              "Longest Reception",
+              "Receiving Targets"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4685278",
+                  "displayName": "Luther Burden III"
+                },
+                "stats": [
+                  "5",
+                  "95",
+                  "19.0",
+                  "1",
+                  "56",
+                  "7"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4431299",
+                  "displayName": "Rome Odunze"
+                },
+                "stats": [
+                  "4",
+                  "60",
+                  "15.0",
+                  "1",
+                  "23",
+                  "7"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "2973405",
+                  "displayName": "Kalif Raymond"
+                },
+                "stats": [
+                  "3",
+                  "24",
+                  "8.0",
+                  "0",
+                  "13",
+                  "6"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4869748",
+                  "displayName": "Zavion Thomas"
+                },
+                "stats": [
+                  "1",
+                  "13",
+                  "13.0",
+                  "0",
+                  "13",
+                  "2"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4723086",
+                  "displayName": "Colston Loveland"
+                },
+                "stats": [
+                  "2",
+                  "10",
+                  "5.0",
+                  "0",
+                  "6",
+                  "3"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4685504",
+                  "displayName": "Sam Roush"
+                },
+                "stats": [
+                  "1",
+                  "5",
+                  "5.0",
+                  "0",
+                  "5",
+                  "1"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4259545",
+                  "displayName": "D'Andre Swift"
+                },
+                "stats": [
+                  "0",
+                  "0",
+                  "0.0",
+                  "0",
+                  "0",
+                  "1"
+                ]
+              }
+            ],
+            "totals": [
+              "16",
+              "207",
+              "12.9",
+              "2",
+              "56",
+              "27"
+            ]
+          },
+          {
+            "name": "fumbles",
+            "keys": [
+              "fumbles",
+              "fumblesLost",
+              "fumblesRecovered"
+            ],
+            "text": "Chicago Fumbles",
+            "labels": [
+              "FUM",
+              "LOST",
+              "REC"
+            ],
+            "descriptions": [
+              "Fumbles",
+              "Fumbles Lost",
+              "Fumbles Recovered"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "2973405",
+                  "displayName": "Kalif Raymond"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "1"
+                ]
+              }
+            ],
+            "totals": [
+              "1",
+              "0",
+              "1"
+            ]
+          },
+          {
+            "name": "defensive",
+            "keys": [
+              "totalTackles",
+              "soloTackles",
+              "sacks",
+              "tacklesForLoss",
+              "passesDefended",
+              "QBHits",
+              "defensiveTouchdowns"
+            ],
+            "text": "Chicago Defense",
+            "labels": [
+              "TOT",
+              "SOLO",
+              "SACKS",
+              "TFL",
+              "PD",
+              "QB HTS",
+              "TD"
+            ],
+            "descriptions": [
+              "Tackles",
+              "Solo Tackles",
+              "Sacks",
+              "Tackles For Loss",
+              "Passes Defended",
+              "Quarterback Hits",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4036261",
+                  "displayName": "Devin Bush"
+                },
+                "stats": [
+                  "7",
+                  "2",
+                  "0",
+                  "1",
+                  "2",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3916577",
+                  "displayName": "Cam Lewis"
+                },
+                "stats": [
+                  "6",
+                  "3",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3134690",
+                  "displayName": "Montez Sweat"
+                },
+                "stats": [
+                  "5",
+                  "4",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4426374",
+                  "displayName": "Tyrique Stevenson Sr."
+                },
+                "stats": [
+                  "5",
+                  "3",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4954445",
+                  "displayName": "Dillon Thieneman"
+                },
+                "stats": [
+                  "5",
+                  "3",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4683553",
+                  "displayName": "Austin Booker"
+                },
+                "stats": [
+                  "4",
+                  "3",
+                  "1",
+                  "1",
+                  "0",
+                  "2",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3121544",
+                  "displayName": "T.J. Edwards"
+                },
+                "stats": [
+                  "3",
+                  "3",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4361093",
+                  "displayName": "Kyler Gordon"
+                },
+                "stats": [
+                  "3",
+                  "3",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3892883",
+                  "displayName": "Neville Gallimore"
+                },
+                "stats": [
+                  "3",
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4035369",
+                  "displayName": "Jeffery Simmons"
+                },
+                "stats": [
+                  "3",
+                  "2",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4243253",
+                  "displayName": "Jaylon Johnson"
+                },
+                "stats": [
+                  "3",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "1"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4432804",
+                  "displayName": "Shemar Turner"
+                },
+                "stats": [
+                  "2",
+                  "2",
+                  "1",
+                  "1",
+                  "0",
+                  "1",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "2576492",
+                  "displayName": "Grady Jarrett"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4426386",
+                  "displayName": "Roschon Johnson"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4430822",
+                  "displayName": "Noah Sewell"
+                },
+                "stats": [
+                  "2",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3116729",
+                  "displayName": "Garrett Bradbury"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4241007",
+                  "displayName": "D'Marco Jackson"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4365629",
+                  "displayName": "Daniel Hardy"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4685278",
+                  "displayName": "Luther Burden III"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "5160110",
+                  "displayName": "Jahdae Walker"
+                },
+                "stats": [
+                  "1",
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4240459",
+                  "displayName": "Josh Blackwell"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "4259181",
+                  "displayName": "James Lynch"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "62",
+              "36",
+              "2",
+              "3",
+              "5",
+              "3",
+              "1"
+            ]
+          },
+          {
+            "name": "interceptions",
+            "keys": [
+              "interceptions",
+              "interceptionYards",
+              "interceptionTouchdowns"
+            ],
+            "text": "Chicago Interceptions",
+            "labels": [
+              "INT",
+              "YDS",
+              "TD"
+            ],
+            "descriptions": [
+              "Interceptions",
+              "Yards",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4243253",
+                  "displayName": "Jaylon Johnson"
+                },
+                "stats": [
+                  "1",
+                  "67",
+                  "1"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3916577",
+                  "displayName": "Cam Lewis"
+                },
+                "stats": [
+                  "1",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "2",
+              "67",
+              "1"
+            ]
+          },
+          {
+            "name": "kickReturns",
+            "keys": [
+              "kickReturns",
+              "kickReturnYards",
+              "yardsPerKickReturn",
+              "longKickReturn",
+              "kickReturnTouchdowns"
+            ],
+            "text": "Chicago Kick Returns",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "LONG",
+              "TD"
+            ],
+            "descriptions": [
+              "Kick Returns",
+              "Yards",
+              "Yards Per Kick Return",
+              "Longest Kick Return",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4869748",
+                  "displayName": "Zavion Thomas"
+                },
+                "stats": [
+                  "3",
+                  "88",
+                  "29.3",
+                  "40",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "3",
+              "88",
+              "29.3",
+              "40",
+              "0"
+            ]
+          },
+          {
+            "name": "puntReturns",
+            "keys": [
+              "puntReturns",
+              "puntReturnYards",
+              "yardsPerPuntReturn",
+              "longPuntReturn",
+              "puntReturnTouchdowns"
+            ],
+            "text": "Chicago Punt Returns",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "LONG",
+              "TD"
+            ],
+            "descriptions": [
+              "Punt Returns",
+              "Yards",
+              "Yards Per Punt Return",
+              "Longest Punt Return",
+              "Touchdowns"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "2973405",
+                  "displayName": "Kalif Raymond"
+                },
+                "stats": [
+                  "5",
+                  "48",
+                  "9.6",
+                  "26",
+                  "0"
+                ]
+              }
+            ],
+            "totals": [
+              "5",
+              "48",
+              "9.6",
+              "26",
+              "0"
+            ]
+          },
+          {
+            "name": "kicking",
+            "keys": [
+              "fieldGoalsMade/fieldGoalAttempts",
+              "fieldGoalPct",
+              "longFieldGoalMade",
+              "extraPointsMade/extraPointAttempts",
+              "totalKickingPoints"
+            ],
+            "text": "Chicago Kicking",
+            "labels": [
+              "FG",
+              "PCT",
+              "LONG",
+              "XP",
+              "PTS"
+            ],
+            "descriptions": [
+              "Field Goals Made/Attempts",
+              "Field Goal Percentage",
+              "Longest Field Goal Made",
+              "Extra Points Made/Attempts",
+              "Kicking Points"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "17427",
+                  "displayName": "Cairo Santos"
+                },
+                "stats": [
+                  "1/1",
+                  "100.0",
+                  "25",
+                  "3/3",
+                  "6"
+                ]
+              }
+            ],
+            "totals": [
+              "1/1",
+              "100.0",
+              "25",
+              "3/3",
+              "6"
+            ]
+          },
+          {
+            "name": "punting",
+            "keys": [
+              "punts",
+              "puntYards",
+              "grossAvgPuntYards",
+              "touchbacks",
+              "puntsInside20",
+              "longPunt"
+            ],
+            "text": "Chicago Punting",
+            "labels": [
+              "NO",
+              "YDS",
+              "AVG",
+              "TB",
+              "In 20",
+              "LONG"
+            ],
+            "descriptions": [
+              "Punts",
+              "Yards",
+              "Average Punt Yards",
+              "Touchbacks",
+              "Punts Inside 20",
+              "Longest Punt"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "4686889",
+                  "displayName": "Tory Taylor"
+                },
+                "stats": [
+                  "3",
+                  "130",
+                  "43.3",
+                  "0",
+                  "1",
+                  "55"
+                ]
+              }
+            ],
+            "totals": [
+              "3",
+              "130",
+              "43.3",
+              "0",
+              "1",
+              "55"
+            ]
+          }
+        ],
+        "displayOrder": 2
+      }
+    ]
+  },
+  "scoringPlays": [
+    {
+      "id": "401873050292",
+      "type": {
+        "id": "67",
+        "text": "Passing Touchdown",
+        "abbreviation": "TD"
+      },
+      "text": "Rome Odunze 9 Yd pass from Caleb Williams (Cairo Santos Kick)",
+      "awayScore": 0,
+      "homeScore": 7,
+      "period": {
+        "number": 1
+      },
+      "clock": {
+        "value": 578.0,
+        "displayValue": "9:38"
+      },
+      "team": {
+        "id": "3",
+        "displayName": "Chicago Bears",
+        "abbreviation": "CHI"
+      },
+      "scoringType": {
+        "name": "touchdown",
+        "displayName": "Touchdown",
+        "abbreviation": "TD"
+      }
+    },
+    {
+      "id": "401873050546",
+      "type": {
+        "id": "67",
+        "text": "Passing Touchdown",
+        "abbreviation": "TD"
+      },
+      "text": "Luther Burden III 56 Yd pass from Caleb Williams (Cairo Santos Kick)",
+      "awayScore": 0,
+      "homeScore": 14,
+      "period": {
+        "number": 1
+      },
+      "clock": {
+        "value": 360.0,
+        "displayValue": "6:00"
+      },
+      "team": {
+        "id": "3",
+        "displayName": "Chicago Bears",
+        "abbreviation": "CHI"
+      },
+      "scoringType": {
+        "name": "touchdown",
+        "displayName": "Touchdown",
+        "abbreviation": "TD"
+      }
+    },
+    {
+      "id": "401873050936",
+      "type": {
+        "id": "59",
+        "text": "Field Goal Good",
+        "abbreviation": "FG"
+      },
+      "text": "Chase McLaughlin 27 Yd Field Goal ",
+      "awayScore": 3,
+      "homeScore": 14,
+      "period": {
+        "number": 2
+      },
+      "clock": {
+        "value": 828.0,
+        "displayValue": "13:48"
+      },
+      "team": {
+        "id": "27",
+        "displayName": "Tampa Bay Buccaneers",
+        "abbreviation": "TB"
+      },
+      "scoringType": {
+        "name": "field-goal",
+        "displayName": "Field Goal",
+        "abbreviation": "FG"
+      }
+    },
+    {
+      "id": "4018730501730",
+      "type": {
+        "id": "59",
+        "text": "Field Goal Good",
+        "abbreviation": "FG"
+      },
+      "text": "Cairo Santos 25 Yd Field Goal ",
+      "awayScore": 3,
+      "homeScore": 17,
+      "period": {
+        "number": 2
+      },
+      "clock": {
+        "value": 182.0,
+        "displayValue": "3:02"
+      },
+      "team": {
+        "id": "3",
+        "displayName": "Chicago Bears",
+        "abbreviation": "CHI"
+      },
+      "scoringType": {
+        "name": "field-goal",
+        "displayName": "Field Goal",
+        "abbreviation": "FG"
+      }
+    },
+    {
+      "id": "4018730502220",
+      "type": {
+        "id": "59",
+        "text": "Field Goal Good",
+        "abbreviation": "FG"
+      },
+      "text": "Chase McLaughlin 21 Yd Field Goal ",
+      "awayScore": 6,
+      "homeScore": 17,
+      "period": {
+        "number": 2
+      },
+      "clock": {
+        "value": 0.0,
+        "displayValue": "0:00"
+      },
+      "team": {
+        "id": "27",
+        "displayName": "Tampa Bay Buccaneers",
+        "abbreviation": "TB"
+      },
+      "scoringType": {
+        "name": "field-goal",
+        "displayName": "Field Goal",
+        "abbreviation": "FG"
+      }
+    },
+    {
+      "id": "4018730502416",
+      "type": {
+        "id": "68",
+        "text": "Rushing Touchdown",
+        "abbreviation": "TD"
+      },
+      "text": "Bucky Irving 2 Yd Rush (Chase McLaughlin Kick)",
+      "awayScore": 13,
+      "homeScore": 17,
+      "period": {
+        "number": 3
+      },
+      "clock": {
+        "value": 697.0,
+        "displayValue": "11:37"
+      },
+      "team": {
+        "id": "27",
+        "displayName": "Tampa Bay Buccaneers",
+        "abbreviation": "TB"
+      },
+      "scoringType": {
+        "name": "touchdown",
+        "displayName": "Touchdown",
+        "abbreviation": "TD"
+      }
+    },
+    {
+      "id": "4018730503054",
+      "type": {
+        "id": "36",
+        "text": "Interception Return Touchdown",
+        "abbreviation": "TD"
+      },
+      "text": "Jaylon Johnson 67 Yd Interception Return (Cairo Santos Kick)",
+      "awayScore": 13,
+      "homeScore": 24,
+      "period": {
+        "number": 3
+      },
+      "clock": {
+        "value": 219.0,
+        "displayValue": "3:39"
+      },
+      "team": {
+        "id": "3",
+        "displayName": "Chicago Bears",
+        "abbreviation": "CHI"
+      },
+      "scoringType": {
+        "name": "touchdown",
+        "displayName": "Touchdown",
+        "abbreviation": "TD"
+      }
+    },
+    {
+      "id": "4018730503571",
+      "type": {
+        "id": "59",
+        "text": "Field Goal Good",
+        "abbreviation": "FG"
+      },
+      "text": "Chase McLaughlin 35 Yd Field Goal ",
+      "awayScore": 16,
+      "homeScore": 24,
+      "period": {
+        "number": 4
+      },
+      "clock": {
+        "value": 684.0,
+        "displayValue": "11:24"
+      },
+      "team": {
+        "id": "27",
+        "displayName": "Tampa Bay Buccaneers",
+        "abbreviation": "TB"
+      },
+      "scoringType": {
+        "name": "field-goal",
+        "displayName": "Field Goal",
+        "abbreviation": "FG"
+      }
+    }
+  ]
+}
