@@ -3598,6 +3598,18 @@ final class DFSViewModel {
                         .filter { $0.hasPrefix(prefix) }
                 )
             }
+            // Keep a selection restored by the entry lookup above. If the
+            // refreshed slate has no such contest, the old ID would make
+            // tournament nil even though today's priced pool loaded.
+            if let selectedID = activeTournamentID, !tournaments.contains(where: { $0.id == selectedID }) {
+                activeTournamentID = slate.tournaments.first?.id
+                activeLineupNumber = 1
+                selectedSubmittedPlayers = [:]
+                mvpPlayerID = nil
+                selectedPositionFilter = nil
+                selectedGameFilter = nil
+                activePrivateContest = nil
+            }
             if previousID != tournament?.id {
                 // Save outgoing tournament to cache — only if its bots actually
                 // match the outgoing tournament's shape, to prevent cross-

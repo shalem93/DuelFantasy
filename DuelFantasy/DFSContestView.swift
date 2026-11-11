@@ -1860,7 +1860,7 @@ struct DFSContestView: View {
             if vm.tournament == nil && (vm.isLoading || !vm.hasAttemptedLoad) {
                 loadingView
             } else if vm.tournament == nil {
-                emptyStateView
+                emptyStateView(viewModel: vm)
             } else if vm.isFullyLocked {
                 lockedContestList(viewModel: vm)
             } else if vm.isPartiallyLocked {
@@ -3862,7 +3862,7 @@ struct DFSContestView: View {
 
     // MARK: - Empty State
 
-    private var emptyStateView: some View {
+    private func emptyStateView(viewModel vm: DFSViewModel) -> some View {
         VStack(spacing: 20) {
             Image(systemName: "sportscourt")
                 .font(.system(size: 48))
@@ -3871,14 +3871,14 @@ struct DFSContestView: View {
             Text("No DFS Slate Available")
                 .font(.title3.weight(.semibold))
 
-            if let error = viewModel.error {
+            if let error = vm.error {
                 Text(error)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             } else {
-                Text("There are no NBA games on today's slate. Check back later!")
+                Text("No \(vm.sport) contests are available right now.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -3887,7 +3887,7 @@ struct DFSContestView: View {
 
             Button {
                 Task {
-                    await viewModel.loadSlate(force: true)
+                    await vm.loadSlate(force: true)
                 }
             } label: {
                 Text("Try Again")
