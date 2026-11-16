@@ -2122,7 +2122,7 @@ nonisolated final class SupabaseService {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournaments"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "id", value: "eq.\(id)"),
-            URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game,player_positions,player_salaries")
+            URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game,window_game_ids,player_positions,player_salaries")
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
         let rows: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)

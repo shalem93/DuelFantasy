@@ -101,6 +101,19 @@ struct NBAContestRecoveryTests {
         }
     }
 
+    @Test func foreignBotPickCannotPassFinalGradingEvenWithSomeRealPoints() {
+        // Nov. 14: Kyrie played and scored 60, while the rest of this
+        // archived field drew heavily from the following day's player pool.
+        let kyrie = "nba-6442"
+        let braun = "nba-4702177"
+        let hartenstein = "nba-4222252"
+        let frozenBoard = [kyrie: 7900, braun: 5100]
+        #expect(!NBAContestGrading.matchesFrozenBoard([[kyrie, hartenstein]], salaries: frozenBoard, lineupSize: 2))
+        #expect(NBAContestGrading.matchesFrozenBoard([[kyrie, braun]], salaries: frozenBoard, lineupSize: 2))
+        #expect(!NBAContestGrading.matchesFrozenBoard([[kyrie, kyrie]], salaries: frozenBoard, lineupSize: 2))
+        #expect(!NBAContestGrading.matchesFrozenBoard([[kyrie, braun]], salaries: [:], lineupSize: 2))
+    }
+
     @Test func invalidBoardsNeverMixTheCheapestPricesToPassTheCap() {
         let ids = ["captain", "flex"]
         // Each complete board is $55K. Mixing their cheapest values would be $45K.

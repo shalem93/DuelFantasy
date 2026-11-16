@@ -1098,6 +1098,11 @@ final class DFSViewModel {
     /// passed the whole-slate check and ranked the user #2,000 of 2,000.
     private func computePool(for t: DFSTournament) -> [DFSPlayer] {
         if isSoccer, !SoccerContestScope.isLoaded(t, in: slateGames) { return [] }
+        if sport == "NBA", !t.isSingleGame {
+            guard SoccerContestScope.isLoaded(t, in: slateGames) else { return [] }
+            let scopedIDs = Set(SoccerContestScope.games(for: t, in: slateGames).map(\.id))
+            return players.filter { $0.gameID.map(scopedIDs.contains) == true }
+        }
         if t.isSingleGame, let gameID = t.gameID {
             if let sgPool = singleGamePlayers[gameID] {
                 return sgPool
@@ -5227,6 +5232,13 @@ final class DFSViewModel {
             return
         }
 
+        let gamesAtStart = slateGames
+        let viewerAtStart = userID
+        func stillScoringNBAContest() -> Bool {
+            sport != "NBA" || (activeTournamentID == tournament.id
+                && userID == viewerAtStart && slateGames == gamesAtStart && !Task.isCancelled)
+        }
+
         // PGA: never score a contest against a slate from a DIFFERENT event.
         // During the weekly rotation window (last week's finished event still
         // in its settle-grace period / ESPN not yet serving the new one), the
@@ -5369,6 +5381,7 @@ final class DFSViewModel {
 
         // Prefer the submitted entry IDs and all saved lineups over a
         // temporary row synthesized from the selected builder players.
+        guard stillScoringNBAContest() else { return }
         publishInitialContestBatch(tournamentID: tournament.id)
 
         // If no remote entries but user has a local lineup, create a
@@ -6247,6 +6260,7 @@ final class DFSViewModel {
             if !poolAdequateForSave {
                 print("[DFS-\(sport)] NOT saving bot field for \(tournament.id) — pool collapsed (\(activePlayers.count) players for \(tournament.lineupSize)-player lineups)")
             }
+            guard stillScoringNBAContest() else { return }
             if (savedBots == nil || needsResave) && (!tournamentIsLocked || needsResave) && poolAdequateForSave, let token = accessToken {
                 let tid = tournament.id
                 let salaryLookup = Dictionary(activePlayers.map { ($0.id, $0.salary) }, uniquingKeysWith: { a, _ in a })
@@ -6376,9 +6390,13 @@ final class DFSViewModel {
         await earlyScores
         let snapshot: DFSScoreSnapshot
         var scoringGamesUsed: [DFSSlateGame] = []
+        guard stillScoringNBAContest() else { return }
         do {
             let scoringGames: [DFSSlateGame]
-            if sport == "NFL" || sport == "CFB" {
+            if sport == "NBA" {
+                guard SoccerContestScope.isLoaded(tournament, in: gamesAtStart) else { return }
+                scoringGames = SoccerContestScope.games(for: tournament, in: gamesAtStart)
+            } else if sport == "NFL" || sport == "CFB" {
                 scoringGames = SoccerContestScope.games(for: tournament, in: slateGames)
             } else if isSoccer {
                 scoringGames = SoccerContestScope.slateGames(for: tournament, in: slateGames)
@@ -6398,6 +6416,7 @@ final class DFSViewModel {
             snapshot = DFSScoreSnapshot(playerFantasyPoints: [:], playerLiveStats: [:], gameLiveInfo: [:], allGamesFinal: supportsRecentContestRecovery ? false : tournamentDefinitelyOver)
         }
 
+        guard stillScoringNBAContest() else { return }
         print("[DFS-\(sport)] refreshLive: slateGames=\(slateGames.count) ids=\(slateGames.prefix(3).map(\.id)), snapshot.playerFantasyPoints=\(snapshot.playerFantasyPoints.count), fieldEntries=\(fieldEntries.count), players=\(players.count)")
         if !snapshot.playerFantasyPoints.isEmpty {
             let topScorers = snapshot.playerFantasyPoints.sorted { $0.value > $1.value }.prefix(3)
@@ -6712,8 +6731,18 @@ final class DFSViewModel {
             }
         }
 
-        guard snapshot.allGamesFinal else { return }
+        guard snapshot.allGamesFinal, stillScoringNBAContest() else { return }
         guard !settledTournaments.contains(tournament.id) else { return }
+        if sport == "NBA", !tournament.isSingleGame, let token = accessToken {
+            // The current UI pool can change during a refresh. Require the
+            // complete field to fit the original board before assigning RR.
+            let roster = try? await SupabaseService.shared.fetchTournamentWithPositions(id: tournament.id, accessToken: token)
+            guard stillScoringNBAContest(), let roster, roster.isSettled != true,
+                  fieldEntries.count == tournament.entryCount,
+                  NBAContestGrading.matchesFrozenBoard(
+                    fieldEntries.filter { !$0.isCurrentUser && !$0.isRealUser }.map(\.playerIDs),
+                    salaries: roster.playerSalaries ?? [:], lineupSize: tournament.lineupSize) else { return }
+        }
 
         // Never settle against a field that doesn't belong to this tournament.
         // The live-cache write above already refuses mismatched fields, but the
@@ -7134,6 +7163,8 @@ final class DFSViewModel {
             print("[DFS-\(sport)] Pre-cache SKIP \(tid): tournament not in current `tournaments` array (\(tournaments.count) loaded)")
             return
         }
+        let gamesAtStart = slateGames
+        if sport == "NBA", !SoccerContestScope.isLoaded(tObj, in: gamesAtStart) { return }
         // Re-attempt if the previous cache produced suspiciously few entries.
         // Small contests (H2H, 3-man, 5-man) must be fully populated;
         // bigger contests (2000-person) just need ~half built.
@@ -7167,7 +7198,7 @@ final class DFSViewModel {
 
             // Load saved bots from server (disk-cached once locked)
             let fetched = await fieldRecord
-            guard self.userID == userID else { return }
+            guard self.userID == userID, sport != "NBA" || slateGames == gamesAtStart else { return }
             if fetched.failed, isTournamentLocked(tObj) {
                 // Unknown server state on a locked contest: generating here
                 // would freeze a brand-new field over the real one and rank
@@ -7422,6 +7453,7 @@ final class DFSViewModel {
             //   1. firstTimePostLock — never had bots before; freeze these now, OR
             //   2. invalid saved bots were detected and replaced — overwrite the
             //      bad data so subsequent loads don't keep re-fetching it.
+            guard sport != "NBA" || (slateGames == gamesAtStart && !Task.isCancelled) else { return }
             let shouldResaveBotField = firstTimePostLock || (!savedBots.isEmpty && !savedBotsAreValid)
             if shouldResaveBotField {
                 // IMPORTANT: prefer the tournament's canonical snapshot
@@ -8709,6 +8741,12 @@ final class DFSViewModel {
             return id.isEmpty ? nil : id
         }()
         var gamesForStats = games
+        if sportPrefix == "nba", sgEventID == nil,
+           let record = try? await SupabaseService.shared.fetchTournamentWithPositions(id: tournamentId, accessToken: accessToken ?? ""),
+           let ids = record.windowGameIDs, !ids.isEmpty {
+            gamesForStats = games.filter { ids.contains($0.id) }
+            guard Set(gamesForStats.map(\.id)) == Set(ids) else { return }
+        }
         if let eventID = sgEventID {
             if games.contains(where: { $0.id == eventID }) {
                 gamesForStats = games.filter { $0.id == eventID }
@@ -8785,7 +8823,7 @@ final class DFSViewModel {
                 // for the rest of the session. Partial stats still merge
                 // above for display; the next open refetches the gaps.
                 let coveredAllGames = gamesForStats.allSatisfy { snapshot.gameLiveInfo[$0.id] != nil }
-                if coveredAllGames && (!isFootball || snapshot.allGamesFinal) {
+                if coveredAllGames && (!(isFootball || sportPrefix == "nba") || snapshot.allGamesFinal) {
                     if isFootball { Self.completeFootballBoxScores.insert(tournamentId) }
                     if isStillPresenting { pastTournamentStatsLoaded = tournamentId }
                     Self.cachePastBoxScore(tournamentId, snapshot.playerLiveStats)
@@ -10719,13 +10757,14 @@ final class DFSViewModel {
         // exact RB/WR/TE typing that box-score stat-shape inference can't
         // provide. Players missing from the snapshot keep their inferred
         // position (QB/DST/SKILL/UTIL).
-        if ["nfl", "cfb", "mlb"].contains(sportPrefix),
+        if ["nfl", "cfb", "mlb", "nba"].contains(sportPrefix),
            let storedPositions = serverTournament?.playerPositions, !storedPositions.isEmpty {
             let valid: Set<String> = sportPrefix == "mlb"
                 ? ["SP", "RP", "P", "C", "1B", "2B", "3B", "SS", "OF", "DH", "UTIL"]
                 : ["QB", "RB", "WR", "TE", "DST"]
             allPlayers = allPlayers.map { p in
-                guard let sp = storedPositions[p.id], valid.contains(sp) else { return p }
+                guard let sp = storedPositions[p.id], sportPrefix == "nba"
+                    ? !NBARosterSlots.basePositions(sp).isEmpty : valid.contains(sp) else { return p }
                 return PlayerInfo(id: p.id, name: p.name, points: p.points, position: sp)
             }
         }
@@ -10817,6 +10856,13 @@ final class DFSViewModel {
 
         // Resolve names for saved bot lineups — their player IDs may not be
         // in the scoring snapshot (e.g., backup goalies who didn't play).
+        if sportPrefix == "nba", !isSingleGame, !forceRegenerateBots,
+           let saved = serverTournament?.botField, !saved.isEmpty,
+           !NBAContestGrading.matchesFrozenBoard(saved.map(\.playerIDs),
+                salaries: tournamentSalaries, lineupSize: botLineupSize) {
+            print("[DFS-NBA] Settlement deferred: saved bot field is outside the frozen board for \(tournamentID)")
+            return nil
+        }
         if let savedBots = serverTournament?.botField {
             let unresolvedBotIDs = Set(savedBots.flatMap(\.playerIDs)).filter { playerNameLookup[$0] == nil }
             if !unresolvedBotIDs.isEmpty {
@@ -11113,6 +11159,9 @@ final class DFSViewModel {
                     hasRealSalary: hasReal, nflDepthRank: knownPlayer?.nflDepthRank,
                     team: knownPlayer?.team ?? snapshot.playerLiveStats[p.id]?.team ?? "")
         }
+        if sportPrefix == "nba", !isSingleGame {
+            baseBotPlayers.removeAll { (tournamentSalaries[$0.id] ?? 0) <= 0 }
+        }
         // Soccer settlement regen: bots may ONLY roster the announced XI.
         // The reconstructed pool has no team/confirmed-XI flags, so the
         // salary-weighted regen happily drafted benched players (Welbeck/
@@ -11170,7 +11219,7 @@ final class DFSViewModel {
             case "nfl": botRosterSlots = ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
             case "cfb": botRosterSlots = ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
             case "ufc": botRosterSlots = nil  // no position constraints
-            case "nba": botRosterSlots = nil
+            case "nba": botRosterSlots = NBARosterSlots.classic
             default: botRosterSlots = nil
             }
         }
@@ -11210,7 +11259,7 @@ final class DFSViewModel {
         // settlement rather than replacing DNPs using who eventually appeared.
         let pregameSnapshot = try? await SupabaseService.shared.fetchPregameSnapshot(tournamentID: tournamentID, accessToken: token)
         let isLateSwapSettle = (pregameSnapshot?.signals.isEmpty ?? true)
-            && !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar"].contains(sportPrefix)
+            && !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar", "nba"].contains(sportPrefix)
         let appearedIDs = Set(allPlayers.map(\.id))
         // Deterministic salary for ranking/budget (NEVER Int.random — every device
         // must agree): canonical tournament price, else a stable id-hash estimate.
@@ -11468,6 +11517,13 @@ final class DFSViewModel {
 
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
+        if sportPrefix == "nba", !isSingleGame {
+            guard field.count == entryCount, NBAContestGrading.matchesFrozenBoard(
+                botField.map(\.playerIDs), salaries: tournamentSalaries, lineupSize: botLineupSize) else {
+                print("[DFS-NBA] Settlement deferred: incomplete field or picks outside the frozen board for \(tournamentID)")
+                return nil
+            }
+        }
         guard botField.allSatisfy({ DFSLineupBudget.isValid(playerIDs: $0.playerIDs,
             salaries: $0.playerSalaries, salaryCap: salaryCap, lineupSize: botLineupSize,
             isSingleGame: false) }) else {

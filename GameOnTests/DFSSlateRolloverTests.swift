@@ -22,8 +22,14 @@ import Testing
     private func model() -> DFSViewModel {
         // A preloaded priced board isolates the selection transition from
         // external salary and injury calls.
+        let sameSlate = DFSSlateGame(id: "401909968", awayTeam: "BOS", homeTeam: "ATL",
+            startTime: DFSSlateDateScope.parseInstant("2026-11-12T00:30:00Z")!, state: "pre")
+        let nextSlate = DFSSlateGame(id: "next-day", awayTeam: "LAL", homeTeam: "PHX",
+            startTime: DFSSlateDateScope.parseInstant("2026-11-13T00:30:00Z")!, state: "pre")
+        let nextPlayer = DFSPlayer(id: "next-day-player", name: "Next Day", team: "LAL", position: "SG",
+            salary: 5000, projectedPoints: 30, gameID: nextSlate.id)
         let slate = DFSSlate(tournaments: [tournament(mainID), tournament(showdownID, singleGame: true)],
-                             includedGames: [], players: [pricedPlayer])
+                             includedGames: [sameSlate, nextSlate], players: [pricedPlayer, nextPlayer])
         return DFSViewModel(sport: "NBA", slateProvider: PreloadedDFSSlateProvider(slate: slate))
     }
 

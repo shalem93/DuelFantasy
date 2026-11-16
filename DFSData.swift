@@ -1077,6 +1077,18 @@ private final class ESPNRosterCache {
     }
 }
 
+/// A final NBA box score only proves who played, not who was eligible to be
+/// drafted. Check bot identities against the contest board frozen at entry.
+nonisolated enum NBAContestGrading {
+    static func matchesFrozenBoard(_ lineups: [[String]], salaries: [String: Int], lineupSize: Int) -> Bool {
+        guard !salaries.isEmpty else { return lineups.isEmpty }
+        return lineups.allSatisfy {
+            $0.count == lineupSize && Set($0).count == lineupSize
+                && $0.allSatisfy { (salaries[$0] ?? 0) > 0 }
+        }
+    }
+}
+
 nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
     private let session: URLSession
     private let cache = ESPNRosterCache.shared
@@ -1432,6 +1444,8 @@ nonisolated struct ESPNNBADFSSlateProvider: DFSSlateProvider {
             }
         }
 
+        // Persist the exact main scope even when every scheduled game is included.
+        if nbaMainWindowIDs == nil { nbaMainWindowIDs = includedGames.map(\.id) }
         let (tournaments, sgPlayers) = buildMultiTournamentSlate(
             baseID: tournamentID,
             league: "NBA",
@@ -2507,6 +2521,8 @@ actor RotoGrindersSalaryProvider {
     private struct RGSlateTeamRef: Decodable {
         let id: String?
         let hashtag: String?
+        /// Nickname only ("Jayhawks").
+        let name: String?
     }
     private struct RGSlateSalaryEntry: Decodable {
         let position: String?
