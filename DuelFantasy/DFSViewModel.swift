@@ -212,6 +212,7 @@ final class DFSViewModel {
     /// Clear the current lineup selection for starting a fresh new entry.
     func clearLineupForNewEntry() {
         selectedPlayerIDs = []
+        selectedSubmittedPlayers = [:]
         mvpPlayerID = nil
         // Reset the player-list filters too. Starting a new lineup in the SAME
         // tournament skips selectTournament's reset (it early-returns on an
@@ -284,6 +285,8 @@ final class DFSViewModel {
     /// Set to true while the user is actively editing their lineup in the builder.
     /// Prevents background refreshes from overwriting in-progress edits.
     var isEditingLineup: Bool = false
+    @ObservationIgnored var lineupDraftStore = DFSLineupDraftStore.shared
+    @ObservationIgnored var lineupDraftContext: DFSLineupDraftContext?
     /// When non-nil, the lineup builder is editing an existing entry rather than creating a new one.
     var editingLineupNumber: Int? = nil
     var isLoading: Bool = false
@@ -710,6 +713,13 @@ final class DFSViewModel {
     var userID: String? {
         didSet {
             guard oldValue?.lowercased() != userID?.lowercased() else { return }
+            if lineupDraftContext != nil {
+                lineupDraftContext = nil
+                isEditingLineup = false
+                editingLineupNumber = nil
+                selectedPlayerIDs = []
+                mvpPlayerID = nil
+            }
             inviteResponseSyncTask?.cancel()
             inviteResponseSyncID = UUID()
             inviteResponseSyncTask = nil
@@ -761,6 +771,7 @@ final class DFSViewModel {
         model.userEmail = userEmail
         model.profileName = profileName
         model.submittedPlayerStore = submittedPlayerStore
+        model.lineupDraftStore = lineupDraftStore
         model.rrScore = rrScore
         model.dfsHistoryData = dfsHistoryData
         model.settledTournamentData = settledTournamentData
@@ -1364,6 +1375,10 @@ final class DFSViewModel {
     func selectTournament(_ tournamentID: String, lineupNumber: Int = 1) {
         // Clear any private-contest mode by default; callers entering the
         // private flow set this back after calling selectTournament.
+        if let context = lineupDraftContext,
+           activePrivateContest != nil || activeTournamentID != tournamentID || activeLineupNumber != lineupNumber {
+            endLineupEditing(context)
+        }
         activePrivateContest = nil
 
         let changed = activeTournamentID != tournamentID || activeLineupNumber != lineupNumber
@@ -7763,6 +7778,7 @@ final class DFSViewModel {
             return nil
         }
         guard let tournament else { return nil }
+        let submittedDraftContext = lineupDraftContext
 
         // Private contest branch: bypass public dfs_entries entirely.
         // The lineup is stored in dfs_private_contest_entries against the contest.
@@ -7770,6 +7786,7 @@ final class DFSViewModel {
             _ = userID; _ = token  // silence warnings
             return Task {
                 if await submitActivePrivateContestLineup() {
+                    discardLineupDraft(submittedDraftContext)
                     AppAnalytics.track(.dfsLineupSubmitted, [
                         "sport": sport.lowercased(),
                         "contest_type": tournament.isSingleGame ? "single_game" : "classic",
@@ -7999,6 +8016,7 @@ final class DFSViewModel {
                         accessToken: token
                     )
                 }
+                discardLineupDraft(submittedDraftContext)
                 // Only deduct entry fee for new lineups, not edits
                 if !isEditing {
                     rrScore -= tournament.entryFee

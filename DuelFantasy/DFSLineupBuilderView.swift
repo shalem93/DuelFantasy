@@ -3,6 +3,8 @@ import SwiftUI
 struct DFSLineupBuilderView: View {
     @Bindable var viewModel: DFSViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var draftContext: DFSLineupDraftContext?
     @State private var showSortOptions = false
     /// Waiting on the entry save; the builder stays open until it lands.
     @State private var isSubmitting = false
@@ -60,16 +62,17 @@ struct DFSLineupBuilderView: View {
 
             submitFooter
         }
-        .onAppear { viewModel.isEditingLineup = true }
+        .onAppear { draftContext = viewModel.beginLineupEditing() }
+        .onChange(of: viewModel.selectedPlayerIDs) { viewModel.saveLineupDraft(draftContext) }
+        .onChange(of: viewModel.mvpPlayerID) { viewModel.saveLineupDraft(draftContext) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.saveLineupDraft(draftContext) }
+        }
         .task { await viewModel.reprobeSoccerConfirmedXIIfNeeded() }
         .task(id: viewModel.averagePointsContextKey) {
             await viewModel.loadAveragePoints()
         }
-        .onDisappear {
-            viewModel.isEditingLineup = false
-            viewModel.editingLineupNumber = nil
-            viewModel.searchText = ""
-        }
+        .onDisappear { viewModel.endLineupEditing(draftContext) }
         .navigationTitle("Build Lineup")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -663,6 +666,7 @@ struct DFSLineupBuilderView: View {
                             .foregroundStyle(isSelected ? brandPurple : canAdd ? Color.secondary : Color.gray.opacity(0.3))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isSelected ? "Remove \(player.name)" : "Add \(player.name)")
                     // Late swap: lock per-player by his game's start, not the
                     // whole slate. Non-late-swap slates fall back to the
                     // whole-slate lock inside isPlayerLocked().
