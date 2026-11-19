@@ -6,6 +6,12 @@ import Foundation
 nonisolated enum NBARosterSlots {
     static let classic = ["PG", "SG", "SF", "PF", "C", "G", "F", "UTIL"]
     static let filterPills = ["PG", "SG", "SF", "PF", "C", "G", "F"]
+    /// DK college classic: G, G, G, F, F, F, UTIL, UTIL. Its positions are
+    /// G, F and G/F, which read as the same PG/SG and SF/PF halves.
+    static let collegeClassic = ["G", "G", "G", "F", "F", "F", "UTIL", "UTIL"]
+    static let collegeFilterPills = ["G", "F"]
+    /// Sports whose classic slots resolve through `fits`.
+    static let sports: Set<String> = ["NBA", "NCAAM"]
 
     static func basePositions(_ position: String) -> Set<String> {
         var out = Set<String>()
@@ -143,7 +149,7 @@ nonisolated struct DFSBotGenerator: Sendable {
 
     static func playerMatchesSlot(_ player: DFSPlayer, slot: String, isSingleGame: Bool = false, sport: String) -> Bool {
         let effectiveSport = sport
-        if effectiveSport == "NBA", !isSingleGame, NBARosterSlots.classic.contains(slot) {
+        if NBARosterSlots.sports.contains(effectiveSport), !isSingleGame, NBARosterSlots.classic.contains(slot) {
             return NBARosterSlots.fits(player.position, slot: slot)
         }
         switch slot {

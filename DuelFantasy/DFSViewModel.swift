@@ -2185,7 +2185,7 @@ final class DFSViewModel {
 
     private func positionFitsSlot(_ position: String, slot: String) -> Bool {
         let effectiveSport = sport
-        if effectiveSport == "NBA", tournament?.isSingleGame != true, NBARosterSlots.classic.contains(slot) {
+        if NBARosterSlots.sports.contains(effectiveSport), tournament?.isSingleGame != true, NBARosterSlots.classic.contains(slot) {
             return NBARosterSlots.fits(position, slot: slot)
         }
         // NHL classic follows DK exactly: C=C, W=W (LW/RW), D=D, UTIL=any
@@ -3048,7 +3048,7 @@ final class DFSViewModel {
                 result = result.filter { $0.position == "SP" || $0.position == "RP" }
             } else if filter == "C/1B" {
                 result = result.filter { $0.position == "C" || $0.position == "1B" }
-            } else if sport == "NBA" {
+            } else if NBARosterSlots.sports.contains(sport) {
                 // DK positions are multi ("PG/SF"); G and F are combo pills.
                 result = result.filter { NBARosterSlots.fits($0.position, slot: filter) }
             } else {
@@ -3463,9 +3463,9 @@ final class DFSViewModel {
                     // DK NHL classic floor is $2,500 (skaters). A $3,000
                     // floor was rewriting real $2,500–$2,900 DK prices.
                     minSal = 2500
-                } else if sport == "NFL" || sport == "CFB" || sport == "NBA" || sport == "WNBA" {
-                    // DK's NBA/WNBA classic floor is $3,000 — a $3,500 floor
-                    // raised every $3,000–$3,400 DK price.
+                } else if sport == "NFL" || sport == "CFB" || sport == "NBA" || sport == "WNBA" || sport == "NCAAM" {
+                    // DK's NBA/WNBA/college classic floor is $3,000 — a $3,500
+                    // floor raised every $3,000–$3,400 DK price.
                     minSal = 3000
                 } else {
                     minSal = 3500

@@ -501,6 +501,17 @@ nonisolated struct DFSShowdownPriceCurve {
         (10000, 11800), (11000, 13000), (12000, 14000), (13000, 15000)
     ]
 
+    /// Men's college fit from DK's SHSU @ BAMA showdown vs the Nov 3 2026
+    /// classic (30 pairs): the $3,000 floor → $1,000 like NBA, but steeper
+    /// through the middle (≈1.4× at $5K) and ≈1.3× at the top ($10.3K →
+    /// $13.4K).
+    static let ncaamStaticAnchors: [(classic: Int, showdown: Int)] = [
+        (3000, 1000), (3100, 1600), (3200, 2000), (3300, 2400), (3500, 3300),
+        (3700, 4000), (3800, 4400), (4200, 5200), (4500, 5800), (4700, 6200),
+        (4800, 6600), (5200, 7400), (5400, 8000), (6000, 8800), (7100, 9800),
+        (7800, 10600), (8000, 11200), (9100, 12000), (10300, 13400), (11500, 14600)
+    ]
+
     /// Fit from the day's pairs; fewer than `minPairs` → static anchors.
     init(pairs: [(classic: Int, showdown: Int)], floor: Int = 2000, minPairs: Int = 40,
          fallback: [(classic: Int, showdown: Int)] = DFSShowdownPriceCurve.nhlStaticAnchors) {
@@ -564,6 +575,10 @@ func singleGameSalary(from mainSalary: Int, league: String = "NBA") -> Int {
     // ($1,000 bench floor), not the old ×1.33 with a $4,000 floor.
     if league == "NBA" {
         return DFSShowdownPriceCurve(pairs: [], floor: 1000, fallback: DFSShowdownPriceCurve.nbaStaticAnchors)
+            .price(classic: mainSalary)
+    }
+    if league == "NCAAM" {
+        return DFSShowdownPriceCurve(pairs: [], floor: 1000, fallback: DFSShowdownPriceCurve.ncaamStaticAnchors)
             .price(classic: mainSalary)
     }
 
@@ -719,7 +734,8 @@ func buildMultiTournamentSlate(
         // otherwise fall back to singleGameSalary() transform
         let sgPool = (mainPlayers + showdownOnlyPlayers.filter { $0.gameID == game.id })
             .filter { player in
-                guard league == "CFB", let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
+                guard league == "CFB" || league == "NCAAM",
+                      let prices = perGameShowdownSalaries?[game.id] ?? showdownSalaries else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: prices) != nil
             }
             .filter { player in
@@ -865,10 +881,10 @@ func buildMultiTournamentSlate(
         }
         let gamePlayers = (mainPlayers + showdownOnlyPlayers)
             .filter { $0.gameID == game.id }
-            // CFB with a real DK showdown for this game: only DK-priced
-            // players belong in it (no curve-priced extras).
+            // CFB/college hoops with a real DK showdown for this game: only
+            // DK-priced players belong in it (no curve-priced extras).
             .filter { player in
-                guard league.uppercased() == "CFB", let sd = perGameShowdownSalaries?[game.id] else { return true }
+                guard ["CFB", "NCAAM"].contains(league.uppercased()), let sd = perGameShowdownSalaries?[game.id] else { return true }
                 return RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: sd) != nil
             }
             .filter { player in
@@ -2515,6 +2531,8 @@ actor RotoGrindersSalaryProvider {
         let salaries: [RGSlateSalaryEntry]?
         let team_away: RGSlateTeamRef?
         let team_home: RGSlateTeamRef?
+        /// Tip-off as "2026-11-03 01:00:00" (UTC).
+        let date: String?
     }
     /// RG's own team ids are NOT ESPN ids (RG "3435" = ESPN "130" for
     /// Michigan) — match on the hashtag, which is the DK/ESPN abbreviation.
@@ -2926,6 +2944,99 @@ actor RotoGrindersSalaryProvider {
             print("[LineupHQ-Slate] Classic-from-master \(sport.uppercased()): \(byName.count) salaries from \(classicSlates.count) slates (range $\(byName.values.min() ?? 0)-$\(byName.values.max() ?? 0))")
         }
         return byName
+    }
+
+    /// One DK college basketball slate (classic or showdown) with each
+    /// game's teams and every player's price. College needs more than the
+    /// hashtag pairs `fetchClassicSlates` returns: DK and ESPN disagree on
+    /// school codes (UF/FLA, STMRY/SMC, IL/ILL) and dozens of games tip at
+    /// the same minute, so games are matched on code-or-nickname for both
+    /// teams at the same tip time.
+    struct CBBSlate: Sendable {
+        struct Team: Sendable, Hashable {
+            let code: String
+            let nickname: String
+        }
+        struct Game: Sendable, Hashable {
+            let away: Team
+            let home: Team
+            let start: Date?
+        }
+        struct Player: Sendable {
+            let name: String
+            /// DK position: G, F or G/F.
+            let position: String
+            /// Classic price, or the UTIL (lower) price in a showdown.
+            let salary: Int
+            let team: Team
+            let game: Game
+        }
+        let id: String
+        let name: String
+        let isShowdown: Bool
+        /// Lock time.
+        let start: Date?
+        let games: [Game]
+        let players: [Player]
+    }
+
+    /// Every DK college basketball slate listed in RG's day file (it carries
+    /// tomorrow's slates too, and keeps today's after they lock).
+    func fetchCBBSlates(date: Date = RotoGrindersSalaryProvider.slateDayDate(), session: URLSession = .shared) async -> [CBBSlate] {
+        let master = await fetchSlateMaster(sport: "cbb", date: date, session: session)
+        let entries = master.filter { _, entry in
+            (entry.type == "classic" || entry.type == "showdown") && entry.salaryCap == 50000 && entry.slate_path != nil
+        }
+        guard !entries.isEmpty else { return [] }
+        let startFmt = DateFormatter()
+        startFmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        startFmt.timeZone = TimeZone(identifier: "America/New_York")
+        startFmt.locale = Locale(identifier: "en_US_POSIX")
+        let gameFmt = DateFormatter()
+        gameFmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        gameFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        gameFmt.locale = Locale(identifier: "en_US_POSIX")
+        return await withTaskGroup(of: CBBSlate?.self, returning: [CBBSlate].self) { group in
+            for (slateID, entry) in entries {
+                guard let path = entry.slate_path else { continue }
+                group.addTask {
+                    let records = await self.fetchSlateDetail(slatePath: path, session: session)
+                    var games: [String: CBBSlate.Game] = [:]
+                    var players: [CBBSlate.Player] = []
+                    var seen = Set<String>()
+                    for record in records {
+                        guard let schedule = record.schedule, let scheduleID = schedule.id,
+                              let awayRef = schedule.team_away, let homeRef = schedule.team_home,
+                              let awayCode = awayRef.hashtag, let homeCode = homeRef.hashtag,
+                              let first = record.player?.first_name, let last = record.player?.last_name,
+                              let salary = schedule.salaries?.compactMap(\.salary).filter({ $0 > 0 }).min() else { continue }
+                        let away = CBBSlate.Team(code: awayCode.uppercased(), nickname: awayRef.name ?? "")
+                        let home = CBBSlate.Team(code: homeCode.uppercased(), nickname: homeRef.name ?? "")
+                        let game = games[scheduleID] ?? CBBSlate.Game(away: away, home: home, start: schedule.date.flatMap { gameFmt.date(from: $0) })
+                        games[scheduleID] = game
+                        let teamID = record.player?.team_id
+                        let team = teamID != nil && teamID == homeRef.id ? home : away
+                        guard teamID == awayRef.id || teamID == homeRef.id else { continue }
+                        let name = "\(first) \(last)".trimmingCharacters(in: .whitespaces)
+                        guard seen.insert("\(team.code)|\(Self.normalizeName(name))").inserted else { continue }
+                        players.append(CBBSlate.Player(name: name, position: record.player?.position ?? "",
+                                                       salary: salary, team: team, game: game))
+                    }
+                    guard !games.isEmpty else { return nil }
+                    return CBBSlate(id: slateID, name: entry.name ?? "", isShowdown: entry.type == "showdown",
+                                    start: entry.start.flatMap { startFmt.date(from: $0) },
+                                    games: games.values.sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) },
+                                    players: players)
+                }
+            }
+            var out: [CBBSlate] = []
+            for await slate in group { if let slate { out.append(slate) } }
+            print("[LineupHQ-Slate] CBB: \(out.map { "\($0.isShowdown ? "SD" : "classic") \($0.name) \($0.games.count)g/\($0.players.count)p" })")
+            return out.sorted { a, b in
+                if a.games.count != b.games.count { return a.games.count > b.games.count }
+                return (a.start ?? .distantFuture) < (b.start ?? .distantFuture)
+            }
+        }
     }
 
     /// One DK CLASSIC slate: which games it covers, when it locks, and its
@@ -5298,8 +5409,13 @@ nonisolated struct ESPNMLBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
     }
 }
 
-// MARK: - NCAAM March Madness DFS Providers
+// MARK: - NCAAM DFS Providers
 
+/// Men's college basketball, scoped the way DK scopes it. ESPN lists 150+
+/// Division I games on a big night and DK prices a handful: its biggest
+/// classic slate is our Main, its other classic slates become windows, and
+/// every game DK prices gets single-game contests, at DK's showdown prices
+/// where it runs one and on `ncaamStaticAnchors` otherwise.
 nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
     private let session: URLSession
     private let cache = ESPNRosterCache.shared
@@ -5308,434 +5424,301 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
         self.session = session
     }
 
+    struct Team: Sendable, Hashable {
+        let id: String
+        let abbreviation: String
+        let nickname: String
+    }
+
+    struct Event: Sendable {
+        let id: String
+        let date: Date
+        let state: String
+        let away: Team
+        let home: Team
+    }
+
+    typealias DKSlate = RotoGrindersSalaryProvider.CBBSlate
+
     @concurrent func fetchSlate() async throws -> DFSSlate {
-        // Return cached slate if recent
-        if let cached = cache.getSlate(key: "ncaam") {
+        if session === URLSession.shared, let cached = cache.getSlate(key: "ncaam") {
             return cached
         }
+        let waiting = NSError(domain: "NCAAMDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NCAAM slate"])
 
-        let events = try await fetchTournamentEvents()
-        guard !events.isEmpty else {
-            throw NSError(domain: "NCAAMDFS", code: 1, userInfo: [NSLocalizedDescriptionKey: "No upcoming March Madness games found"])
+        let dkSlates = await RotoGrindersSalaryProvider.shared.fetchCBBSlates(session: session)
+        let dkGames = Set(dkSlates.flatMap(\.games))
+        guard !dkGames.isEmpty else { throw waiting }
+
+        // ESPN's scoreboard dates are ET days, like DK's slate days.
+        let events = await fetchEvents(dayKeys: Set(dkGames.compactMap { $0.start.map(Self.etDayKey) }))
+        var matches: [DKSlate.Game: (event: Event, swapped: Bool)] = [:]
+        for game in dkGames {
+            if let match = Self.match(game, in: events) { matches[game] = match }
+        }
+        guard let dayKey = Self.slateDay(matches.values.map(\.event)) else { throw waiting }
+        let dayMatches = matches.filter { Self.etDayKey($0.value.event.date) == dayKey }
+        // Offer a published slate only when every one of its games resolves.
+        // A partial schedule read must not silently shrink the Main slate.
+        let daySlates = dkSlates.filter { !$0.games.isEmpty && $0.games.allSatisfy { dayMatches[$0] != nil } }
+        let dayEvents = Dictionary(daySlates.flatMap(\.games).compactMap { dayMatches[$0]?.event }
+            .map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            .values.sorted { $0.date < $1.date }
+        print("[NCAAM-DFS] \(dayKey): \(dayEvents.count)/\(dkGames.count) DK games matched to ESPN, slates: \(daySlates.map(\.name))")
+
+        // Live box scores are keyed by ESPN athlete id.
+        let rosters = await fetchRosters(teams: dayEvents.flatMap { [$0.away, $0.home] })
+
+        func espnPlayer(_ dk: DKSlate.Player) -> (player: DFSPlayer, event: Event)? {
+            guard let match = dayMatches[dk.game] else { return nil }
+            let isAway = dk.team == dk.game.away
+            let team = isAway != match.swapped ? match.event.away : match.event.home
+            guard let rostered = rosters[team.id]?[Self.nameKey(dk.name)] else { return nil }
+            return (rostered, match.event)
+        }
+        func priced(_ base: DFSPlayer, dk: DKSlate.Player, gameID: String, projectionSalary: Int) -> DFSPlayer {
+            var player = DFSPlayer(id: base.id, name: base.name, team: base.team, position: dk.position,
+                                   salary: dk.salary, projectedPoints: Self.projection(classicSalary: projectionSalary),
+                                   gameID: gameID, injuryStatus: base.injuryStatus)
+            player.isConfirmedActive = base.injuryStatus != "O"
+            return player
         }
 
-        // Build team abbreviation → event ID mapping
-        var teamToGameID: [String: String] = [:]
-        for event in events {
-            guard let competition = event.competitions.first else { continue }
-            for competitor in competition.competitors {
-                teamToGameID[competitor.team.abbreviation] = event.id
+        // Main pool: every player on a DK classic slate, at the biggest
+        // slate's price (slates arrive most-games-first).
+        let classic = daySlates.filter { !$0.isShowdown }
+        var mainPlayers: [DFSPlayer] = []
+        var pooled = Set<String>()
+        var unmatched: [String] = []
+        for slate in classic {
+            for dk in slate.players {
+                guard let (base, event) = espnPlayer(dk) else { unmatched.append("\(dk.name) (\(dk.team.code))"); continue }
+                guard pooled.insert(base.id).inserted else { continue }
+                mainPlayers.append(priced(base, dk: dk, gameID: event.id, projectionSalary: dk.salary))
             }
         }
 
-        let teamRefs = Array(uniqueTeams(from: events).prefix(32))
-
-        // Fetch all rosters in parallel
-        let players: [DFSPlayer] = try await withThrowingTaskGroup(of: [DFSPlayer].self) { group in
-            for team in teamRefs {
-                let gameID = teamToGameID[team.abbreviation]
-                group.addTask {
-                    let roster = try await self.fetchNCAAMRoster(teamID: team.id, teamAbbreviation: team.abbreviation, gameID: gameID)
-                    return Array(roster.prefix(10))
-                }
+        // DK showdowns: their UTIL prices per game, and anyone priced only
+        // there joins that game's single-game pool, never Main.
+        var perGameShowdown: [String: [String: Int]] = [:]
+        var showdownOnly: [DFSPlayer] = []
+        for slate in daySlates where slate.isShowdown && slate.games.count == 1 {
+            for dk in slate.players {
+                guard let (base, event) = espnPlayer(dk) else { unmatched.append("\(dk.name) (\(dk.team.code))"); continue }
+                perGameShowdown[event.id, default: [:]][RotoGrindersSalaryProvider.normalizeName(base.name)] = dk.salary
+                guard pooled.insert(base.id).inserted else { continue }
+                // Showdown prices run ~1.3× classic.
+                showdownOnly.append(priced(base, dk: dk, gameID: event.id, projectionSalary: dk.salary * 3 / 4))
             }
-            var allPlayers: [DFSPlayer] = []
-            for try await roster in group {
-                allPlayers.append(contentsOf: roster)
+        }
+        if !unmatched.isEmpty {
+            print("[NCAAM-DFS] \(Set(unmatched).count) DK players not on ESPN rosters (left out): \(Set(unmatched).sorted().prefix(12).joined(separator: ", "))")
+        }
+        guard !mainPlayers.isEmpty || !showdownOnly.isEmpty else { throw waiting }
+
+        let includedGames = dayEvents.map {
+            DFSSlateGame(id: $0.id, awayTeam: $0.away.abbreviation, homeTeam: $0.home.abbreviation,
+                         startTime: $0.date, state: $0.state)
+        }
+        let gameIDs: (DKSlate) -> [String] = { slate in
+            slate.games.compactMap { dayMatches[$0]?.event.id }
+        }
+
+        // Main and windows mirror DK's classic slates, like NBA. Main is
+        // always scoped explicitly (empty on a showdown-only day) so the
+        // builder never adds its generic 6pm "Evening" split, which DK
+        // doesn't run for college.
+        var mainWindowIDs: [String] = []
+        var windowSlates: [DFSWindowSlate] = []
+        if let primary = classic.first(where: { gameIDs($0).count >= 2 }) {
+            let mainIDs = gameIDs(primary)
+            mainWindowIDs = mainIDs
+            var etCal = Calendar(identifier: .gregorian)
+            etCal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            var startByToken: [String: Double] = [:]
+            for slate in classic where slate.id != primary.id {
+                let ids = gameIDs(slate)
+                guard ids.count >= 2, !Set(ids).isSubset(of: Set(mainIDs)) else { continue }
+                let firstTip = slate.start ?? includedGames.filter { ids.contains($0.id) }.map(\.startTime).min() ?? Date()
+                let c = etCal.dateComponents([.hour, .minute], from: firstTip)
+                let hour = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
+                let token = hour >= 21.75 ? "late" : hour >= 18.0 ? "night" : hour >= 14.0 ? "aft" : "early"
+                if let existing = startByToken[token], existing <= hour { continue }
+                startByToken[token] = hour
+                let title = ["late": "Late Night", "night": "Night Only", "aft": "Afternoon Only"][token] ?? "Early Only"
+                windowSlates.removeAll { $0.token == token }
+                windowSlates.append(DFSWindowSlate(token: token, title: title, gameIDs: ids))
             }
-            return allPlayers
+            print("[NCAAM-DFS] Main mirrors DK classic \"\(primary.name)\": \(mainIDs.count)/\(includedGames.count) games; windows: \(windowSlates.map { "\($0.title) \($0.gameIDs.count)" })")
         }
 
-        let deduped = deduplicatePlayers(players)
-        guard !deduped.isEmpty else {
-            throw NSError(domain: "NCAAMDFS", code: 2, userInfo: [NSLocalizedDescriptionKey: "No players found for March Madness games"])
-        }
-
-        // Require real DraftKings/LineupHQ prices — don't offer a slate built on
-        // our own performance-rating estimates. Apply DK college-basketball
-        // ("cbb") prices and bail if none are posted yet.
-        let cbbSalaries = await RotoGrindersSalaryProvider.shared.fetchClassicSalariesFromMaster(sport: "cbb")
-        var dkApplied = 0
-        let pricedPlayers: [DFSPlayer] = deduped.map { player in
-            guard let realSalary = RotoGrindersSalaryProvider.lookupSalary(espnName: player.name, in: cbbSalaries) else { return player }
-            dkApplied += 1
-            var p = DFSPlayer(
-                id: player.id, name: player.name, team: player.team,
-                position: player.position, salary: realSalary,
-                projectedPoints: player.projectedPoints,
-                gameID: player.gameID, injuryStatus: player.injuryStatus
-            )
-            p.isConfirmedActive = player.isConfirmedActive
-            return p
-        }
-        guard dkApplied > 0 else {
-            throw NSError(domain: "NCAAMDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NCAAM slate"])
-        }
-
-        let slateDate = events.first?.date ?? Date()
-        let tournamentID = "ncaam-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
-
-        // Format the slate date for the title (e.g. "Thu Mar 20")
-        let titleFormatter = DateFormatter()
-        titleFormatter.dateFormat = "EEE MMM d"
-        let dateLabel = titleFormatter.string(from: slateDate)
-        let gameCount = events.count
-
-        let slate = DFSSlate(
-            tournament: DFSTournament(
-                id: tournamentID,
-                title: "March Madness — \(dateLabel) (\(gameCount)G)",
-                league: "NCAAM",
-                entryCount: 1000,
-                lineupSize: 6,
-                salaryCap: 50000
-            ),
-            includedGames: events.compactMap { event in
-                guard let competition = event.competitions.first else { return nil }
-                guard let away = competition.competitors.first(where: { $0.homeAway == "away" }) else { return nil }
-                guard let home = competition.competitors.first(where: { $0.homeAway == "home" }) else { return nil }
-                return DFSSlateGame(
-                    id: event.id,
-                    awayTeam: away.team.abbreviation,
-                    homeTeam: home.team.abbreviation,
-                    startTime: event.date,
-                    state: competition.status.type.state
-                )
-            },
-            players: pricedPlayers.sorted(by: { $0.salary > $1.salary })
+        let sortedPlayers = mainPlayers.sorted { $0.salary > $1.salary }
+        let (tournaments, sgPlayers) = buildMultiTournamentSlate(
+            baseID: "ncaam-\(dayKey)",
+            league: "NCAAM",
+            mainSalaryCap: 50000,
+            mainLineupSize: 8,
+            mainRosterSlots: NBARosterSlots.collegeClassic,
+            isSingleGameSlate: includedGames.count == 1,
+            includedGames: includedGames,
+            mainPlayers: sortedPlayers,
+            perGameShowdownSalaries: perGameShowdown.isEmpty ? nil : perGameShowdown,
+            mainWindowGameIDs: mainWindowIDs,
+            windowSlates: windowSlates,
+            buildMainSlate: classic.contains { gameIDs($0).count >= 2 },
+            showdownOnlyPlayers: showdownOnly
         )
-        cache.setSlate(slate, key: "ncaam")
+        let slate = DFSSlate(
+            tournaments: tournaments,
+            includedGames: includedGames,
+            players: sortedPlayers,
+            singleGamePlayers: sgPlayers,
+            realShowdownGameIDs: Set(perGameShowdown.keys)
+        )
+        if session === URLSession.shared { cache.setSlate(slate, key: "ncaam") }
         return slate
     }
 
-    /// Fetch the best upcoming NCAA Tournament (March Madness) daily slate.
-    /// Looks at today + the next 7 days to find the optimal slate.
-    /// Prefers the day with the most games to skip small play-in slates
-    /// in favor of the main bracket when it's coming up soon.
-    private func fetchTournamentEvents() async throws -> [NBAScoreboardEvent] {
-        if DFSSlateDateScope.isExplicit {
-            let data = try await DFSSlateDateScope.scoreboards(path: "basketball/mens-college-basketball/scoreboard?groups=50&limit=1000", session: session)
-            let events = try data.flatMap { try JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: $0).events }
-            return DFSSlateDateScope.events(events, id: { $0.id }, date: { $0.date })
-                .sorted { $0.date < $1.date }
+    /// The day on screen, like NBA: a day with a game in progress stays up
+    /// until it's over, then the next day with games to enter, then the
+    /// latest day's finals (for settlement).
+    nonisolated static func slateDay(_ events: [Event], now: Date = Date()) -> String? {
+        if let live = events.filter({ $0.state == "in" }).map({ etDayKey($0.date) }).min() { return live }
+        let today = etDayKey(now.addingTimeInterval(-4 * 3600))
+        if let next = events.filter({ $0.state == "pre" }).map({ etDayKey($0.date) }).filter({ $0 >= today }).min() { return next }
+        return events.map { etDayKey($0.date) }.filter { $0 <= today }.max()
+    }
+
+    /// A DK game is the ESPN game whose two teams both match, by code or
+    /// nickname, in either orientation (ESPN lists neutral-site games with
+    /// the "home" side flipped: DK UF @ MIA is ESPN MIA vs FLA), tipping
+    /// within the hour.
+    nonisolated static func match(_ game: DKSlate.Game, in events: [Event]) -> (event: Event, swapped: Bool)? {
+        func same(_ dk: DKSlate.Team, _ espn: Team) -> Bool {
+            RotoGrindersSalaryProvider.teamCodesMatch(dk.code, espn.abbreviation.uppercased())
+                || (!dk.nickname.isEmpty && dk.nickname.caseInsensitiveCompare(espn.nickname) == .orderedSame)
         }
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
+        let candidates = events.filter { event in
+            guard let start = game.start else { return true }
+            return abs(event.date.timeIntervalSince(start)) < 3600
+        }
+        for event in candidates.sorted(by: { abs($0.date.timeIntervalSince(game.start ?? $0.date)) < abs($1.date.timeIntervalSince(game.start ?? $1.date)) }) {
+            if same(game.away, event.away) && same(game.home, event.home) { return (event, false) }
+            if same(game.away, event.home) && same(game.home, event.away) { return (event, true) }
+        }
+        return nil
+    }
 
-        // Gather slates for today + next 3 days in parallel to find the best one
-        let dayRange = 0...7
-        var slatesByOffset: [(offset: Int, live: [NBAScoreboardEvent], pre: [NBAScoreboardEvent], post: [NBAScoreboardEvent])] = []
+    /// DK's college prices run ~$3,000 (deep bench) to ~$10,500 (stars);
+    /// with no season averages yet, price is the projection: ~2.5 FPTS at
+    /// the floor, ~40 at the top.
+    nonisolated static func projection(classicSalary: Int) -> Double {
+        (max(0, Double(classicSalary - 2500) / 1000 * 5) * 10).rounded() / 10
+    }
 
-        // Fetch today and next few days in parallel
-        let fetched: [(Int, [NBAScoreboardEvent])] = await withTaskGroup(of: (Int, [NBAScoreboardEvent]).self) { group in
-            for dayOffset in dayRange {
-                guard let checkDate = calendar.date(byAdding: .day, value: dayOffset, to: today) else { continue }
-                let dk = dateKey(for: checkDate)
+    /// "Preston Murphy Jr." and "Preston Murphy" are the same player; so are
+    /// "Hamilton-Brown" and "Hamilton Brown".
+    nonisolated static func nameKey(_ name: String) -> String {
+        let suffixes: Set<String> = ["jr", "sr", "ii", "iii", "iv", "v"]
+        return RotoGrindersSalaryProvider.normalizeName(name)
+            .replacingOccurrences(of: "-", with: " ")
+            .split(separator: " ")
+            .filter { !suffixes.contains(String($0)) }
+            .joined()
+            .filter(\.isLetter)
+    }
+
+    nonisolated static func etDayKey(_ date: Date) -> String {
+        RotoGrindersSalaryProvider.dateKeyStatic(for: date)
+    }
+
+    private func fetchEvents(dayKeys: Set<String>) async -> [Event] {
+        await withTaskGroup(of: [Event].self, returning: [Event].self) { group in
+            for key in dayKeys.sorted().prefix(3) {
                 group.addTask {
-                    let events = await self.fetchNCAAMScoreboard(dateKey: dk)
-                    return (dayOffset, self.filterTournamentEvents(events))
+                    guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=\(key)&groups=50&limit=500"),
+                          let payload = await ESPNJSON.fetchObject(url, session: self.session) else { return [] }
+                    return Self.parseEvents(payload)
                 }
             }
-            var results: [(Int, [NBAScoreboardEvent])] = []
-            for await result in group {
-                results.append(result)
-            }
-            return results.sorted(by: { $0.0 < $1.0 })
-        }
-
-        for (offset, filtered) in fetched {
-            let live = filtered.filter { $0.competitions.first?.status.type.state == "in" }
-            let pre = filtered.filter { $0.competitions.first?.status.type.state == "pre" }
-            let post = filtered.filter { $0.competitions.first?.status.type.state == "post" }
-            slatesByOffset.append((offset, live, pre, post))
-        }
-
-        // Find the next day with upcoming (pre) games the user can actually enter
-        let nextUpcomingDay = slatesByOffset.first(where: { !$0.pre.isEmpty })
-
-        // Priority 1: Day with live games — BUT skip small locked slates
-        // (e.g. 2-game play-ins) if there's a bigger upcoming slate the user can build for
-        if let liveDay = slatesByOffset.first(where: { !$0.live.isEmpty }) {
-            let liveTotal = liveDay.live.count + liveDay.pre.count + liveDay.post.count
-            let hasUpcomingPre = !liveDay.pre.isEmpty  // some games on this day haven't started
-
-            // If the live day still has pre games, show the combined slate
-            // Include post games so finished-game player scores are fetched
-            if hasUpcomingPre {
-                return (liveDay.post + liveDay.live + liveDay.pre).sorted(by: { $0.date < $1.date })
-            }
-
-            // All games on this day are locked. If it's a small slate and a bigger
-            // upcoming slate exists, skip to the upcoming one so users can build lineups
-            if liveTotal <= 4, let nextUp = nextUpcomingDay, nextUp.pre.count >= 6 {
-                return (nextUp.post + nextUp.pre).sorted(by: { $0.date < $1.date })
-            }
-
-            // Otherwise show the live day (large slate in progress, or no better option)
-            return (liveDay.live + liveDay.post).sorted(by: { $0.date < $1.date })
-        }
-
-        // Priority 2: Best upcoming slate
-        // Skip small play-in slates (≤4 games) if a bigger main bracket slate (≥8) is next
-        let upcomingDays = slatesByOffset.filter { !$0.pre.isEmpty }
-        if upcomingDays.count >= 2 {
-            let firstDay = upcomingDays[0]
-            let secondDay = upcomingDays[1]
-            if firstDay.pre.count <= 4 && secondDay.pre.count >= 8 && secondDay.offset <= firstDay.offset + 2 {
-                return (secondDay.post + secondDay.pre).sorted(by: { $0.date < $1.date })
-            }
-        }
-
-        // Use the first day with upcoming games — include same-day post games
-        // so the full slate is shown (e.g. Final Four: one game finished, one upcoming)
-        if let firstPre = upcomingDays.first {
-            return (firstPre.post + firstPre.pre).sorted(by: { $0.date < $1.date })
-        }
-
-        // Fallback: today's finished games (for settlement)
-        if let todaySlate = slatesByOffset.first, !todaySlate.post.isEmpty, todaySlate.offset == 0 {
-            return todaySlate.post.sorted(by: { $0.date < $1.date })
-        }
-
-        return []
-    }
-
-    /// Fetch NCAAM scoreboard for a specific date (group 100 = NCAA Tournament)
-    private func fetchNCAAMScoreboard(dateKey dk: String) async -> [NBAScoreboardEvent] {
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=\(dk)&limit=100&groups=100") else {
-            return []
-        }
-        guard let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            return []
-        }
-        guard let scoreboard = try? JSONDecoder.dfsDecoder.decode(NBAScoreboardResponse.self, from: data) else {
-            return []
-        }
-        return scoreboard.events
-    }
-
-    /// Filter out NIT and other non-tournament games
-    private func filterTournamentEvents(_ events: [NBAScoreboardEvent]) -> [NBAScoreboardEvent] {
-        events.filter { event in
-            let name = event.name ?? ""
-            let shortName = event.shortName ?? ""
-            if name.uppercased().contains("NIT") || shortName.uppercased().contains("NIT") {
-                return false
-            }
-            return true
+            var all: [Event] = []
+            for await chunk in group { all.append(contentsOf: chunk) }
+            return all
         }
     }
 
-    private func fetchNCAAMRoster(teamID: String, teamAbbreviation: String, gameID: String?) async throws -> [DFSPlayer] {
-        let cacheKey = "ncaam-\(teamID)"
-        if let cached = cache.getRoster(teamID: cacheKey, gameID: gameID) {
+    nonisolated static func parseEvents(_ payload: [String: Any]) -> [Event] {
+        let iso = ISO8601DateFormatter()
+        let isoNoSeconds = DateFormatter()
+        isoNoSeconds.locale = Locale(identifier: "en_US_POSIX")
+        isoNoSeconds.timeZone = TimeZone(secondsFromGMT: 0)
+        isoNoSeconds.dateFormat = "yyyy-MM-dd'T'HH:mm'Z'"
+        return ((payload["events"] as? [[String: Any]]) ?? []).compactMap { event in
+            guard let id = event["id"] as? String, let raw = event["date"] as? String,
+                  let date = iso.date(from: raw) ?? isoNoSeconds.date(from: raw),
+                  let competition = (event["competitions"] as? [[String: Any]])?.first,
+                  let competitors = competition["competitors"] as? [[String: Any]] else { return nil }
+            let state = ((competition["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String ?? "pre"
+            func team(_ side: String) -> Team? {
+                guard let c = competitors.first(where: { ($0["homeAway"] as? String) == side }),
+                      let t = c["team"] as? [String: Any], let tid = t["id"] as? String,
+                      let abbreviation = t["abbreviation"] as? String else { return nil }
+                return Team(id: tid, abbreviation: abbreviation, nickname: t["name"] as? String ?? "")
+            }
+            guard let away = team("away"), let home = team("home") else { return nil }
+            return Event(id: id, date: date, state: state, away: away, home: home)
+        }
+    }
+
+    /// ESPN roster per team, by `nameKey`. Eight requests at a time: a
+    /// Saturday's DK slates can cover 60+ schools, and site.api answers
+    /// bursts with Access Denied.
+    private func fetchRosters(teams: [Team]) async -> [String: [String: DFSPlayer]] {
+        var unique: [Team] = []
+        var seen = Set<String>()
+        for team in teams where seen.insert(team.id).inserted { unique.append(team) }
+        var out: [String: [String: DFSPlayer]] = [:]
+        var index = 0
+        while index < unique.count {
+            let batch = unique[index..<min(index + 8, unique.count)]
+            index += 8
+            await withTaskGroup(of: (String, [DFSPlayer]).self) { group in
+                for team in batch {
+                    group.addTask { (team.id, await self.fetchRoster(team)) }
+                }
+                for await (teamID, players) in group {
+                    var byName: [String: DFSPlayer] = [:]
+                    for player in players { byName[Self.nameKey(player.name)] = byName[Self.nameKey(player.name)] ?? player }
+                    out[teamID] = byName
+                }
+            }
+        }
+        return out
+    }
+
+    private func fetchRoster(_ team: Team) async -> [DFSPlayer] {
+        let cacheKey = "ncaam-\(team.id)"
+        if session === URLSession.shared, let cached = cache.getRoster(teamID: cacheKey, gameID: nil) {
             return cached
         }
-
-        let performanceRatings = try await fetchNCAAMPerformanceRatings(teamID: teamID)
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/\(teamID)/roster") else {
-            return []
-        }
-
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            return []
-        }
-
-        guard let roster = try? JSONDecoder().decode(NBARosterResponse.self, from: data) else {
-            return []
-        }
-
+        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/\(team.id)/roster"),
+              let payload = await ESPNJSON.fetchObject(url, session: session),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let roster = try? JSONDecoder().decode(NBARosterResponse.self, from: data) else { return [] }
         let players = roster.athletes.map { athlete in
-            let position = mapNCAAMPosition(athlete.position?.abbreviation)
-            let fppg = performanceRatings[athlete.id] ?? 0.0
-            let salary = ncaamEstimatedSalary(fppg: fppg, playerID: athlete.id)
-            let projection = ncaamProjectedPoints(fppg: fppg, position: position)
-
-            let injuryStatus: String?
-            if let injury = athlete.injuries?.first, let status = injury.status {
-                switch status.lowercased() {
-                case "out": injuryStatus = "O"
-                case "day-to-day": injuryStatus = "GTD"
-                case "questionable": injuryStatus = "Q"
-                case "doubtful": injuryStatus = "D"
-                default: injuryStatus = nil
-                }
-            } else {
-                injuryStatus = nil
+            let injury: String? = switch athlete.injuries?.first?.status?.lowercased() {
+            case "out": "O"
+            case "day-to-day": "GTD"
+            case "questionable": "Q"
+            case "doubtful": "D"
+            default: nil
             }
-
-            return DFSPlayer(
-                id: "ncaam-\(athlete.id)",
-                name: athlete.fullName,
-                team: teamAbbreviation,
-                position: position,
-                salary: salary,
-                projectedPoints: projection,
-                gameID: gameID,
-                injuryStatus: injuryStatus
-            )
+            return DFSPlayer(id: "ncaam-\(athlete.id)", name: athlete.fullName, team: team.abbreviation,
+                             position: athlete.position?.abbreviation ?? "", salary: 0, projectedPoints: 0,
+                             gameID: nil, injuryStatus: injury)
         }
-        .sorted { $0.projectedPoints > $1.projectedPoints }
-
-        cache.setRoster(teamID: cacheKey, gameID: gameID, players: players)
+        if session === URLSession.shared { cache.setRoster(teamID: cacheKey, gameID: nil, players: players) }
         return players
-    }
-
-    /// Map ESPN college basketball position abbreviations to DFS-style positions
-    private func mapNCAAMPosition(_ raw: String?) -> String {
-        guard let raw else { return "SF" }
-        switch raw.uppercased() {
-        case "PG": return "PG"
-        case "SG": return "SG"
-        case "SF": return "SF"
-        case "PF": return "PF"
-        case "C": return "C"
-        // College-specific: ESPN sometimes uses generic "G" or "F"
-        case "G": return "PG"
-        case "F": return "PF"
-        default: return "SF"
-        }
-    }
-
-    private func fetchNCAAMPerformanceRatings(teamID: String) async throws -> [String: Double] {
-        let cacheKey = "ncaam-\(teamID)"
-        if let cached = cache.getRatings(teamID: cacheKey) {
-            return cached
-        }
-
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/\(teamID)/athletes/statistics") else {
-            return [:]
-        }
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            return [:]
-        }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = json["results"] as? [[String: Any]] else {
-            return [:]
-        }
-
-        var ratings: [String: Double] = [:]
-
-        guard let firstResult = results.first,
-              let leaders = firstResult["leaders"] as? [[String: Any]] else {
-            return [:]
-        }
-
-        for leader in leaders {
-            guard let athlete = leader["athlete"] as? [String: Any],
-                  let athleteID = athlete["id"] as? String else { continue }
-            guard let statistics = leader["statistics"] as? [[String: Any]] else { continue }
-
-            var ppg: Double = 0, rpg: Double = 0, apg: Double = 0
-            var spg: Double = 0, bpg: Double = 0, topg: Double = 0
-            var threepmg: Double = 0
-
-            for section in statistics {
-                guard let stats = section["stats"] as? [[String: Any]] else { continue }
-                for stat in stats {
-                    guard let name = stat["name"] as? String,
-                          let value = stat["value"] as? Double else { continue }
-                    switch name {
-                    case "avgPoints": ppg = value
-                    case "avgRebounds": rpg = value
-                    case "avgAssists": apg = value
-                    case "avgSteals": spg = value
-                    case "avgBlocks": bpg = value
-                    case "avgTurnovers": topg = value
-                    case "avgThreePointFieldGoalsMade": threepmg = value
-                    default: break
-                    }
-                }
-            }
-
-            // DK-style fantasy points: PTS×1 + REB×1.25 + AST×1.5 + STL×2 + BLK×2 - TO×0.5 + 3PM×0.5
-            let fppg = ppg * 1.0
-                + rpg * 1.25
-                + apg * 1.5
-                + spg * 2.0
-                + bpg * 2.0
-                - topg * 0.5
-                + threepmg * 0.5
-
-            ratings[athleteID] = fppg
-        }
-
-        cache.setRatings(teamID: cacheKey, ratings: ratings)
-        return ratings
-    }
-
-    /// College salary mapping — stats are lower than NBA so curves are compressed
-    private func ncaamEstimatedSalary(fppg: Double, playerID: String) -> Int {
-        // Elite college (25+ FPPG): $9,000 - $11,500
-        // Star starters (18-25):     $7,000 - $9,000
-        // Solid starters (12-18):    $5,500 - $7,000
-        // Role players (7-12):       $4,000 - $5,500
-        // Bench (0-7):               $3,000 - $4,000
-        let salary: Int
-        if fppg >= 25 {
-            let fraction = min(1.0, (fppg - 25.0) / 10.0)
-            salary = 9000 + Int(fraction * 2500.0)
-        } else if fppg >= 18 {
-            let fraction = (fppg - 18.0) / 7.0
-            salary = 7000 + Int(fraction * 2000.0)
-        } else if fppg >= 12 {
-            let fraction = (fppg - 12.0) / 6.0
-            salary = 5500 + Int(fraction * 1500.0)
-        } else if fppg >= 7 {
-            let fraction = (fppg - 7.0) / 5.0
-            salary = 4000 + Int(fraction * 1500.0)
-        } else {
-            let fraction = max(0, fppg) / 7.0
-            salary = 3000 + Int(fraction * 1000.0)
-        }
-
-        // Stable per-player jitter ±100
-        let stableHash = playerID.utf8.reduce(0) { ($0 &* 31) &+ Int($1) }
-        let jitter = abs(stableHash % 200) - 100
-        return max(3000, min(11500, salary + jitter))
-    }
-
-    /// College projected points — regression toward college-level position averages
-    private func ncaamProjectedPoints(fppg: Double, position: String) -> Double {
-        guard fppg > 0 else { return 0.0 }
-        let positionAvg: Double
-        switch position {
-        case "PG": positionAvg = 14.0
-        case "SG", "SF": positionAvg = 12.5
-        case "PF", "C": positionAvg = 13.5
-        default: positionAvg = 10.0
-        }
-        let projected = fppg * 0.85 + positionAvg * 0.15
-        return (projected * 10).rounded() / 10
-    }
-
-    private func uniqueTeams(from events: [NBAScoreboardEvent]) -> [NBATeamRef] {
-        var seen = Set<String>()
-        var result: [NBATeamRef] = []
-        for event in events {
-            guard let competition = event.competitions.first else { continue }
-            for competitor in competition.competitors {
-                let id = competitor.team.id
-                guard seen.insert(id).inserted else { continue }
-                result.append(NBATeamRef(id: id, abbreviation: competitor.team.abbreviation))
-            }
-        }
-        return result
-    }
-
-    private func deduplicatePlayers(_ players: [DFSPlayer]) -> [DFSPlayer] {
-        var seen = Set<String>()
-        return players.filter { seen.insert($0.id).inserted }
-    }
-
-    private func dateKey(for date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyyMMdd"
-        return formatter.string(from: date)
     }
 }
 
