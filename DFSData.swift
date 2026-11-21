@@ -8107,7 +8107,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
     /// Fetches the last 15 game logs for a player given their DFS player ID (e.g. "nba-12345" or "ncaam-67890").
     /// Pass `season` to pin a specific season (e.g. 2025); nil = ESPN's most recent season with data.
-    /// `includeLive: false` skips the extra live-row/enrichment requests —
+    /// `includeLive: false` skips the extra live-row requests —
     /// slate builds summarize ~1,000 CFB logs and only want finished games.
     @concurrent func fetchGameLog(playerID: String, position: String = "", limit: Int = 15, season: Int? = nil, includeLive: Bool = true) async throws -> [DFSPlayerGameLog] {
         // Two-way player SP entries have IDs like "mlb-12345-sp" — strip suffix for ESPN lookup
@@ -8217,6 +8217,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
 
         if cleanedID.hasPrefix("nfl-") || cleanedID.hasPrefix("cfb-") {
             var log = parseFootballGameLog(json: json, limit: limit)
+            log = await enrichKickerGameLogs(log, espnID: espnID, sportPath: sportPath)
             // ESPN's gamelog only lists FINISHED games, so a player mid-game
             // shows nothing for today. Pull the in-progress line separately
             // and put it on top.
@@ -8394,6 +8395,13 @@ nonisolated struct ESPNPlayerGameLogProvider {
             } else if let abbr = (competitor["team"] as? [String: Any])?["abbreviation"] as? String {
                 opponentAbbr = abbr
             }
+        }
+
+        if let kicks = DFSFootballKicking.line(payload: summary, athleteID: espnID) {
+            return kicks.gameLog(
+                id: eventID, date: clock, sortDate: Date(), opponent: "\(atVs) \(opponentAbbr)",
+                distances: DFSFootballKicking.distances(payload: summary, name: kicks.name,
+                                                       team: kicks.team, made: kicks.made), live: true)
         }
 
         var stat: [String: Double] = [:]
@@ -8721,6 +8729,45 @@ nonisolated struct ESPNPlayerGameLogProvider {
         )
     }
 
+    /// Only kicker rows with missing distance buckets need event summaries.
+    /// Keep official base FG points when the public summary is unavailable.
+    private func enrichKickerGameLogs(_ logs: [DFSPlayerGameLog], espnID: String,
+                                      sportPath: String) async -> [DFSPlayerGameLog] {
+        let pending = logs.indices.filter { logs[$0].extraStats?["_FG_DISTANCE_PENDING"] == 1 }
+        var result = logs
+        // Bound requests even when a college kicker's entire season lacks bins.
+        for start in stride(from: 0, to: pending.count, by: 4) {
+            let batch = pending[start..<min(start + 4, pending.count)]
+            await withTaskGroup(of: (Int, DFSPlayerGameLog?).self) { group in
+                for index in batch {
+                    let row = logs[index]
+                    group.addTask {
+                        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sportPath)/summary?event=\(row.id)") else { return (index, nil) }
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 8
+                        guard let (data, response) = try? await session.data(for: request),
+                              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let header = payload["header"] as? [String: Any], header["id"] as? String == row.id,
+                              let competition = (header["competitions"] as? [[String: Any]])?.first,
+                              ((competition["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String == "post",
+                              let kicks = DFSFootballKicking.line(payload: payload, athleteID: espnID),
+                              kicks.made == row.points, kicks.attempted == row.rebounds,
+                              kicks.extraPoints == row.assists, kicks.extraPointAttempts == row.steals,
+                              let distances = DFSFootballKicking.distances(payload: payload, name: kicks.name,
+                                                                          team: kicks.team, made: kicks.made) else { return (index, nil) }
+                        return (index, kicks.gameLog(id: row.id, date: row.date, sortDate: row.sortDate,
+                                                     opponent: row.opponent, distances: distances))
+                    }
+                }
+                for await (index, row) in group {
+                    if let row { result[index] = row }
+                }
+            }
+        }
+        return result
+    }
+
     private func parseFootballGameLog(json: [String: Any], limit: Int) -> [DFSPlayerGameLog] {
         guard let names = json["names"] as? [String],
               let eventsMeta = json["events"] as? [String: Any] else { return [] }
@@ -8766,15 +8813,19 @@ nonisolated struct ESPNPlayerGameLogProvider {
             // Kicker log (DK: FG 0–39 +3, 40–49 +4, 50+ +5, XP +1).
             if line["fieldGoalsMade"] != nil || line["extraPointsMade"] != nil {
                 let short = (line["fieldGoalsMade1_19"] ?? 0) + (line["fieldGoalsMade20_29"] ?? 0) + (line["fieldGoalsMade30_39"] ?? 0)
-                let mid = line["fieldGoalsMade40_49"] ?? 0
-                let long = line["fieldGoalsMade50"] ?? 0
-                let fgm = line["fieldGoalsMade"] ?? (short + mid + long)
+                let rawMid = line["fieldGoalsMade40_49"] ?? 0
+                let rawLong = line["fieldGoalsMade50"] ?? 0
+                let fgm = line["fieldGoalsMade"] ?? (short + rawMid + rawLong)
+                let completeDistances = short + rawMid + rawLong == fgm
+                let mid = completeDistances ? rawMid : 0
+                let long = completeDistances ? rawLong : 0
                 let fga = line["fieldGoalAttempts"] ?? fgm
                 let xpm = line["extraPointsMade"] ?? 0
                 let xpa = line["extraPointAttempts"] ?? xpm
-                let kpts = short * 3 + mid * 4 + long * 5 + xpm * 1
+                let kpts = fgm * 3 + mid + long * 2 + xpm
                 logs.append(DFSPlayerGameLog(
-                    extraStats: ["K": 1, "FGM": Int(fgm), "FGA": Int(fga), "XPM": Int(xpm), "XPA": Int(xpa),
+                    extraStats: ["K": 1, "_FG_DISTANCE_PENDING": completeDistances ? 0 : 1,
+                                 "FGM": Int(fgm), "FGA": Int(fga), "XPM": Int(xpm), "XPA": Int(xpa),
                                  "FG40": Int(mid), "FG50": Int(long), "LONG": Int(line["longFieldGoalMade"] ?? 0)],
                     id: eventID,
                     date: displayFormatter.string(from: date),

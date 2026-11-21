@@ -1639,7 +1639,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
     /// - Receiving TD: +6.0 pts
     /// - Fumble Lost: -1.0 pt
     /// - 2PT Conversion: +2.0 pts
-    /// - FG Made: +3.0 pts
+    /// - FG Made: 0–39 yards +3, 40–49 +4, 50+ +5
     /// - PAT Made: +1.0 pt
     @concurrent func fetchScoreSnapshot(for games: [DFSSlateGame]) async throws -> DFSScoreSnapshot {
         var pointsByPlayerID: [String: Double] = [:]
@@ -1884,12 +1884,12 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                         accumulated[athleteID]?.targets += intStat("TAR")
 
                     case "kicking":
-                        let (fgm, fga) = parseSlashStat("FG")
-                        let (patm, pata) = parseSlashStat("XP")
-                        accumulated[athleteID]?.fgMade += fgm
-                        accumulated[athleteID]?.fgAttempted += fga
-                        accumulated[athleteID]?.patMade += patm
-                        accumulated[athleteID]?.patAttempted += pata
+                        if let kicks = DFSFootballKicking.line(category: statCategory, athlete: athlete, team: blockTeam) {
+                            accumulated[athleteID]?.fgMade += kicks.made
+                            accumulated[athleteID]?.fgAttempted += kicks.attempted
+                            accumulated[athleteID]?.patMade += kicks.extraPoints
+                            accumulated[athleteID]?.patAttempted += kicks.extraPointAttempts
+                        }
 
                     case "kickreturns", "puntreturns", "kickReturns", "puntReturns":
                         // DK: kick / punt return TD = 6. Vernell Brown's two
@@ -1907,6 +1907,8 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
         var results: [(String, Double, DFSPlayerLiveStats)] = []
 
         for (athleteID, stats) in accumulated {
+            let kickDistances = DFSFootballKicking.distances(payload: payload, name: stats.name,
+                                                           team: stats.team, made: stats.fgMade)
             // DraftKings College Football Scoring
             let fantasyPoints =
                 Double(stats.passYards) * 0.04 +
@@ -1920,6 +1922,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 Double(stats.fumblesLost) * 1.0 +
                 Double(stats.fgMade) * 3.0 +
                 Double(stats.patMade) * 1.0 +
+                Double(kickDistances?.bonus ?? 0) +
                 Double(stats.returnTDs) * 6.0 +
                 // DK yardage bonuses: 300+ pass, 100+ rush, 100+ rec = +3 each
                 (stats.passYards >= 300 ? 3.0 : 0) +
@@ -1954,6 +1957,9 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                     if stats.returnTDs > 0 { ex["RETTD"] = stats.returnTDs }
                     if stats.fgMade > 0 || stats.fgAttempted > 0 { ex["FGM"] = stats.fgMade; ex["FGA"] = stats.fgAttempted }
                     if stats.patMade > 0 || stats.patAttempted > 0 { ex["XPM"] = stats.patMade; ex["XPA"] = stats.patAttempted }
+                    if stats.fgMade > 0, let kickDistances {
+                        ex["FG40"] = kickDistances.mid; ex["FG50"] = kickDistances.long
+                    }
                     return ex.isEmpty ? nil : ex
                 }(),
                 name: stats.name,
@@ -1967,7 +1973,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 fgm: stats.completions, fga: stats.passAttempts,
                 threePM: stats.recTDs, threePA: stats.targets,
                 ftm: stats.fgMade,
-                fta: stats.recYards,   // REC YARDS (kickers aren't rosterable; fgAtt was always 0)
+                fta: stats.recYards,   // REC YARDS; kicker attempts use extraStats["FGA"].
                 fantasyPoints: roundedPts,
                 gameStatus: gameStatus,
                 gameFinal: gameFinal
