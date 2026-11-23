@@ -33,7 +33,7 @@ begin
     state:=public.refresh_bestball_playoffs(lid); initial_seeds:=state->'seeds';
     assert state->>'regular_season_winner_id'=mids[1]::text, 'Wrong regular-season winner';
     assert (state->>'playoff_weeks')::integer=duration, 'Wrong playoff length';
-    assert (select rr_delta=pool/4 from public.fantasy_rr_ledger where ref_id=lid::text and kind='bestball_season_bonus'), 'Wrong 25% bonus';
+    assert (select sum(rr_delta)=pool/4 from public.fantasy_rr_ledger where ref_id=lid::text and kind in ('bestball_season_bonus','bestball_points_bonus')), 'Wrong split 25% bonuses';
     -- A correction after seeding must not change who qualified.
     update public.bestball_weekly_scores set total_points=90000 where league_id=lid and member_id=mids[teams] and week=1;
     state:=public.refresh_bestball_playoffs(lid);
@@ -74,9 +74,9 @@ begin
     awards:=bestball_postseason.prizes(pool);
     assert awards[1]+awards[2]+awards[3]+pool/4=pool, 'RR rounding did not conserve the full pool';
     assert (select sum(rr_delta)=pool from public.fantasy_rr_ledger where ref_id=lid::text and kind<>'bestball_entry' ), 'Award total differs from pool';
-    assert (select count(*)=4 from public.fantasy_rr_ledger where ref_id=lid::text and kind<>'bestball_entry' ), 'Expected separate bonus and three podium awards';
+    assert (select count(*)=5 from public.fantasy_rr_ledger where ref_id=lid::text and kind<>'bestball_entry' ), 'Expected two regular-season bonuses and three podium awards';
     perform public.refresh_bestball_playoffs(lid); perform public.refresh_bestball_playoffs(lid);
-    assert (select count(*)=4 from public.fantasy_rr_ledger where ref_id=lid::text and kind<>'bestball_entry' ), 'Repeated settlement duplicated RR';
+    assert (select count(*)=5 from public.fantasy_rr_ledger where ref_id=lid::text and kind<>'bestball_entry' ), 'Repeated settlement duplicated RR';
     assert (select count(*)=teams and sum(rr_delta)=-pool from public.fantasy_rr_ledger where ref_id=lid::text and kind='bestball_entry'), 'Entry fees not charged once per human';
     assert (select status='completed' from public.bestball_leagues where id=lid), 'League not completed';
     -- An old client cannot overwrite the championship ranking later.

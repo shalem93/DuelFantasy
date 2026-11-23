@@ -140,4 +140,31 @@ struct BestBallPlayoffTests {
         #expect(vm.matchupForMember("m12", week: 3) == nil)
         #expect(vm.matchupForMember("m4", week: 3)?.member2ID == "m5")
     }
+    @Test func regularSeasonRecordAndPointsAwardsCanHaveDifferentOrMatchingWinners() {
+        var (league, members, scores) = fixture()
+        // Frozen seeds represent record order; the second seed scored more points.
+        let saved = BestBallPlayoffRecord(leagueID: league.id, seeds: members.map(\.id), regularSeasonWinnerID: "m1",
+            finalOrder: nil, memberCount: members.count, regularEndWeek: 2, playoffWeeks: 2, completedAt: nil,
+            regularPointsWinnerID: "m2", regularAwardVersion: 2)
+        scores.append(score("m12", 3, 100000, final: false))
+        let bracket = BestBallPlayoffs.snapshot(league: league, members: members, scores: scores, saved: saved)
+        #expect(bracket.regularSeasonWinnerID == "m1" && bracket.regularPointsWinnerID == "m2")
+        #expect(bracket.regularAwardVersion == 2)
+        #expect(BestBallPlayoffs.snapshot(league: league, members: members, scores: scores).regularPointsWinnerID == "m1")
+        let plan = BestBallPrizePlan(fee: 10, teams: 12)
+        #expect(plan.regularSeasonWinner == 15 && plan.regularSeasonPoints == 15)
+        for pool in 0...1000 {
+            let rounded = BestBallPrizePlan(fee: 1, teams: pool)
+            #expect(rounded.regularSeasonWinner + rounded.regularSeasonPoints == pool / 4)
+            #expect(abs(rounded.regularSeasonWinner - rounded.regularSeasonPoints) <= 1)
+            #expect(rounded.regularSeasonWinner + rounded.regularSeasonPoints + rounded.playoffPrizes.reduce(0,+) == pool)
+        }
+        league.status = "completed"
+        let legacy = BestBallPlayoffRecord(leagueID: league.id, seeds: members.map(\.id), regularSeasonWinnerID: "m1",
+            finalOrder: members.map(\.id), memberCount: members.count, regularEndWeek: 2, playoffWeeks: 2, completedAt: .now)
+        #expect(BestBallPlayoffs.snapshot(league: league, members: members, scores: scores, saved: legacy).regularAwardVersion == 1)
+        let oldPlan = BestBallPrizePlan(fee: 10, teams: 12, regularAwardVersion: 1)
+        #expect(oldPlan.regularSeasonWinner == 30 && oldPlan.regularSeasonPoints == 0)
+    }
+
 }

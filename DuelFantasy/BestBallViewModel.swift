@@ -137,6 +137,59 @@ final class BestBallViewModel {
                                         saved: playoffRecords[league.id])
     }
 
+    @ObservationIgnored private var playoffRefreshInFlight: Set<String> = []
+    @ObservationIgnored private var playoffRefreshedAt: [String: Date] = [:]
+
+    /// The bracket has its own live refresh: a previously selected regular-season
+    /// week must not stop playoff cards from following the actual calendar week.
+    /// These are provisional presentation totals; only the existing final-week
+    /// scorer and server can advance a round or award RR.
+    func refreshPlayoffPresentation(now: Date = Date(), force: Bool = false) async {
+        guard let league = currentLeague, league.hasPlayoffs, league.status == "active",
+              let draft = draftState, draft.league.id == league.id, currentMembers.count >= 4 else { return }
+        let week = BestBallSeasonHelper.weekNumber(for: league.sport, on: now)
+        let end = BestBallPlayoffFormat(teams: currentMembers.count).regularSeasonEnd(totalWeeks: league.totalWeeks)
+        guard week > end, week <= league.totalWeeks,
+              let range = leagueWeekRange(league, week: week), now >= range.start else { return }
+        let key = "\(league.id)|\(week)|\(league.scorerVersion)"
+        guard !playoffRefreshInFlight.contains(key) else { return }
+        if !force, let last = playoffRefreshedAt[key], now.timeIntervalSince(last) < 25 { return }
+        let existing = weeklyScores.filter { $0.leagueID == league.id && $0.week == week }
+        if Set(existing.map(\.memberID)) == Set(currentMembers.map(\.id)), existing.allSatisfy(\.isFinal) { return }
+        playoffRefreshInFlight.insert(key)
+        defer { playoffRefreshInFlight.remove(key) }
+        guard let result = try? await scoringProvider.scoring(for: league).fetchWeeklyAllPlayerStats(
+            sport: league.sport, weekStartDate: range.start, weekEndDate: range.end,
+            restrictToPlayerIDs: Set(draft.picks.map(\.playerID))),
+              result.isComplete, !result.playerPoints.isEmpty, !Task.isCancelled,
+              currentLeague?.id == league.id, currentLeague?.status == "active",
+              currentLeague?.scorerVersion == league.scorerVersion else { return }
+        playoffRefreshedAt[key] = now
+        for member in currentMembers {
+            let roster = draft.roster(for: member.id)
+            let ids = Set(roster.map(\.playerID))
+            let old = weeklyScores.first { $0.leagueID == league.id && $0.memberID == member.id && $0.week == week }
+            guard old?.isFinal != true else { continue }
+            let fresh = result.playerPoints.filter { ids.contains($0.key) }
+            guard !fresh.isEmpty else { continue }
+            // An omitted athlete is not a confirmed zero. Retain known points.
+            let points = (old?.playerPoints ?? [:]).merging(fresh) { _, new in new }
+            let stats = (old?.playerStats ?? [:]).merging(result.playerStats.filter { ids.contains($0.key) }) { _, new in new }
+            let effective = league.isDingersOnly ? stats.mapValues { $0["HR"] ?? 0 } : points
+            let (total, starters) = bestBallPresentationTotal(effective, roster: roster, league: league)
+            // Legacy totals without player detail cannot be safely reconstructed
+            // from a subset of the roster. Preserve them until all rows arrive.
+            if let old, old.playerPoints.isEmpty, fresh.count < ids.count, total < old.totalPoints { continue }
+            let row = BestBallWeeklyScore(id: old?.id ?? "playoff-live-\(member.id)-\(week)",
+                leagueID: league.id, memberID: member.id, week: week, totalPoints: total,
+                scoringPlayerIDs: starters, playerPoints: effective, playerStats: stats,
+                opponentMemberID: old?.opponentMemberID, matchupResult: "pending", isFinal: false)
+            weeklyScores.removeAll { $0.leagueID == league.id && $0.memberID == member.id && $0.week == week }
+            weeklyScores.append(row)
+        }
+        if selectedWeek == week { loadMatchupsForWeek(week: week, league: league) }
+    }
+
     // Week navigation & Matchups
     var selectedWeek: Int = 1
     var currentWeekMatchups: [BestBallMatchup] = []
@@ -1149,7 +1202,8 @@ final class BestBallViewModel {
         let labels = ["1st", "2nd", "3rd"]
         let f = NumberFormatter(); f.numberStyle = .decimal
         let parts = prizes.enumerated().map { "\(labels[$0.offset]) \(f.string(from: NSNumber(value: $0.element)) ?? String($0.element))" }
-        return "Season #1 \(BestBallPrizePlan(fee: fee, teams: members).regularSeason.formatted()) · Playoffs "
+        let plan = BestBallPrizePlan(fee: fee, teams: members)
+        return "Regular #1 \(plan.regularSeasonWinner.formatted()) · Most points \(plan.regularSeasonPoints.formatted()) · Playoffs "
             + parts.joined(separator: " · ") + " RR"
     }
 

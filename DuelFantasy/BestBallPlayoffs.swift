@@ -39,10 +39,15 @@ struct BestBallPlayoffTiming {
 struct BestBallPrizePlan: Equatable {
     let pool: Int
     let regularSeason: Int
+    let regularSeasonWinner: Int
+    let regularSeasonPoints: Int
     let playoffPrizes: [Int]
-    init(fee: Int, teams: Int) {
+    init(fee: Int, teams: Int, regularAwardVersion: Int = 2) {
         pool = max(0, fee) * max(0, teams)
         regularSeason = pool / 4
+        // The record winner receives the odd RR when the 25% share is odd.
+        regularSeasonPoints = regularAwardVersion >= 2 ? regularSeason / 2 : 0
+        regularSeasonWinner = regularSeason - regularSeasonPoints
         let remainder = pool - regularSeason
         let shares = [50, 30, 20]
         var prizes = shares.map { remainder * $0 / 100 }
@@ -65,8 +70,12 @@ struct BestBallPlayoffRecord: Codable, Equatable {
     let playoffWeeks: Int
     let completedAt: Date?
     var roundWinners: [String: String]? = nil
+    var regularPointsWinnerID: String? = nil
+    var regularAwardVersion: Int? = nil
     enum CodingKeys: String, CodingKey {
         case seeds
+        case regularPointsWinnerID = "regular_points_winner_id"
+        case regularAwardVersion = "regular_award_version"
         case roundWinners = "round_winners"
         case leagueID = "league_id", regularSeasonWinnerID = "regular_season_winner_id"
         case finalOrder = "final_order", memberCount = "member_count"
@@ -99,6 +108,8 @@ struct BestBallPlayoffSnapshot {
     let isSeeded: Bool
     let rounds: [BestBallPlayoffRound]
     let finalOrder: [String]?
+    let regularPointsWinnerID: String?
+    let regularAwardVersion: Int
     var regularSeasonWinnerID: String? { isSeeded ? seeds.first : nil }
     var isComplete: Bool { finalOrder != nil }
 }
@@ -176,8 +187,13 @@ enum BestBallPlayoffs {
                 return standing
             }
         } else { displayedRegular = regular }
+        let pointsLeader = displayedRegular.sorted {
+            $0.totalPoints == $1.totalPoints ? $0.rank < $1.rank : $0.totalPoints > $1.totalPoints
+        }.first?.memberID
         return .init(format: format, regularEndWeek: end, regularStandings: displayedRegular, seeds: seeds,
-                     isSeeded: isSeeded, rounds: rounds, finalOrder: finalOrder)
+                     isSeeded: isSeeded, rounds: rounds, finalOrder: finalOrder,
+                     regularPointsWinnerID: isSeeded ? (saved?.regularPointsWinnerID ?? pointsLeader) : nil,
+                     regularAwardVersion: saved.map { $0.regularAwardVersion ?? 1 } ?? 2)
     }
 
     static func standings(league: BestBallLeague, members: [BestBallMember], scores: [BestBallWeeklyScore],

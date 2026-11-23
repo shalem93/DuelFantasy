@@ -3,6 +3,7 @@ import SwiftUI
 struct BestBallPlayoffsView: View {
     @Bindable var viewModel: BestBallViewModel
     let onSelectMatchup: (BestBallMatchup) -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -28,32 +29,57 @@ struct BestBallPlayoffsView: View {
                             .font(.caption).foregroundStyle(.secondary).profileSurface()
                     }
                     ForEach(bracket.rounds) { round in roundCard(round, bracket: bracket, league: league) }
-                    BestBallSeasonAwards(fee: league.entryFee, teams: viewModel.currentMembers.count)
+                    BestBallSeasonAwards(fee: league.entryFee, teams: viewModel.currentMembers.count,
+                                         regularAwardVersion: bracket.regularAwardVersion)
                         .profileSurface()
                     Text("Playoff ties go to the higher regular-season seed. Non-qualifiers keep their regular-season order.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(16)
             }
         }.background(DuelStyle.page)
-            .pullToRefresh { if let id = viewModel.currentLeague?.id { await viewModel.loadLeagueDetail(leagueID: id) } }
+            .pullToRefresh {
+                if let id = viewModel.currentLeague?.id { await viewModel.loadLeagueDetail(leagueID: id) }
+                await viewModel.refreshPlayoffPresentation(force: true)
+            }
+            .task(id: "\(viewModel.currentLeague?.id ?? "")|\(viewModel.currentLeague?.status ?? "")|\(scenePhase)") {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled, viewModel.currentLeague?.status == "active" {
+                    await viewModel.refreshPlayoffPresentation()
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
+            }
     }
 
     private func regularSeasonCard(_ league: BestBallLeague, _ bracket: BestBallPlayoffSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ProfileSectionTitle(title: "Regular-season winner", icon: "medal.fill", subtitle: "25% of the RR pool · Through Week \(bracket.regularEndWeek)")
-            if let id = bracket.regularSeasonWinnerID {
-                HStack(spacing: 10) {
-                    DuelAvatar(name: viewModel.memberName(for: id), size: 38)
-                    Text(viewModel.memberName(for: id)).font(.headline)
-                    Spacer()
-                    Text("+\(BestBallPrizePlan(fee: league.entryFee, teams: viewModel.currentMembers.count).regularSeason.formatted()) RR")
-                        .font(.subheadline.weight(.bold)).foregroundStyle(DuelStyle.purple)
-                }
-            } else {
-                Text(league.isDingersOnly ? "Most regular-season home runs earns the award." : "Best regular-season record earns the award; total points break ties.")
-                    .font(.caption).foregroundStyle(.secondary)
+        let split = bracket.regularAwardVersion >= 2
+        let plan = BestBallPrizePlan(fee: league.entryFee, teams: viewModel.currentMembers.count,
+                                    regularAwardVersion: bracket.regularAwardVersion)
+        return VStack(alignment: .leading, spacing: 12) {
+            ProfileSectionTitle(title: split ? "Regular-season awards" : "Regular-season winner", icon: "medal.fill",
+                                subtitle: split ? "25% of the RR pool, split equally · Through Week \(bracket.regularEndWeek)"
+                                    : "25% of the RR pool · Through Week \(bracket.regularEndWeek)")
+            regularAward(title: "Standings winner", id: bracket.regularSeasonWinnerID, amount: plan.regularSeasonWinner)
+            if split {
+                Divider()
+                regularAward(title: league.isDingersOnly ? "Most regular-season home runs" : "Most regular-season points",
+                             id: bracket.regularPointsWinnerID, amount: plan.regularSeasonPoints)
+                Text("One team can win both awards. Points ties go to the higher regular-season seed. Whole RR rounding may differ by 1 RR.")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }.profileSurface()
+    }
+
+    private func regularAward(title: String, id: String?, amount: Int) -> some View {
+        HStack(spacing: 10) {
+            if let id { DuelAvatar(name: viewModel.memberName(for: id), size: 38) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(id.map { viewModel.memberName(for: $0) } ?? "Decided after the regular season").font(.subheadline.weight(.semibold))
+            }
+            Spacer(minLength: 8)
+            Text("+\(amount.formatted()) RR").font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(DuelStyle.purple)
+                .fixedSize(horizontal: true, vertical: false)
+        }.accessibilityElement(children: .combine)
     }
 
     private func roundCard(_ round: BestBallPlayoffRound, bracket: BestBallPlayoffSnapshot, league: BestBallLeague) -> some View {
@@ -104,14 +130,19 @@ struct BestBallSeasonAwards: View {
     let fee: Int
     let teams: Int
     var playoffsEnabled = true
+    var regularAwardVersion = 2
     var body: some View {
-        let plan = BestBallPrizePlan(fee: fee, teams: teams)
+        let plan = BestBallPrizePlan(fee: fee, teams: teams, regularAwardVersion: regularAwardVersion)
         VStack(alignment: .leading, spacing: 12) {
             Label("Season RR awards", systemImage: "trophy.fill").font(.headline)
             Text("\(fee.formatted()) RR × \(teams) teams = \(plan.pool.formatted()) RR pool")
                 .font(.caption).foregroundStyle(.secondary)
             if playoffsEnabled {
-                award("Regular-season #1", detail: "25% of the full pool", value: plan.regularSeason)
+                award("Regular-season #1", detail: regularAwardVersion >= 2 ? "12.5% of the full pool" : "25% of the full pool", value: plan.regularSeasonWinner)
+                if regularAwardVersion >= 2 {
+                    award("Most regular-season points", detail: "12.5% of the full pool", value: plan.regularSeasonPoints)
+                    Text("One team can win both. Whole RR rounding may differ by 1 RR.").font(.caption2).foregroundStyle(.secondary)
+                }
                 Divider()
                 Text("Playoff finishes · Remaining 75%").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(0..<3) { index in
@@ -151,7 +182,7 @@ struct BestBallPlayoffRules: View {
             } else if format.qualifiers == 6 {
                 Text("Seeds 1 and 2 have first-round byes. Semifinal losers play for third place.")
             } else { Text("Four teams play semifinals, then a championship and third-place game.") }
-            Text("Playoff ties go to the higher regular-season seed.")
+            Text("The regular-season standings winner and points leader split 25% of the RR pool equally. One team can win both awards; whole RR rounding favors the standings winner. Points and playoff ties go to the higher regular-season seed.")
         }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

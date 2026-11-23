@@ -94,7 +94,8 @@ struct BestBallLeagueDetailView: View {
                         BestBallPayoutsCard(
                             fee: league.entryFee,
                             members: league.status == "open" ? league.maxMembers : max(viewModel.currentMembers.count, 2),
-                            isProjected: league.status == "open", playoffsEnabled: league.hasPlayoffs
+                            isProjected: league.status == "open", playoffsEnabled: league.hasPlayoffs,
+                            regularAwardVersion: viewModel.playoffRecords[league.id].map { $0.regularAwardVersion ?? 1 } ?? 2
                         )
                         .presentationCompactAdaptation(.popover)
                     }
@@ -1424,9 +1425,10 @@ struct BestBallPayoutsCard: View {
     let members: Int
     var isProjected = false
     var playoffsEnabled = true
+    var regularAwardVersion = 2
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            BestBallSeasonAwards(fee: fee, teams: members, playoffsEnabled: playoffsEnabled)
+            BestBallSeasonAwards(fee: fee, teams: members, playoffsEnabled: playoffsEnabled, regularAwardVersion: regularAwardVersion)
             if isProjected { Text("Projected at full league size.").font(.caption2).foregroundStyle(.secondary) }
             Text(playoffsEnabled ? "Entry is charged when the draft starts. The regular-season award is separate from playoff finishes. Whole RR rounding distributes the full pool." : "This completed league used the original season standings awards.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
