@@ -2645,8 +2645,12 @@ actor RotoGrindersSalaryProvider {
                         || (names[published.uppercased()].map { !$0.isEmpty && $0.caseInsensitiveCompare(nickname) == .orderedSame } ?? false)
                 }
                 let resolved = games.compactMap { game -> DFSUpcomingSlate.Game? in
+                    // College basketball tournament tips move as earlier games
+                    // finish. Use the native slate provider's one-hour bound,
+                    // with both schools and a unique event still required.
+                    let tolerance: TimeInterval = code == "NCAAM" ? 3600 : 300
                     let hits = schedule.filter { event in
-                        abs(event.startTime.timeIntervalSince(game.start)) < 300 &&
+                        abs(event.startTime.timeIntervalSince(game.start)) < tolerance &&
                         ((same(game.away, event.awayTeam, event.awayTeamName) && same(game.home, event.homeTeam, event.homeTeamName)) ||
                          (same(game.away, event.homeTeam, event.homeTeamName) && same(game.home, event.awayTeam, event.awayTeamName)))
                     }
@@ -5457,7 +5461,7 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
             if let match = Self.match(game, in: events) { matches[game] = match }
         }
         guard let dayKey = Self.slateDay(matches.values.map(\.event)) else { throw waiting }
-        let dayMatches = matches.filter { Self.etDayKey($0.value.event.date) == dayKey }
+        let dayMatches = matches.filter { Self.contestDayKey($0.value.event.date) == dayKey }
         // Offer a published slate only when every one of its games resolves.
         // A partial schedule read must not silently shrink the Main slate.
         let daySlates = dkSlates.filter { !$0.games.isEmpty && $0.games.allSatisfy { dayMatches[$0] != nil } }
@@ -5583,10 +5587,10 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
     /// until it's over, then the next day with games to enter, then the
     /// latest day's finals (for settlement).
     nonisolated static func slateDay(_ events: [Event], now: Date = Date()) -> String? {
-        if let live = events.filter({ $0.state == "in" }).map({ etDayKey($0.date) }).min() { return live }
-        let today = etDayKey(now.addingTimeInterval(-4 * 3600))
-        if let next = events.filter({ $0.state == "pre" }).map({ etDayKey($0.date) }).filter({ $0 >= today }).min() { return next }
-        return events.map { etDayKey($0.date) }.filter { $0 <= today }.max()
+        if let live = events.filter({ $0.state == "in" }).map({ contestDayKey($0.date) }).min() { return live }
+        let today = contestDayKey(now)
+        if let next = events.filter({ $0.state == "pre" }).map({ contestDayKey($0.date) }).filter({ $0 >= today }).min() { return next }
+        return events.map { contestDayKey($0.date) }.filter { $0 <= today }.max()
     }
 
     /// A DK game is the ESPN game whose two teams both match, by code or
@@ -5626,6 +5630,13 @@ nonisolated struct ESPNNCAAMDFSSlateProvider: DFSSlateProvider {
             .filter { !suffixes.contains(String($0)) }
             .joined()
             .filter(\.isLetter)
+    }
+
+    /// Tournament games after midnight stay with the previous evening until
+    /// 4 AM ET, like date-scoped builders and the upcoming-board catalog.
+    /// Keep scoreboard request dates on calendar days so both feeds are read.
+    nonisolated static func contestDayKey(_ date: Date) -> String {
+        DFSSlateDateScope.key(DFSSlateDateScope.slateDay(date))
     }
 
     nonisolated static func etDayKey(_ date: Date) -> String {
