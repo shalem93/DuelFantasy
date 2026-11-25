@@ -8949,8 +8949,11 @@ nonisolated struct ESPNPlayerGameLogProvider {
     /// else uses the athlete overview's tagged stories. Video clips skipped.
     /// Kept separate from `fetchNews` — the scratch scan's verdict phrasing
     /// is tuned to that feed.
-    /// Only the last `maxAge` is shown, Rotowire notes ahead of articles.
-    func fetchPlayerNotes(playerID: String, limit: Int = 2, maxAge: TimeInterval = 7 * 24 * 3600) async -> [ESPNPlayerNews] {
+    /// Show at most two items from the last 14 days, newest first.
+    func fetchPlayerNotes(playerID: String, limit: Int = 2, maxAge: TimeInterval = 14 * 24 * 3600,
+                          now: Date = Date()) async -> [ESPNPlayerNews] {
+        let resultLimit = max(0, min(limit, 2))
+        guard resultLimit > 0, maxAge >= 0 else { return [] }
         let cleanedID = playerID.hasSuffix("-sp") ? String(playerID.dropLast(3)) : playerID
         let (espnID, sportPath) = Self.parsePlayerID(cleanedID)
         let fantasyGame: String? = switch String(cleanedID.prefix { $0 != "-" }) {
@@ -8978,12 +8981,12 @@ nonisolated struct ESPNPlayerGameLogProvider {
             items = await fetchItems("https://site.web.api.espn.com/apis/common/v3/sports/\(sportPath)/athletes/\(espnID)/overview", key: "news")
         }
 
-        let cutoff = Date().addingTimeInterval(-maxAge)
+        let cutoff = now.addingTimeInterval(-maxAge)
         var results: [ESPNPlayerNews] = []
         for item in items where (item["type"] as? String) != "Media" {
             guard let headline = item["headline"] as? String, !headline.isEmpty else { continue }
             let raw = item["published"] as? String ?? item["lastModified"] as? String ?? ""
-            guard let date = Self.parseNewsDate(raw), date >= cutoff else { continue }
+            guard let date = Self.parseNewsDate(raw), date >= cutoff, date <= now else { continue }
             let isNote = (item["type"] as? String) == "Rotowire"
             // The overview pads its list with league headlines (every CFB
             // player showed the same Raiola/Oregon story) — an article
@@ -9012,10 +9015,12 @@ nonisolated struct ESPNPlayerGameLogProvider {
         }
         return Array(results
             .sorted { a, b in
-                a.isPlayerNote != b.isPlayerNote ? a.isPlayerNote
-                    : (a.publishedAt ?? .distantPast) > (b.publishedAt ?? .distantPast)
+                if a.publishedAt != b.publishedAt {
+                    return (a.publishedAt ?? .distantPast) > (b.publishedAt ?? .distantPast)
+                }
+                return a.isPlayerNote && !b.isPlayerNote
             }
-            .prefix(limit))
+            .prefix(resultLimit))
     }
 
     /// Strips tags/entities from ESPN copy that can carry inline HTML.
