@@ -15,6 +15,19 @@ nonisolated enum NFLClassicPricing {
         return daytime.count >= 2 ? daytime : current
     }
 
+    /// Prefer the familiar daytime scope. Holiday classics can also include
+    /// primetime, but only an exact posted board may enable that full-day scope.
+    static func mainGameCandidates(in games: [DFSSlateGame], excluding excluded: Set<String> = []) -> [[DFSSlateGame]] {
+        let current = games.filter { !excluded.contains($0.id) }
+        guard current.count >= 2 else { return [] }
+        let preferred = mainGames(in: current)
+        return Set(preferred.map(\.id)) == Set(current.map(\.id)) ? [current] : [preferred, current]
+    }
+
+    static func mainScope(in games: [DFSSlateGame], matching published: [(away: String, home: String, start: Date?)]) -> [DFSSlateGame]? {
+        mainGameCandidates(in: games).first { matches(published, games: $0) }
+    }
+
     private static func teamKey(_ team: String) -> String {
         switch team.uppercased() {
         case "WAS", "WSH": return "WSH"

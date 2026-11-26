@@ -144,9 +144,9 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
             return Set(events.filter { slateDay($0.date) < latest }.map(\.id))
         }()
         let slateDate = events.first(where: { !carryOverIDs.contains($0.id) })?.date ?? events.first!.date
-        let classicGames = NFLClassicPricing.mainGames(in: includedGames, excluding: carryOverIDs)
+        let currentDayGames = includedGames.filter { !carryOverIDs.contains($0.id) }
         async let classicSlateTask = RotoGrindersSalaryProvider.shared.fetchNFLMainClassicSlate(
-            games: classicGames, date: slateDate, session: session
+            games: currentDayGames, date: slateDate, session: session
         )
 
         async let perGameShowdownTask = withTaskGroup(of: (String, [String: Int]).self) { group in
@@ -255,6 +255,7 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         // Only the exact classic slate supplies Main prices. Missing players
         // remain unavailable instead of receiving projection-calibrated prices.
         let classic = await classicSlateTask
+        let classicGames = classic.flatMap { NFLClassicPricing.mainScope(in: currentDayGames, matching: $0.games) } ?? []
         var dkShowdownSalaries = await dkShowdownSalariesTask
         // ESPN's site roster omits real, DK-priced players (Trey McBride
         // once; Broncos depth on the DEN @ KC showdown). Let DK's priced
@@ -277,8 +278,8 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
                   classicGameIDs.allSatisfy({ id in priced.contains { $0.gameID == id } }) else {
                 throw NSError(domain: "NFLDFS", code: 5, userInfo: [NSLocalizedDescriptionKey: "Waiting for salary data for today's NFL slate"])
             }
-            // Primetime and carry-over games still serve their separate
-            // showdown pools; the explicit Main window excludes them.
+            // Games outside the matched classic scope retain their separate
+            // showdown pools; Main uses only its published game set.
             finalPlayers = priced + allPlayers.filter { !classicGameIDs.contains($0.gameID ?? "") }
             // Players DK prices only in a game's showdown (kickers, and
             // anyone the classic slate omits) still belong in that game's
@@ -368,10 +369,9 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         let tournamentID = "nfl-\(DFSSlateDateScope.tournamentKey(dateKey(for: slateDate)))"
         let isSingleGame = includedGames.count == 1
 
-        // DK-style Sunday windows from ET kickoff times: Main = the day
-        // games (1pm + 4pm), Afternoon Only = the 4pm window, and
-        // primetime (SNF, 6:30pm ET onward) is excluded from both — it
-        // lives as its own single-game showdown.
+        // Sunday-style afternoon windows still follow the 4pm games.
+        // Main's actual scope comes from its published classic board: a
+        // holiday board can include primetime alongside its daytime games.
         var etCal = Calendar(identifier: .gregorian)
         etCal.timeZone = TimeZone(identifier: "America/New_York")!
         func kickHourET(_ game: DFSSlateGame) -> Double {

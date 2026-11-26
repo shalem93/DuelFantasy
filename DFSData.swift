@@ -3065,16 +3065,18 @@ actor RotoGrindersSalaryProvider {
         let salaries: [String: Int]
     }
 
-    /// Upcoming Sunday prices may be published in today's master before the
-    /// Sunday master exists. Both attempts require the exact same game set.
+    /// Prefer an exact daytime classic across both published listings. If none
+    /// exists, a full-day holiday classic may include primetime. Never infer a
+    /// Main slate from showdown prices or accept a partial/multi-day game set.
     func fetchNFLMainClassicSlate(games: [DFSSlateGame], date: Date,
                                   listingDate: Date = RotoGrindersSalaryProvider.slateDayDate(),
                                   session: URLSession = .shared) async -> DKClassicSlate? {
-        guard games.count >= 2 else { return nil }
-        for sourceDate in [date, listingDate] {
-            let slates = await fetchClassicSlates(sport: "nfl", date: sourceDate, matchingGames: games, session: session)
-            if let slate = slates.first(where: { !$0.salaries.isEmpty }) { return slate }
-            if Self.dateKeyStatic(for: date) == Self.dateKeyStatic(for: listingDate) { break }
+        for scope in NFLClassicPricing.mainGameCandidates(in: games) {
+            for sourceDate in [date, listingDate] {
+                let slates = await fetchClassicSlates(sport: "nfl", date: sourceDate, matchingGames: scope, session: session)
+                if let slate = slates.first(where: { !$0.salaries.isEmpty }) { return slate }
+                if Self.dateKeyStatic(for: date) == Self.dateKeyStatic(for: listingDate) { break }
+            }
         }
         return nil
     }
