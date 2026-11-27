@@ -9973,7 +9973,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
         try await fetchBasketballSeasonForm(playerID: playerID, season: season, now: now)?.average
     }
 
-    @concurrent func fetchBasketballSeasonForm(playerID: String, season: Int, now: Date = Date(), excludingEventID: String? = nil) async throws -> DFSBasketballSeasonForm? {
+    @concurrent func fetchBasketballSeasonForm(playerID: String, season: Int, now: Date = Date(), excludingEventID: String? = nil, includeEmpty: Bool = false) async throws -> DFSBasketballSeasonForm? {
         let sport = String(playerID.prefix { $0 != "-" }).uppercased()
         guard DFSBasketballSeason.sports.contains(sport) else { return nil }
         let (athleteID, sportPath) = Self.parsePlayerID(playerID)
@@ -10028,13 +10028,20 @@ nonisolated struct ESPNPlayerGameLogProvider {
                   ["W", "L", "T"].contains(result.uppercased()) else { return false }
             return log.id != excludingEventID && log.sortDate >= start && log.sortDate <= now && seen.insert(log.id).inserted
         }
-        guard !logs.isEmpty else { return nil }
+        guard !logs.isEmpty else {
+            if includeEmpty, let filter = (json["filters"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "season" }),
+               String(describing: filter["value"] ?? "") == String(season) { return .init(games: 0, average: 0, minutes: 0) }
+            return nil
+        }
         let minutes = logs.map { log -> Double in
             let pieces = log.minutes.split(separator: ":").compactMap { Double($0) }
             return (pieces.first ?? 0) + (pieces.count == 2 ? pieces[1] / 60 : 0)
         }
         return .init(games: logs.count, average: logs.reduce(0.0) { $0 + $1.fantasyPoints } / Double(logs.count),
-                     minutes: minutes.reduce(0, +) / Double(logs.count))
+                     minutes: minutes.reduce(0, +) / Double(logs.count),
+                     playedEvents: Dictionary(logs.enumerated().filter { index, log in
+                         minutes[index] > 0 || log.fantasyPoints != 0
+                     }.map { ($0.element.id, $0.element.sortDate) }, uniquingKeysWith: { a, _ in a }))
     }
 
     private func parseGameLog(json: [String: Any], limit: Int) -> [DFSPlayerGameLog] {

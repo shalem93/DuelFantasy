@@ -29,11 +29,11 @@ import Testing
     @Test func reportedValuesUseOnlyTheOpenerEvenWhenFetchedAfterGeorgetownFinished() async throws {
         let forms = try await forms()
         let house = try #require(forms[values[0].id]); let buljan = try #require(forms[values[1].id])
-        #expect(house.production == .init(games: 1, average: 23.75, minutes: 18))
-        #expect(buljan.production == .init(games: 1, average: 22.25, minutes: 20))
+        #expect(house.production.games == 1 && house.production.average == 23.75 && house.production.minutes == 18)
+        #expect(buljan.production.games == 1 && buljan.production.average == 22.25 && buljan.production.minutes == 20)
         #expect(house.asOf < tip && buljan.asOf < tip)
         #expect(house.production.isRotation && buljan.production.isRotation)
-        #expect(NCAAMFormFixtureProtocol.requests.allSatisfy { $0.contains("season=2027") })
+        #expect(NCAAMFormFixtureProtocol.requests.filter { $0.contains("/gamelog") }.allSatisfy { $0.contains("season=2027") })
     }
 
     @Test func exactTargetEventIsExcludedEvenIfItsMetadataClaimsAnEarlierDate() async throws {
@@ -42,7 +42,7 @@ import Testing
         events[game.id]?["gameDate"] = "2026-11-04T00:30:00Z"; payload["events"] = events
         let source = try provider(["5142725": JSONSerialization.data(withJSONObject: payload)])
         let result = await source.forms(players: [values[0]], games: [game])
-        #expect(result[values[0].id]?.production == .init(games: 1, average: 23.75, minutes: 18))
+        #expect(result[values[0].id]?.production.average == 23.75 && result[values[0].id]?.production.games == 1)
     }
 
     @Test func samplesAreBlendedWithoutChangingSalariesAveragesOrAvailability() async throws {
@@ -82,7 +82,7 @@ import Testing
         async let a = source.forms(players: values, games: [game]); async let b = source.forms(players: values, games: [game])
         let pair = await (a, b)
         #expect(pair.0.count == 2 && pair.1.count == 2)
-        #expect(NCAAMFormFixtureProtocol.requests.count == 2)
+        #expect(NCAAMFormFixtureProtocol.requests.filter { $0.contains("/gamelog") }.count == 2)
         let earlier = DFSSlateGame(id: "401916296", awayTeam: "MD", homeTeam: "BUCK", startTime: DFSSlateDateScope.parseInstant("2026-11-03T00:00:00Z")!)
         let earlierPlayers = values.map { DFSPlayer(id: $0.id, name: $0.name, team: $0.team, position: $0.position, salary: $0.salary,
             projectedPoints: $0.projectedPoints, gameID: earlier.id) }
@@ -115,11 +115,13 @@ import Testing
     }
 
     @Test func generationPipelineLoadsSeasonEvidenceBeforeTakingItsWorkerSnapshot() async throws {
-        let vm = DFSViewModel(sport: "NCAAM"); vm.slateGames = [game]
-        _ = await vm.generateBotLineupsOffMain(count: 1, from: values, salaryCap: 50000, lineupSize: 6,
-                                               isSingleGame: true, collegeFormProvider: try provider())
-        #expect(vm.makeBotGenerator().ncaamSeasonForms.count == 2)
-        #expect(vm.players.isEmpty && vm.livePlayerPoints.isEmpty && vm.averagePlayerPoints.isEmpty)
+        for captain in [true, false] {
+            let vm = DFSViewModel(sport: "NCAAM"); vm.slateGames = [game]
+            _ = await vm.generateBotLineupsOffMain(count: 1, from: values, salaryCap: 50000, lineupSize: captain ? 6 : 8,
+                                                   isSingleGame: captain, collegeFormProvider: try provider())
+            #expect(vm.makeBotGenerator().ncaamSeasonForms.count == 2)
+            #expect(vm.players.isEmpty && vm.livePlayerPoints.isEmpty && vm.averagePlayerPoints.isEmpty)
+        }
     }
 }
 

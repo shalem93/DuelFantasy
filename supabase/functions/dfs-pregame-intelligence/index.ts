@@ -129,14 +129,19 @@ Deno.serve(async request => {
           const payload = await load(`https://api.draftkings.com/draftgroups/v1/draftgroups/${id}/draftables`);
           return payload ? draftKingsFacts(payload, dataScope, new Date()) : {};
         })) factLists.push(facts);
-        if (scope.sport === 'NCAAM' && scope.is_single_game) {
+        if (scope.sport === 'NCAAM') {
           const byGame = new Map(dataScope.games.map(g => [g.id, g]));
           const eligible = scope.players.filter(p => byGame.has(p.game_id) && /^ncaam-\d+$/.test(p.id));
           for (const facts of await mapLimit(eligible, 8, async p => {
             const game = byGame.get(p.game_id)!;
             const season = Number(etDay(game.start).slice(0, 4)) + (Number(etDay(game.start).slice(5, 7)) >= 8 ? 1 : 0);
             const payload = await seasonLog(`https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/athletes/${p.id.slice(6)}/gamelog?season=${season}`, load);
-            return ncaamSeasonFacts(payload, p, game, new Date());
+            const summary = summaries.find(s => s.game.id === game.id)?.payload;
+            const team = summary?.header?.competitions?.[0]?.competitors?.map((c: any) => c.team)
+              .find((t: any) => String(t?.abbreviation).toUpperCase() === p.team.toUpperCase());
+            const schedule = team?.id ? await seasonLog(`https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/${team.id}/schedule?season=${season}`, load) : null;
+            const verifiedSchedule = schedule?.team?.id === team?.id ? schedule : null;
+            return ncaamSeasonFacts(payload, p, game, new Date(), verifiedSchedule);
           })) factLists.push(facts);
         }
         const facts = footballOpportunity(scope, mergeFacts(...factLists));

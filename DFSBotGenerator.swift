@@ -127,7 +127,7 @@ nonisolated struct DFSBotGenerator: Sendable {
 
     private func hasCollegeRotationEvidence(_ player: DFSPlayer) -> Bool {
         if let form = ncaamSeasonForms[player.id], form.gameID == player.gameID, form.asOf <= Date(),
-           slateGames.contains(where: { $0.id == form.gameID && form.asOf < $0.startTime && form.season == DFSBasketballSeason.year(sport: "NCAAM", at: $0.startTime) }), form.production.isRotation { return true }
+           slateGames.contains(where: { $0.id == form.gameID && form.asOf < $0.startTime && form.season == DFSBasketballSeason.year(sport: "NCAAM", at: $0.startTime) }), form.production.isRotation, form.missedRecentGames == 0 { return true }
         guard let signal = pregameSignals[player.id], signal.seasonRotation == true, signal.gameID == player.gameID,
               let game = slateGames.first(where: { $0.id == signal.gameID }), signal.observedAt < game.startTime,
               signal.observedAt <= Date(), game.startTime.timeIntervalSince(signal.observedAt) <= 6 * 3600,
@@ -457,7 +457,7 @@ nonisolated struct DFSBotGenerator: Sendable {
             // NHL goalies use a lower projection floor — they naturally score fewer
             // fantasy points than skaters but are required roster positions
             let floor = (effectiveSport == "NHL" && p.position == "G") ? 1.0 : projFloor
-            let collegeRotation = effectiveSport == "NCAAM" && isSingleGame && hasCollegeRotationEvidence(p)
+            let collegeRotation = effectiveSport == "NCAAM" && hasCollegeRotationEvidence(p)
             return !isOut && p.projectedPoints > (collegeRotation ? 3 : floor)
         }
 
@@ -720,12 +720,14 @@ nonisolated struct DFSBotGenerator: Sendable {
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
         // padding, and greedy fallbacks cannot reintroduce excluded backups.
         let pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport)
-        let informedPlayers = effectiveSport == "NCAAM" && isSingleGame
+        let informedPlayers = effectiveSport == "NCAAM"
             ? NCAAMBotForm.applying(to: pregamePlayers, baseline: sourcePlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals)
             : pregamePlayers
+        let collegeEligible = effectiveSport == "NCAAM"
+            ? NCAAMBotForm.eligible(informedPlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals) : informedPlayers
         let players = enforceNFLDepth
-            ? NFLDFSBotPolicy.promotingPastUnavailable(informedPlayers).filter(NFLDFSBotPolicy.isEligible)
-            : informedPlayers
+            ? NFLDFSBotPolicy.promotingPastUnavailable(collegeEligible).filter(NFLDFSBotPolicy.isEligible)
+            : collegeEligible
         guard !enforceNFLDepth || players.count >= lineupSize else { return [] }
         // PGA bots have no position constraints — use salary-weighted random generation
         if effectiveSport == "PGA" {

@@ -4525,7 +4525,7 @@ final class DFSViewModel {
         onBatch: ([[String]]) -> Void = { _ in }
     ) async -> [[String]] {
         guard count > 0 else { return [] }
-        if (sportOverride ?? sport) == "NCAAM", isSingleGame {
+        if (sportOverride ?? sport) == "NCAAM" {
             let forms = await collegeFormProvider.forms(players: players, games: slateGames)
             if !forms.isEmpty { ncaamBotSeasonForms.merge(forms, uniquingKeysWith: { _, fresh in fresh }); poolRevision &+= 1 }
         }

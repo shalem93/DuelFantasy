@@ -70,3 +70,53 @@ test('pregame repairs can find these values without changing humans, prices or l
   assert.deepEqual(repairBots(s, bots, signalsFor(s, facts, now), new Date(start)), bots);
   assert.deepEqual(bots[0].player_ids, controls.map(p => p.id));
 });
+
+const rotationFixture = () => JSON.parse(readFileSync(new URL('../../../GameOnTests/Fixtures/ncaam-riley-rotation-2027.json', import.meta.url), 'utf8'));
+test('Riley is excluded after consecutive team absences in classic and captain formats using only pre-tip data', () => {
+  const f = rotationFixture(), game = { id: '401920531', start: '2026-11-27T04:57:00Z', away: 'TTU', home: 'ORE' };
+  const now = new Date('2026-11-27T04:56:00Z');
+  const riley: Player = { id: 'ncaam-5037875', name: 'Tyrone Riley IV', team: 'ORE', game_id: game.id, position: 'G', salary: 9000, projection: 36 };
+  const facts = ncaamSeasonFacts(f.log, riley, game, now, f.ore);
+  const form = facts[riley.id].season_form!;
+  assert.equal(form.games,1); assert.equal(form.average,36);
+  assert.deepEqual(form.recent_team_games,['401915943','401930884','401926073']);
+  assert.deepEqual(form.played_events,['401922029']);
+  for (const captain of [true,false]) {
+    const controls: Player[] = Array.from({length: 12},(_,i) => ({ ...riley, id: `active-${i}`, name: `Active ${i}`, salary: 4000, projection: 20, position: 'G/F' }));
+    const other = { ...riley, id: 'ncaam-other', salary: 8000 };
+    const scope: Scope = { tournament_id: 'rotation', sport: 'NCAAM', games: [game], players: [riley,other,...controls], salary_cap: 50000, is_single_game: captain, slots: captain ? null : ['G','G','G','F','F','F','UTIL','UTIL'] };
+    const signals = signalsFor(scope,{...facts,[other.id]:facts[riley.id]},now);
+    assert.equal(signals[riley.id].out,true); assert.equal(signals[riley.id].season_rotation,false); assert.equal(signals[riley.id].rotation_absent,true);
+    const picks = [riley.id,other.id,...controls.slice(0,captain ? 4:6).map(p=>p.id)];
+    const bots = [{name:'Test bot',player_ids:picks}];
+    const repaired = repairBots(scope,bots,signals,now)[0].player_ids;
+    assert.equal(repaired.length,captain ? 6:8); assert.ok(!repaired.includes(riley.id) && !repaired.includes(other.id));
+    assert.deepEqual(repairBots(scope,bots,signals,new Date(game.start)),bots);
+    const available = signalsFor(scope,mergeFacts(facts,{[riley.id]:{starter:true,source:'confirmed-lineup'}}),now);
+    assert.equal(available[riley.id].out,false);
+    const injured = signalsFor(scope,mergeFacts(facts,{[riley.id]:{out:true,source:'injury'}}),now);
+    assert.equal(injured[riley.id].rotation_absent,false); assert.equal(injured[riley.id].out,true);
+    const noSchedule = {...form,recent_team_games:undefined};
+    assert.equal(signalsFor({...scope,signals},{[riley.id]:{season_form:noSchedule,source:'espn-current-season'}},now)[riley.id].out,true);
+    const returned = {...form,played_events:[...(form.played_events ?? []), form.recent_team_games![0]]};
+    assert.equal(signalsFor({...scope,signals},{[riley.id]:{season_form:returned,source:'espn-current-season'}},now)[riley.id].out,false);
+  }
+});
+test('a valid empty season with team participation is not a high-priced rotation player', () => {
+  const f = rotationFixture(), game = { id: '401920531', start: '2026-11-27T04:57:00Z', away: 'TTU', home: 'ORE' };
+  const player: Player = { id:'ncaam-5037875',name:'No appearances',team:'ORE',position:'F',salary:9000,projection:36,game_id:game.id };
+  f.log.events = {}; f.log.seasonTypes = [];
+  const now = new Date('2026-11-27T04:56:00Z');
+  const facts = ncaamSeasonFacts(f.log,player,game,now,f.ore);
+  const scope: Scope = {tournament_id:'empty',sport:'NCAAM',games:[game],players:[player],slots:null,salary_cap:50000,is_single_game:true};
+  assert.equal(facts[player.id].season_form!.games,0);
+  assert.equal(signalsFor(scope,facts,now)[player.id].out,true);
+  assert.deepEqual(ncaamSeasonFacts(f.log,player,game,now),{});
+  assert.deepEqual(ncaamSeasonFacts({ ...f.log, seasonTypes: undefined },player,game,now,f.ore),{});
+  assert.deepEqual(ncaamSeasonFacts({ ...f.log, events: undefined },player,game,now,f.ore),{});
+});
+
+test('rotation-only exclusions and injury outs remain distinct in persisted snapshots', () => {
+  const prior = { projection: 0, out: true, starter: false, rotation_absent: true, game_id: game.id, observed_at: now.toISOString(), sources: ['espn-current-season'] };
+  assert.notEqual(materialKey({ absent: prior }), materialKey({ absent: { ...prior, rotation_absent: false } }));
+});

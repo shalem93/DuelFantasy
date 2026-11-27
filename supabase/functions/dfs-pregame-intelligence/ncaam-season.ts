@@ -1,12 +1,14 @@
 import type { Fact, Game, Player } from './core.ts';
 
-export type SeasonForm = { games: number; average: number; minutes: number; season: number; game_id: string; as_of: string };
+export type SeasonForm = { games: number; average: number; minutes: number; season: number; game_id: string; as_of: string; played_events?: string[]; recent_team_games?: string[] };
 function seasonAt(start: string): number {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' }).formatToParts(new Date(start));
   return Number(parts.find(p => p.type === 'year')!.value) + (Number(parts.find(p => p.type === 'month')!.value) >= 8 ? 1 : 0);
 }
 export function validSeasonForm(form: SeasonForm | undefined, game: Game, now: Date): form is SeasonForm {
-  return !!form && form.game_id === game.id && form.season === seasonAt(game.start) && form.games > 0
+  return !!form && form.game_id === game.id && form.season === seasonAt(game.start) && Number.isInteger(form.games) && form.games >= 0
+    && (form.recent_team_games === undefined || Array.isArray(form.recent_team_games) && form.recent_team_games.every(id => typeof id === 'string'))
+    && (form.played_events === undefined || Array.isArray(form.played_events) && form.played_events.every(id => typeof id === 'string'))
     && Number.isFinite(form.average) && Number.isFinite(form.minutes) && form.minutes >= 0
     && Number.isFinite(Date.parse(form.as_of)) && Date.parse(form.as_of) < Date.parse(game.start) && Date.parse(form.as_of) <= now.getTime();
 }
@@ -15,18 +17,39 @@ export function seasonEstimate(form: SeasonForm, baseline: number): number {
   return Math.max(0, form.average * confidence + Math.max(0, Number.isFinite(baseline) ? baseline : 0) * (1 - confidence));
 }
 
+/** The team's last completed games strictly before the target, never its
+ * current box score. Unknown schedules supply no negative eligibility proof. */
+export function recentTeamGames(payload: any, game: Game, now: Date): string[] | undefined {
+  const season = seasonAt(game.start), cutoff = Math.min(now.getTime(), Date.parse(game.start) - 1);
+  if (payload?.season?.year !== season || !Array.isArray(payload.events)) return undefined;
+  return payload.events.filter((e: any) => String(e.id) !== game.id && Number.isFinite(Date.parse(e.date))
+    && Date.parse(e.date) < cutoff && Date.parse(e.date) >= Date.parse(`${season - 1}-08-01T04:00:00Z`)
+    && e.competitions?.[0]?.status?.type?.state === 'post')
+    .sort((a: any,b: any) => Date.parse(b.date)-Date.parse(a.date)).slice(0,3).map((e: any) => String(e.id));
+}
+export function missedRecentGames(form: SeasonForm | undefined): number {
+  let count = 0;
+  for (const id of form?.recent_team_games ?? []) {
+    if (form?.played_events?.includes(id)) break;
+    count++;
+  }
+  return count;
+}
+
 /** Full completed current-season appearances, never the target game, live rows,
  * last year's FPPG, exhibitions or DNPs. ESPN's ending-year season is explicit. */
-export function ncaamSeasonFacts(payload: any, player: Player, game: Game, now: Date): Record<string, Fact> {
+export function ncaamSeasonFacts(payload: any, player: Player, game: Game, now: Date, schedule?: any): Record<string, Fact> {
   if (!/^ncaam-\d+$/.test(player.id) || player.game_id !== game.id || Date.parse(game.start) <= now.getTime()) return {};
   const season = seasonAt(game.start);
   const seasonFilter = (payload?.filters ?? []).find((f: any) => f.name === 'season');
-  if (String(seasonFilter?.value) !== String(season)) return {};
+  if (String(seasonFilter?.value) !== String(season) || !Array.isArray(payload.seasonTypes)
+    || !payload.events || typeof payload.events !== 'object' || Array.isArray(payload.events)) return {};
   const labels: string[] = payload?.labels ?? [];
   if (!['PTS','MIN','REB','AST','STL','BLK','TO','3PT'].every(label => labels.includes(label))) return {};
   const cutoff = Math.min(now.getTime(), Date.parse(game.start) - 1);
   const seen = new Set<string>();
   let count = 0, fantasy = 0, minutes = 0;
+  const played: string[] = [], recent = recentTeamGames(schedule, game, now);
   for (const type of payload.seasonTypes ?? []) for (const category of type.categories ?? []) {
     const name = `${type.displayName ?? ''} ${category.displayName ?? ''}`.toLowerCase();
     if (/preseason|all-star|exhibition/.test(name) || ['1','4'].includes(String(category.splitType))) continue;
@@ -51,10 +74,11 @@ export function ncaamSeasonFacts(payload: any, player: Player, game: Game, now: 
       fantasy += pts + threes * 0.5 + reb * 1.25 + ast * 1.5 + stl * 2 + blk * 2 - tov * 0.5 + (doubles >= 3 ? 3 : doubles >= 2 ? 1.5 : 0);
       const parts = min.split(':').map(Number);
       minutes += parts[0] + (parts.length === 2 ? parts[1] / 60 : 0);
+      if (parts[0] > 0 || parts[1] > 0 || numbers.some(n => n > 0)) played.push(id);
       count++; seen.add(id);
     }
   }
-  if (!count) return {};
-  return { [player.id]: { season_form: { games: count, average: fantasy / count, minutes: minutes / count,
-    season, game_id: game.id, as_of: new Date(cutoff).toISOString() }, source: 'espn-current-season' } };
+  if (!count && (recent?.length ?? 0) < 2) return {};
+  return { [player.id]: { season_form: { games: count, average: count ? fantasy / count : 0, minutes: count ? minutes / count : 0,
+    season, game_id: game.id, as_of: new Date(cutoff).toISOString(), played_events: played, recent_team_games: recent }, source: 'espn-current-season' } };
 }
