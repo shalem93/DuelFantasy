@@ -7640,7 +7640,7 @@ final class DFSViewModel {
                 }
             }
             let rrDelta: Int
-            if entry.isCurrentUser {
+            if entry.isCurrentUser || field?.realUserID != nil {
                 let tieCount = leaderboard.filter { $0.rank == entry.rank }.count
                 rrDelta = DFSEngine.pooledRRDelta(tiedRank: entry.rank, tieCount: max(1, tieCount), entryCount: entryCount)
             } else {
@@ -11687,7 +11687,8 @@ final class DFSViewModel {
             let uniqueName = count == 0 ? entry.name : "\(entry.name) (\(count + 1))"
             let entryRank = fieldRanks[offset]
             let tieCount = fieldTieCounts[offset]
-            let entryRRDelta = entry.isCurrentUser ? DFSEngine.pooledRRDelta(tiedRank: entryRank, tieCount: tieCount, entryCount: entryCount) : 0
+            let entryRRDelta = entry.realUserID != nil && !entry.isBot
+                ? DFSEngine.pooledRRDelta(tiedRank: entryRank, tieCount: tieCount, entryCount: entryCount) : 0
             return DFSTournamentResultRecord(
                 id: UUID().uuidString,
                 tournamentID: tournamentID,
@@ -12354,7 +12355,8 @@ final class DFSViewModel {
             let uniqueName = count == 0 ? entry.name : "\(entry.name) (\(count + 1))"
             let entryRank = fieldRanks[offset]
             let tieCount = fieldTieCounts[offset]
-            let entryRRDelta = entry.isCurrentUser ? DFSEngine.pooledRRDelta(tiedRank: entryRank, tieCount: tieCount, entryCount: entryCount) : 0
+            let entryRRDelta = entry.realUserID != nil && !entry.isBot
+                ? DFSEngine.pooledRRDelta(tiedRank: entryRank, tieCount: tieCount, entryCount: entryCount) : 0
             return DFSTournamentResultRecord(
                 id: UUID().uuidString,
                 tournamentID: tournamentID,

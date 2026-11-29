@@ -52,6 +52,15 @@ import Testing
         #expect(DFSProfileActivity.results(rows, userID: "TARGET").map(\.id) == ["november"])
     }
 
+    @Test func partialUploadDoesNotDisplayAFinalOnAnotherProfile() {
+        let contest = tournament()
+        let rows = [result("partial")]
+        #expect(DFSProfileActivity.results(rows, userID: "target", tournaments: [contest.id: contest]).isEmpty)
+        #expect(visible([entry("entered", tournament: contest)]).map(\.id) == ["entered"])
+        let final = tournament(settled: true)
+        #expect(DFSProfileActivity.results(rows, userID: "target", tournaments: [final.id: final]).map(\.id) == ["partial"])
+    }
+
     @Test func regradedResultsKeepTheLatestVersionOfEveryLineup() {
         let rows = [result("old", created: now.addingTimeInterval(-1)), result("new"), result("second", number: 2)]
         #expect(Set(DFSProfileActivity.results(rows, userID: "target").map(\.id)) == ["new", "second"])

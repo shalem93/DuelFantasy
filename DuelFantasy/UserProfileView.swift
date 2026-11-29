@@ -488,7 +488,8 @@ struct UserProfileView: View {
         guard !Task.isCancelled, dfsRequestID == request, profile.id == owner, auth.userID == viewer else { return }
         for tournament in metadata { dfsTournaments[tournament.id] = tournament }
         if let results {
-            dfsResults = DFSProfileActivity.results(results, userID: owner).sortedByContestDate(dfsTournaments)
+            dfsResults = DFSProfileActivity.results(results, userID: owner, tournaments: dfsTournaments)
+                .sortedByContestDate(dfsTournaments)
         }
         if let entries { dfsParticipation = entries }
         dfsClock = Date()

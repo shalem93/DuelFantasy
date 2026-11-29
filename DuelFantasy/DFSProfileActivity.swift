@@ -28,9 +28,13 @@ struct DFSProfileParticipationRecord: Decodable, Identifiable {
 enum DFSProfileActivity {
     private static func key(_ tid: String, _ number: Int) -> String { "\(tid)|\(number)" }
 
-    static func results(_ rows: [DFSTournamentResultRecord], userID: String) -> [DFSTournamentResultRecord] {
+    static func results(_ rows: [DFSTournamentResultRecord], userID: String,
+                        tournaments: [String: DFSTournamentRecord] = [:]) -> [DFSTournamentResultRecord] {
         var latest: [String: DFSTournamentResultRecord] = [:]
         for row in rows where row.userID?.lowercased() == userID.lowercased() && !row.isBot {
+            // Batched uploads can leave rows behind before the full field is
+            // complete. Keep joined contest metadata authoritative when present.
+            guard tournaments[row.tournamentID]?.isSettled != false else { continue }
             // is_current_user describes the client that wrote this result,
             // not the profile owner. The explicit user_id proves ownership.
             let identity = key(row.tournamentID, DFSHistoryFriends.lineupNumber(row.entryName) ?? 1)
