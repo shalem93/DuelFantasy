@@ -36,6 +36,7 @@ struct CFBWeekScoringTests {
         #expect(result.playerStats[knight]?["REC"] == 6)
         #expect(result.playerStats[knight]?["FUM"] == 1)
         #expect(result.playerStats[robinson]?["RYDS"] == -12)
+        #expect(result.allGamesFinal)
         #expect(result.playerStats[knight]?["_CFB_FINAL"] == 1)
         #expect(result.dailyBreakdown.keys.sorted() == ["20260907"])
         let live = try await scorer.fetchWeeklyPointsWithStats(sport: "CFB", playerIDs: [knight, robinson],
@@ -108,6 +109,7 @@ struct CFBWeekScoringTests {
         let result = try await scorer.fetchWeeklyAllPlayerStats(sport: "CFB", weekStartDate: start, weekEndDate: end,
                                                                restrictToPlayerIDs: [knight])
         #expect(result.playerPoints[knight] != nil)
+        #expect(!result.allGamesFinal)
         #expect(result.playerStats[knight]?["_CFB_FINAL"] == nil)
     }
 

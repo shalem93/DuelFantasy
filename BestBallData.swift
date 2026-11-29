@@ -2054,6 +2054,8 @@ struct BestBallWeeklyStatsResult {
     /// totals are a subset of the week. A partial pass must never overwrite
     /// a fuller stored total (an EPL preview dropped 84.2 → 13.2 this way).
     var isComplete: Bool = true
+    /// Bulk scoring verifies both the schedule and the final player boxes.
+    var allGamesFinal: Bool = false
 }
 
 nonisolated protocol BestBallWeeklyScoringProvider {
@@ -3960,8 +3962,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             // A missing/partial final box must retry instead of overwriting
             // a good week with a smaller, apparently finished result.
             guard boxesAvailable else { throw URLError(.cannotParseResponse) }
-            let cutoff = calendar.date(byAdding: .day, value: 1, to: weekEndDate) ?? weekEndDate
-            if Date() >= cutoff && allGamesFinal && !allGameFetches.isEmpty {
+            if Date() >= BestBallSeasonHelper.finalScoringCheckTime(sport: sport, weekEnd: weekEndDate)
+                && allGamesFinal && !allGameFetches.isEmpty {
                 for id in totalPoints.keys { totalStats[id, default: [:]]["_CFB_FINAL"] = 1 }
             }
         }
@@ -3971,7 +3973,8 @@ nonisolated struct ESPNBestBallWeeklyScoringProvider: BestBallWeeklyScoringProvi
             playerStats: totalStats,
             dailyBreakdown: dailyBreakdown,
             dailyStats: dailyStats,
-            isComplete: boardsAvailable && boxesAvailable
+            isComplete: boardsAvailable && boxesAvailable,
+            allGamesFinal: boardsAvailable && boxesAvailable && allGamesFinal && !allGameFetches.isEmpty
         )
     }
 
@@ -4603,6 +4606,15 @@ enum BestBallSeasonHelper {
         let raw = weekDateRangeRaw(sport: sport, week: week)
         if sport == "EPL" { return raw }   // already padded to whole days
         return (raw.start, raw.end.addingTimeInterval(dayRolloverHours * 3600))
+    }
+
+    /// First time the final check is useful. CFB can settle after Saturday
+    /// when the entire Tue–Mon board confirms no games remain, including Monday.
+    static func finalScoringCheckTime(sport: String, weekEnd: Date) -> Date {
+        if sport == "EPL" { return weekEnd }
+        let calendar = Calendar(identifier: .gregorian)
+        let offset = sport == "CFB" ? -1 : 1
+        return calendar.date(byAdding: .day, value: offset, to: weekEnd) ?? weekEnd
     }
 
     private static func weekDateRangeRaw(sport: String, week: Int) -> (start: Date, end: Date) {

@@ -2200,6 +2200,10 @@ final class BestBallViewModel {
     func computeWeeklyScores(leagueID: String) async {
         guard let league = currentLeague, let state = draftState,
               let token = accessToken else { return }
+        if league.hasPlayoffs {
+            await catchUpScoring(leagueID: leagueID)
+            return
+        }
         // A COMPLETED league's standings are final. Re-scoring months later
         // (stat feeds gone stale/dead) would batch-upsert garbage over the
         // real season result — the exact failure that destroyed the World
@@ -2226,7 +2230,15 @@ final class BestBallViewModel {
         token: String, advanceWeek: Bool
     ) async {
         // A mid-season league has nothing to score before its first day.
-        guard let (start, end) = leagueWeekRange(league, week: week) else { return }
+        guard leagueID == league.id, currentLeague?.id == leagueID,
+              currentLeague?.status == "active", state.league.id == leagueID,
+              let (start, end) = leagueWeekRange(league, week: week), Date() >= start else { return }
+        let members = currentMembers
+        let key = "\(leagueID)|\(week)"
+        guard scoringWeeksInFlight.insert(key).inserted else { return }
+        defer { scoringWeeksInFlight.remove(key) }
+        let saved = weeklyScores.filter { $0.leagueID == leagueID && $0.week == week }
+        if league.hasPlayoffs, Set(saved.filter(\.isFinal).map(\.memberID)) == Set(members.map(\.id)) { return }
 
         do {
             // Build player positions map from draft picks
@@ -2242,9 +2254,23 @@ final class BestBallViewModel {
                 // passes/tackles) to players someone actually drafted.
                 restrictToPlayerIDs: Set(state.picks.map(\.playerID))
             )
+            guard !Task.isCancelled, currentLeague?.id == leagueID,
+                  currentLeague?.status == "active" else { return }
+            if league.hasPlayoffs && !allPlayerResult.isComplete { return }
             let finalCFBWeek = !allPlayerResult.playerPoints.isEmpty
                 && allPlayerResult.playerPoints.keys.allSatisfy { allPlayerResult.playerStats[$0]?["_CFB_FINAL"] == 1 }
             let canFinalize = league.sport != "CFB" || finalCFBWeek
+            let checkTime = BestBallSeasonHelper.finalScoringCheckTime(sport: league.sport, weekEnd: end)
+            let roundReady: Bool
+            if league.hasPlayoffs, let bracket = playoffSnapshot, week > bracket.regularEndWeek {
+                roundReady = bracket.isSeeded && bracket.rounds
+                    .filter { ($0.firstWeek...$0.lastWeek).contains(week) }
+                    .allSatisfy { $0.member1ID != nil && $0.member2ID != nil }
+            } else {
+                roundReady = true
+            }
+            let finalized = roundReady && canFinalize && allPlayerResult.isComplete
+                && !allPlayerResult.playerPoints.isEmpty && allPlayerResult.allGamesFinal && Date() >= checkTime
 
             // Phase 1b: Extract per-member scores from the bulk result
             struct MemberScoringData {
@@ -2257,13 +2283,14 @@ final class BestBallViewModel {
             }
             var memberData: [String: MemberScoringData] = [:]
 
-            for member in currentMembers {
+            for member in members {
                 let roster = state.roster(for: member.id)
                 let playerIDSet = Set(roster.map { $0.playerID })
 
                 // Filter the bulk result to just this member's players
                 let memberPoints = allPlayerResult.playerPoints.filter { playerIDSet.contains($0.key) }
-                guard !memberPoints.isEmpty else { continue }
+                // With verified full coverage, a roster with no appearances earned zero.
+                guard !memberPoints.isEmpty || (league.hasPlayoffs && finalized && !roster.isEmpty) else { continue }
 
                 let memberStats = allPlayerResult.playerStats.filter { playerIDSet.contains($0.key) }
                 var memberDailyBreakdown: [String: [String: Double]] = [:]
@@ -2350,33 +2377,21 @@ final class BestBallViewModel {
                 print("[BestBall] Week \(week) recompute came back all-zero over existing real scores — refusing to overwrite")
                 return
             }
-            if !canFinalize {
+            if !canFinalize || (league.hasPlayoffs && !finalized) {
                 for memberID in memberMatchupResult.keys { memberMatchupResult[memberID] = "pending" }
             }
-            let (_, finalWeekEnd) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
-            let finalized = canFinalize && allPlayerResult.isComplete && !allPlayerResult.playerPoints.isEmpty
-                && Date() > finalWeekEnd.addingTimeInterval(86400)
             if finalized {
-                for member in currentMembers where memberOpponent[member.id] == nil {
+                for member in members where memberOpponent[member.id] == nil {
                     memberMatchupResult[member.id] = "tie" // bye / eliminated / points-only regular season
                 }
             }
-            let weeklyScoreEntries = currentMembers.compactMap { member -> (memberID: String, totalPoints: Double, scoringPlayerIDs: [String], playerPoints: [String: Double], playerStats: [String: [String: Double]], opponentMemberID: String?, matchupResult: String?)? in
+            let weeklyScoreEntries = members.compactMap { member -> (memberID: String, totalPoints: Double, scoringPlayerIDs: [String], playerPoints: [String: Double], playerStats: [String: [String: Double]], opponentMemberID: String?, matchupResult: String?)? in
                 guard let data = memberData[member.id] else { return nil }
                 return (member.id, data.total, data.scoringIDs, data.playerPoints, data.playerStats, memberOpponent[member.id], memberMatchupResult[member.id])
             }
-            try await SupabaseService.shared.batchUpsertWeeklyScores(
-                leagueID: leagueID, week: week,
-                memberScores: weeklyScoreEntries,
-                scorerVersion: league.scorerVersion,
-                finalized: league.hasPlayoffs && finalized,
-                weekEndsAt: finalized ? finalWeekEnd : nil,
-                accessToken: token
-            )
-
             // Batch write all daily scores in a single POST
             var dailyEntries: [(leagueID: String, memberID: String, week: Int, gameDate: String, playerPoints: [String: Double], playerStats: [String: [String: Double]])] = []
-            for member in currentMembers {
+            for member in members {
                 guard let data = memberData[member.id] else { continue }
                 for (dateKey, dayPoints) in data.dailyBreakdown {
                     let dayStats = data.dailyStats[dateKey] ?? [:]
@@ -2385,10 +2400,21 @@ final class BestBallViewModel {
             }
             try await SupabaseService.shared.batchUpsertDailyScores(entries: dailyEntries, accessToken: token)
 
+            try await SupabaseService.shared.batchUpsertWeeklyScores(
+                leagueID: leagueID, week: week,
+                memberScores: weeklyScoreEntries,
+                scorerVersion: league.scorerVersion,
+                finalized: league.hasPlayoffs && finalized,
+                weekEndsAt: finalized ? checkTime : nil,
+                accessToken: token
+            )
+
+            guard !Task.isCancelled, currentLeague?.id == leagueID else { return }
+
             // Recompute standings locally from what we just computed + existing scores
             // Build updated weeklyScores from DB + this week's new data
             var updatedScores = weeklyScores.filter { $0.week != week }
-            for member in currentMembers {
+            for member in members {
                 guard let data = memberData[member.id] else { continue }
                 updatedScores.append(BestBallWeeklyScore(
                     id: "\(leagueID)-\(member.id)-\(week)",
@@ -2410,19 +2436,19 @@ final class BestBallViewModel {
             try await SupabaseService.shared.batchUpsertStandings(standings: standingEntries, accessToken: token)
 
             if league.hasPlayoffs {
-                if let saved = try await SupabaseService.shared.refreshBestBallPlayoffs(leagueID: leagueID, accessToken: token) {
+                if finalized, let saved = try await SupabaseService.shared.refreshBestBallPlayoffs(leagueID: leagueID, accessToken: token) {
                     playoffRecords[leagueID] = saved
                     if saved.completedAt != nil { currentLeague?.status = "completed" }
                 }
             }
 
             // Advance week if applicable
-            if advanceWeek && canFinalize && (!league.hasPlayoffs || finalized) {
+            if !league.hasPlayoffs && advanceWeek && canFinalize {
                 if week < league.totalWeeks {
                     try await SupabaseService.shared.updateLeagueWeek(
                         leagueID: leagueID, week: week + 1, accessToken: token
                     )
-                } else if !league.hasPlayoffs {
+                } else {
                     try await SupabaseService.shared.updateLeagueStatus(
                         leagueID: leagueID, status: "completed", accessToken: token
                     )
@@ -2451,12 +2477,17 @@ final class BestBallViewModel {
         await loadLeagueDetail(leagueID: league.id)
     }
 
-    func catchUpScoring(leagueID: String) async {
-        guard let league = currentLeague, let state = draftState,
+    @ObservationIgnored private var scoringWeeksInFlight: Set<String> = []
+    @ObservationIgnored private var catchUpInFlight: Set<String> = []
+
+    func catchUpScoring(leagueID: String, finishedWeeksOnly: Bool = false) async {
+        guard let league = currentLeague, league.id == leagueID, let state = draftState,
               let token = accessToken, league.status == "active" else {
-            catchUpProgress = "Cannot score: league or draft data not loaded"
             return
         }
+
+        guard catchUpInFlight.insert(leagueID).inserted else { return }
+        defer { catchUpInFlight.remove(leagueID) }
 
         if league.sport == "EPL" { await EPLMatchweekProvider.refreshIfStale() }
         let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
@@ -2464,16 +2495,17 @@ final class BestBallViewModel {
 
         // Figure out which weeks actually need scoring BEFORE starting any work
         var weeksToScore: [Int] = []
-        let firstWeek = BestBallSeasonHelper.startWeek(sport: league.sport, startDay: startDay(for: league))
+        let firstWeek = league.hasPlayoffs ? league.scoringStartWeek
+            : BestBallSeasonHelper.startWeek(sport: league.sport, startDay: startDay(for: league))
         for week in firstWeek...max(firstWeek, targetWeek) where week <= targetWeek {
             let weekScores = weeklyScores.filter { $0.week == week }
             let (_, catchUpWeekEnd) = BestBallSeasonHelper.weekDateRange(sport: league.sport, week: week)
             let weekEndedLongEnough = Date() > (Calendar.current.date(byAdding: .day, value: 1, to: catchUpWeekEnd) ?? catchUpWeekEnd)
-            let isFullyScored = weekEndedLongEnough
-                && !weekScores.isEmpty
-                && Set(weekScores.map(\.memberID)) == Set(currentMembers.map(\.id))
-                && weekScores.allSatisfy { league.hasPlayoffs ? $0.isFinal : $0.isFinalized(for: league.sport) }
-                && weekScores.contains(where: { $0.totalPoints > 0 })
+            if finishedWeeksOnly && Date() < BestBallSeasonHelper.finalScoringCheckTime(sport: league.sport, weekEnd: catchUpWeekEnd) { continue }
+            let hasEveryMember = !weekScores.isEmpty && Set(weekScores.map(\.memberID)) == Set(currentMembers.map(\.id))
+            let isFullyScored = hasEveryMember && (league.hasPlayoffs ? weekScores.allSatisfy(\.isFinal)
+                : weekEndedLongEnough && weekScores.allSatisfy { $0.isFinalized(for: league.sport) }
+                    && weekScores.contains(where: { $0.totalPoints > 0 }))
 
             if !isFullyScored {
                 weeksToScore.append(week)
@@ -2487,7 +2519,7 @@ final class BestBallViewModel {
 
         // Score only the weeks that need it
         for (idx, week) in weeksToScore.enumerated() {
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled, currentLeague?.id == leagueID, currentLeague?.status == "active" else { break }
 
             catchUpProgress = "Scoring week \(week) of \(targetWeek) (\(idx + 1)/\(weeksToScore.count))..."
 
@@ -2504,7 +2536,15 @@ final class BestBallViewModel {
 
         catchUpProgress = ""
         // Single reload at the end to pick up all new data
+        guard !Task.isCancelled, currentLeague?.id == leagueID else { return }
+        let priorWeek = selectedWeek
         await loadLeagueDetail(leagueID: leagueID)
+        if finishedWeeksOnly, currentLeague?.id == leagueID, selectedWeek != priorWeek {
+            selectedWeek = priorWeek
+            if let league = currentLeague { loadMatchupsForWeek(week: priorWeek, league: league) }
+            await loadDailyScores(leagueID: leagueID, week: priorWeek)
+            resetSelectedDate()
+        }
     }
 
     // MARK: - Live Scoring

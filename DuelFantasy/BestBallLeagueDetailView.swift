@@ -5,6 +5,7 @@ struct BestBallLeagueDetailView: View {
     let leagueID: String
     @EnvironmentObject private var auth: AuthViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: LeagueTab = .standings
     /// One best_ball_league_viewed per visit, not one per return from a pushed screen.
     @State private var trackedView = false
@@ -157,6 +158,15 @@ struct BestBallLeagueDetailView: View {
                 guard !Task.isCancelled else { break }
                 await viewModel.loadLeagueDetail(leagueID: leagueID)
                 await viewModel.autoStartScheduledDraftIfDue()
+            }
+        }
+        .task(id: "\(league?.id ?? "")|\(league?.status ?? "")|\(scenePhase)") {
+            guard scenePhase == .active, league?.hasPlayoffs == true else { return }
+            while !Task.isCancelled, league?.id == leagueID, league?.status == "active" {
+                // Retrying also covers the transition while someone stays on
+                // the league page and feeds finish after the first attempt.
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                await viewModel.catchUpScoring(leagueID: leagueID, finishedWeeksOnly: true)
             }
         }
     }
