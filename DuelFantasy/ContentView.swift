@@ -1980,29 +1980,31 @@ struct ContentView: View {
                         // (state == "post"). Default to keeping the pick visible if we
                         // can't verify — avoids hiding valid picks for same-name rematches
                         // or when the match data isn't in knownMatchesByID.
-                        if recentResultNames.contains(displayName) {
+                        if !isDerivedPickemMatchID(matchID), recentResultNames.contains(displayName) {
                             let isConfirmedFinished = match?.state == "post"
                             if isConfirmedFinished {
                                 return nil
                             }
                         }
                         // Skip duplicates (same game, different ID)
-                        guard seenActiveNames.insert(displayName).inserted else { return nil }
-                        let isLive = match?.state == "in"
+                        let identity = isDerivedPickemMatchID(matchID) ? matchID : displayName
+                        guard seenActiveNames.insert(identity).inserted else { return nil }
+                        let currentGame = currentGameForPick(matchID)
+                        let isLive = currentGame?.isLive == true
                         // Format date label (e.g. "4/19")
                         let dateLabel: String = {
-                            let startDate = match?.startsAt ?? pickDetails[matchID]?.startsAt
+                            let startDate = currentGame?.startsAt ?? pickDetails[matchID]?.startsAt
                             guard let startDate else { return "" }
                             let cal = Calendar.current
                             let month = cal.component(.month, from: startDate)
                             let day = cal.component(.day, from: startDate)
                             return "\(month)/\(day)"
                         }()
-                        // What's at stake: from the live match option if
-                        // present, else the persisted pick detail.
                         let option = match?.options.first(where: { $0.team == team })
-                        let gainRR = option?.gainRR ?? pickDetails[matchID]?.gainRR
-                        let lossRR = option?.lossRR ?? pickDetails[matchID]?.lossRR
+                        let detail = pickDetails[matchID]
+                        let savedLine = PickemGameLine(id: matchID) != nil && detail?.team == team ? detail : nil
+                        let gainRR = savedLine?.gainRR ?? option?.gainRR ?? detail?.gainRR
+                        let lossRR = savedLine?.lossRR ?? option?.lossRR ?? detail?.lossRR
                         let rrLabel: String = {
                             guard let gainRR, let lossRR else { return "" }
                             return "+\(gainRR) / -\(lossRR)"
@@ -3062,6 +3064,17 @@ struct ContentView: View {
         .disabled(match.isLocked || isResolved)
     }
 
+    private func gameLineRows(for game: Match) -> [Match] {
+        let saved = picksByMatch.compactMap { id, team -> (String, PickOption)? in
+            guard PickemGameLine(id: id)?.gameID == game.id, !resolvedMatches.contains(id) else { return nil }
+            if let detail = pickDetails[id], detail.team == team {
+                return (id, PickOption(team: team, gainRR: detail.gainRR, lossRR: detail.lossRR))
+            }
+            return knownMatchesByID[id]?.options.first(where: { $0.team == team }).map { (id, $0) }
+        }
+        return PickemGameLine.rows(for: game, current: matches, saved: Dictionary(uniqueKeysWithValues: saved))
+    }
+
     private func compactMarketRow(_ market: Match, label: String) -> some View {
         HStack(spacing: 6) {
             Text(label)
@@ -3298,7 +3311,7 @@ struct ContentView: View {
             // Derived markets: margin & total rows, then player props.
             // Hidden entirely in Simple Pick'em mode — winners only.
             if !pickemSimpleMode {
-                let extraMarkets = matches.filter { $0.id.hasPrefix(match.id + "|") && !$0.id.contains("|prop|") }
+                let extraMarkets = gameLineRows(for: match)
                 ForEach(extraMarkets) { market in
                     compactMarketRow(market, label: market.id.contains("|sprd|") ? "MARGIN" : "TOTAL")
                 }
@@ -3420,7 +3433,11 @@ struct ContentView: View {
         let gainRR: Int
         let lossRR: Int
 
-        if let match = knownMatchesByID[matchID],
+        if PickemGameLine(id: matchID) != nil, let detail = pickDetails[matchID], detail.team == selectedTeam {
+            matchName = detail.matchName
+            gainRR = detail.gainRR
+            lossRR = detail.lossRR
+        } else if let match = knownMatchesByID[matchID],
            let selectedOption = match.options.first(where: { $0.team == selectedTeam }) {
             matchName = matchDisplayName(for: match)
             gainRR = selectedOption.gainRR
@@ -3468,21 +3485,22 @@ struct ContentView: View {
         // Also resolve any duplicate IDs for the same game (e.g. odds- vs espn-).
         // Without this, the duplicate stays in picksByMatch and shows in active picks
         // even though the game is settled.
-        let settledDisplayName = matchName
-        for (otherID, otherTeam) in picksByMatch where otherID != matchID {
-            guard otherTeam == selectedTeam else { continue }
-            let otherName = knownMatchesByID[otherID].map { matchDisplayName(for: $0) }
-                ?? pickDetails[otherID]?.matchName
-            if otherName == settledDisplayName {
-                resolvedMatches.insert(otherID)
-                picksByMatch[otherID] = nil
-                pickDetails[otherID] = nil
+        if !isDerivedPickemMatchID(matchID) {
+            for (otherID, otherTeam) in picksByMatch where otherID != matchID && !isDerivedPickemMatchID(otherID) {
+                guard otherTeam == selectedTeam else { continue }
+                let otherName = knownMatchesByID[otherID].map { matchDisplayName(for: $0) }
+                    ?? pickDetails[otherID]?.matchName
+                if otherName == matchName {
+                    resolvedMatches.insert(otherID)
+                    picksByMatch[otherID] = nil
+                    pickDetails[otherID] = nil
+                }
             }
         }
 
         // Use the match start date (not settlement time) so the displayed date
         // reflects when the game was actually played.
-        let matchDate = knownMatchesByID[matchID]?.startsAt
+        let matchDate = currentGameForPick(matchID)?.startsAt
             ?? pickDetails[matchID]?.startsAt
             ?? Date()
 
@@ -3534,6 +3552,10 @@ struct ContentView: View {
         }
     }
 
+    private func currentGameForPick(_ matchID: String) -> Match? {
+        PickemGameLine(id: matchID).flatMap { knownMatchesByID[$0.gameID] } ?? knownMatchesByID[matchID]
+    }
+
     private func reconcileCompletedPicks() async {
         let now = Date()
         let allUnresolved = Set(picksByMatch.keys).subtracting(resolvedMatches)
@@ -3550,7 +3572,8 @@ struct ContentView: View {
                 return false
             }
             // Future match check
-            if let match = knownMatchesByID[matchID], match.startsAt > now {
+            let start = currentGameForPick(matchID)?.startsAt ?? pickDetails[matchID]?.startsAt
+            if let start, start > now {
                 futureCount += 1
                 return false
             }
@@ -4254,11 +4277,7 @@ struct ContentView: View {
                 // Fetched matches update or add entries; matches that already exist
                 // locally but are absent from this fetch are KEPT (they may have been
                 // missing due to a partial/degraded API response).
-                var mergedByID: [String: Match] = [:]
-                // Start with existing matches
-                for m in matches { mergedByID[m.id] = m }
-                // Overlay with fresh data
-                for m in fetchedMatches { mergedByID[m.id] = m }
+                var mergedByID = PickemGameLine.merge(existing: matches, fetched: fetchedMatches)
                 // Also update knownMatchesByID (accumulates forever)
                 for m in fetchedMatches { knownMatchesByID[m.id] = m }
 
@@ -4403,7 +4422,7 @@ struct ContentView: View {
                 // picks whose matchId was deduplicated (e.g. odds- replaced by espn-).
                 let displayedKeyToID: [String: String] = {
                     var map: [String: String] = [:]
-                    for m in matches {
+                    for m in matches where !isDerivedPickemMatchID(m.id) {
                         let dateKey = dedupDateFormatter.string(from: m.startsAt)
                         map["\(m.awayTeam)|\(m.homeTeam)|\(m.league)|\(dateKey)"] = m.id
                     }
@@ -4426,7 +4445,7 @@ struct ContentView: View {
                             // displayed matches, check if a match with the same teams exists under
                             // a different ID (deduplication replaced odds- with espn-).
                             var effectiveID = pick.matchId
-                            if mergedByID[effectiveID] == nil {
+                            if !isDerivedPickemMatchID(effectiveID), mergedByID[effectiveID] == nil {
                                 if let knownMatch = knownMatchesByID[pick.matchId] {
                                     let dateKey = dedupDateFormatter.string(from: knownMatch.startsAt)
                                     let key = "\(knownMatch.awayTeam)|\(knownMatch.homeTeam)|\(knownMatch.league)|\(dateKey)"
@@ -4442,7 +4461,7 @@ struct ContentView: View {
                                     if let displayedID = displayedNameToID[pick.matchName] {
                                         effectiveID = displayedID
                                     } else if let found = matches.first(where: { m in
-                                        m.startsAt <= Date()
+                                        !isDerivedPickemMatchID(m.id) && m.startsAt <= Date()
                                         && m.options.contains(where: { $0.team == pick.pickedTeam })
                                         && (pick.matchName.contains(m.awayTeam) || pick.matchName.contains(m.homeTeam))
                                     }) {
@@ -4462,16 +4481,18 @@ struct ContentView: View {
                                 didChange = true
                             }
                             // Server picks win for any match we don't already have a local pick for.
-                            // Only add if effectiveID maps to a displayed match (prevents ghost entries
-                            // when the server pick's ID couldn't be resolved to a displayed match).
-                            if picksByMatch[effectiveID] == nil && mergedByID[effectiveID] != nil {
+                            // A saved full-game line may have moved off the board.
+                            // Its exact ID survives; the base game supplies the lock time.
+                            let lineGame = PickemGameLine(id: effectiveID).flatMap { mergedByID[$0.gameID] }
+                            let match = mergedByID[effectiveID] ?? lineGame
+                            if picksByMatch[effectiveID] == nil, let match {
                                 picksByMatch[effectiveID] = pick.pickedTeam
                                 pickDetails[effectiveID] = PickDetail(
                                     matchName: pick.matchName,
                                     team: pick.pickedTeam,
                                     gainRR: pick.gainRr,
                                     lossRR: pick.lossRr,
-                                    startsAt: mergedByID[effectiveID]?.startsAt
+                                    startsAt: match.startsAt
                                 )
                                 didChange = true
                             }
@@ -4601,8 +4622,10 @@ struct ContentView: View {
                     // where the user picked the same team. Check that the local key is NOT
                     // already in settledMatchIDs (it would be its own settled entry) and
                     // is NOT an active pick for a future game.
-                    if picksByMatch[pick.matchId] == nil,
-                       let localEntry = picksByMatch.first(where: { $0.value == pick.pickedTeam && $0.key != pick.matchId }),
+                    if !isDerivedPickemMatchID(pick.matchId), picksByMatch[pick.matchId] == nil,
+                       let localEntry = picksByMatch.first(where: {
+                           !isDerivedPickemMatchID($0.key) && $0.value == pick.pickedTeam && $0.key != pick.matchId
+                       }),
                        !settledMatchIDs.contains(localEntry.key) {
                         // Only remap if the local key is truly a duplicate of the same game
                         // (e.g. odds- vs espn- for the exact same real-world match).
@@ -4677,6 +4700,7 @@ struct ContentView: View {
                 dateFmt.timeZone = TimeZone(secondsFromGMT: 0)
                 var staleIDs: [String] = []
                 for (matchID, team) in picksByMatch where !resolvedMatches.contains(matchID) {
+                    guard !isDerivedPickemMatchID(matchID) else { continue }
                     let displayName = knownMatchesByID[matchID].map { matchDisplayName(for: $0) }
                         ?? pickDetails[matchID]?.matchName
                     guard let name = displayName else { continue }
@@ -4741,7 +4765,10 @@ struct ContentView: View {
                     }
                     // If the local pick exists under a DIFFERENT (remapped) ID,
                     // recognize that ID as server-active too.
-                    if let localID = picksByMatch.first(where: { $0.value == pick.pickedTeam && $0.key != pick.matchId })?.key,
+                    if !isDerivedPickemMatchID(pick.matchId),
+                       let localID = picksByMatch.first(where: {
+                           !isDerivedPickemMatchID($0.key) && $0.value == pick.pickedTeam && $0.key != pick.matchId
+                       })?.key,
                        !serverActiveIDs.contains(localID) {
                         serverActiveIDs.insert(localID)
                         if resolvedMatches.contains(localID) {
@@ -4754,7 +4781,9 @@ struct ContentView: View {
                     if picksByMatch[pick.matchId] == nil {
                         // Only add under the server ID if no local pick for the same team
                         // already exists (it may have been remapped to a different displayed ID)
-                        let alreadyHasPick = picksByMatch.values.contains(pick.pickedTeam)
+                        let alreadyHasPick = !isDerivedPickemMatchID(pick.matchId) && picksByMatch.contains {
+                            !isDerivedPickemMatchID($0.key) && $0.value == pick.pickedTeam
+                        }
                         if !alreadyHasPick {
                             picksByMatch[pick.matchId] = pick.pickedTeam
                             pickDetails[pick.matchId] = PickDetail(
@@ -4762,7 +4791,7 @@ struct ContentView: View {
                                 team: pick.pickedTeam,
                                 gainRR: pick.gainRr,
                                 lossRR: pick.lossRr,
-                                startsAt: knownMatchesByID[pick.matchId]?.startsAt
+                                startsAt: currentGameForPick(pick.matchId)?.startsAt
                             )
                             didChange = true
                         }
@@ -4780,9 +4809,10 @@ struct ContentView: View {
                 let localUnresolved = picksByMatch.filter { entry in
                     guard !resolvedMatches.contains(entry.key) else { return false }
                     guard !serverActiveIDs.contains(entry.key) else { return false }
-                    guard !serverActiveTeams.contains(entry.value) else { return false }
+                    if !isDerivedPickemMatchID(entry.key), serverActiveTeams.contains(entry.value) { return false }
                     // Never mark a future match as settled — the game hasn't happened yet
-                    if let match = knownMatchesByID[entry.key], match.startsAt > Date() {
+                    let start = currentGameForPick(entry.key)?.startsAt ?? pickDetails[entry.key]?.startsAt
+                    if let start, start > Date() {
                         return false
                     }
                     // If the pick has local details but the server doesn't know about it
@@ -4891,7 +4921,7 @@ struct ContentView: View {
                         team: pick.pickedTeam,
                         gainRR: pick.gainRr,
                         lossRR: pick.lossRr,
-                        startsAt: knownMatchesByID[pick.matchId]?.startsAt
+                        startsAt: currentGameForPick(pick.matchId)?.startsAt
                     )
                 }
                 if !serverActivePicks.isEmpty {
