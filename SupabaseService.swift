@@ -463,6 +463,14 @@ struct FantasyLedgerRecord: Codable {
         case kind
         case rrDelta = "rr_delta"
     }
+
+    static func bestBallNetByLeague(_ ledger: [Self]) -> [String: Int] {
+        var net: [String: Int] = [:]
+        for row in ledger where row.kind.hasPrefix("bestball_") {
+            net[row.refID, default: 0] += row.rrDelta
+        }
+        return net
+    }
 }
 
 struct BestBallMemberRecord: Codable, Identifiable {
@@ -2743,13 +2751,18 @@ nonisolated final class SupabaseService {
 
     // MARK: - Fantasy RR Ledger
 
-    func fetchFantasyLedger(userID: String, accessToken: String) async throws -> [FantasyLedgerRecord] {
+    func fetchFantasyLedger(userID: String, accessToken: String, refIDs: [String]? = nil) async throws -> [FantasyLedgerRecord] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/fantasy_rr_ledger"), resolvingAgainstBaseURL: false)
-        components?.queryItems = [
+        var query = [
             URLQueryItem(name: "user_id", value: "eq.\(userID)"),
             URLQueryItem(name: "select", value: "user_id,ref_id,kind,rr_delta"),
             URLQueryItem(name: "limit", value: "1000")
         ]
+        if let refIDs {
+            guard !refIDs.isEmpty else { return [] }
+            query.append(URLQueryItem(name: "ref_id", value: "in.(\(refIDs.joined(separator: ",")))"))
+        }
+        components?.queryItems = query
         guard let url = components?.url else { throw URLError(.badURL) }
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
     }

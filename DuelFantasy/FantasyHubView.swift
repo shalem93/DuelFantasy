@@ -313,7 +313,8 @@ struct FantasyHubView: View {
 
     @ViewBuilder
     private var activeContestsSection: some View {
-        let hasActiveBestBall = !bestBallViewModel.myLeagues.isEmpty
+        let inPlayBestBallLeagues = bestBallViewModel.myLeagues.filter { $0.status != "completed" }
+        let hasActiveBestBall = !inPlayBestBallLeagues.isEmpty
         let hasActivePlayoffTiers = playoffTiersViewModel.hasSubmitted && !playoffTiersViewModel.isSettled
         let hasActiveMLBTiers = mlbPostseasonTiersViewModel.hasSubmitted && !mlbPostseasonTiersViewModel.isSettled
         let hasActiveTennisBracket = tennisBracketViewModel.hasSubmitted && !tennisBracketViewModel.isSettled
@@ -480,7 +481,7 @@ struct FantasyHubView: View {
                     // One card per league, Yahoo-style: live matchup
                     // scoreboard for active H2H leagues, a compact status
                     // card otherwise. Tapping goes straight into the league.
-                    ForEach(bestBallViewModel.myLeagues, id: \.id) { league in
+                    ForEach(inPlayBestBallLeagues, id: \.id) { league in
                         NavigationLink {
                             BestBallLeagueDetailView(viewModel: bestBallViewModel, leagueID: league.id)
                         } label: {
@@ -1042,6 +1043,11 @@ struct FantasyHubView: View {
         Set((try? JSONDecoder().decode([String].self, from: activeTidsSnapshotData)) ?? [])
     }
 
+    private func cachedFantasyResults(for userID: String) -> [DFSResult] {
+        guard fantasyPastResultsOwner == userID else { return [] }
+        return (try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache)) ?? []
+    }
+
     /// Union of (1) locally-cached results from `dfsHistoryData` and
     /// (2) results freshly fetched from the server, filtered to just
     /// the Fantasy-hub games. Deduped by `tournamentId`; the locally-
@@ -1061,14 +1067,7 @@ struct FantasyHubView: View {
                 return true
             }
         }()
-        let serverCached: [DFSResult] = {
-            guard fantasyPastResultsOwner == (tennisBracketViewModel.userID ?? ""),
-                  !fantasyPastResultsCache.isEmpty,
-                  let decoded = try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache) else {
-                return []
-            }
-            return decoded
-        }()
+        let serverCached = cachedFantasyResults(for: tennisBracketViewModel.userID ?? "")
         let localTids = Set(local.compactMap { $0.tournamentId })
         let serverOnly = serverCached.filter { result in
             guard let tid = result.tournamentId else { return false }
@@ -1476,6 +1475,14 @@ struct FantasyHubView: View {
                 Array(memberByLeague.keys), accessToken: token
             )) ?? []
             let completedLeagues = allLeagues.filter { $0.status == "completed" }
+            let ledger = try? await SupabaseService.shared.fetchFantasyLedger(
+                userID: userID, accessToken: token, refIDs: completedLeagues.map(\.id)
+            )
+            let netRR = ledger.map(FantasyLedgerRecord.bestBallNetByLeague)
+            // Keep the last confirmed RR if the ledger request fails.
+            let cachedRR = netRR == nil ? Dictionary(cachedFantasyResults(for: userID).compactMap { row in
+                row.tournamentId.map { ($0, row.rrDelta) }
+            }, uniquingKeysWith: { first, _ in first }) : [:]
             for leagueRec in completedLeagues {
                 let syntheticTid = "bestball-\(leagueRec.id)"
                 guard collected[syntheticTid] == nil else { continue }
@@ -1494,7 +1501,7 @@ struct FantasyHubView: View {
                     rank: mine.rank,
                     totalEntries: totalEntries,
                     lineupPoints: mine.totalPoints,
-                    rrDelta: 0,
+                    rrDelta: netRR?[leagueRec.id] ?? cachedRR[syntheticTid] ?? 0,
                     loggedAt: loggedAt,
                     tournamentId: syntheticTid
                 )
@@ -1574,11 +1581,8 @@ struct FantasyHubView: View {
         // over the cache, which is why past results vanished between
         // sessions and took a full slow re-fetch to reappear.
         // Another account's cache is not ours to merge into.
-        let existing: [DFSResult] = fantasyPastResultsOwner == userID
-            ? ((try? JSONDecoder().decode([DFSResult].self, from: fantasyPastResultsCache)) ?? [])
-            : []
         var merged: [String: DFSResult] = [:]
-        for r in existing { if let tid = r.tournamentId { merged[tid] = r } }
+        for r in cachedFantasyResults(for: userID) { if let tid = r.tournamentId { merged[tid] = r } }
         for r in results { if let tid = r.tournamentId { merged[tid] = r } }   // fresh rows win
         let mergedResults = Array(merged.values)
             .filter { !isExcludedFantasy($0.tournamentId ?? "") }
@@ -1778,9 +1782,17 @@ struct FantasyHubView: View {
             }
             Spacer()
             if result.rrDelta != 0 {
-                Text("\(result.rrDelta >= 0 ? "+" : "")\(result.rrDelta)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(result.rrDelta >= 0 ? .green : .red)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(result.rrDelta > 0 ? "+" : "")\(result.rrDelta.formatted())")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(result.rrDelta > 0 ? .green : .red)
+                    if tid.hasPrefix("bestball-") {
+                        Text("RR")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
             if archived {
                 Text("Final")
