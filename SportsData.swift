@@ -1710,6 +1710,78 @@ func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) 
     }
 }
 
+nonisolated struct PickemScoreEvent: Hashable, Sendable {
+    let eventID: String
+    let summaryURL: URL
+
+    @MainActor init?(matchID: String) {
+        let base = matchID.prefix { $0 != "|" }
+        let parts = base.split(separator: "-", maxSplits: 2)
+        guard parts.count == 3, parts[0] == "espn", Int(parts[2]) != nil,
+              let sport = ESPSportDefinition.majorSports.first(where: { $0.oddsSportKey == parts[1] }) else { return nil }
+        let id = String(parts[2])
+        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sport.sportPath)/\(sport.leaguePath)/summary?event=\(id)") else { return nil }
+        eventID = id
+        summaryURL = url
+    }
+}
+
+nonisolated struct PickemFinalScore: Sendable {
+    let event: PickemScoreEvent
+    let away: Int
+    let home: Int
+    let awayTeam: String
+    let homeTeam: String
+
+    var label: String { "Final · \(awayTeam) \(away) – \(homeTeam) \(home)" }
+
+    init?(event: PickemScoreEvent, data: Data) {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let header = json["header"] as? [String: Any],
+              let competitions = header["competitions"] as? [[String: Any]],
+              let competition = competitions.first(where: { $0["id"] as? String == event.eventID }),
+              let status = competition["status"] as? [String: Any],
+              let type = status["type"] as? [String: Any],
+              type["state"] as? String == "post", type["completed"] as? Bool == true,
+              let teams = competition["competitors"] as? [[String: Any]],
+              let away = Self.score(for: "away", in: teams),
+              let home = Self.score(for: "home", in: teams) else { return nil }
+        let statusName = (type["name"] as? String ?? "").uppercased()
+        guard !["CANCEL", "POSTPON", "FORFEIT", "ABANDON", "SUSPEND", "NO_CONTEST"].contains(where: statusName.contains) else { return nil }
+        self.event = event
+        self.away = away.points
+        self.home = home.points
+        awayTeam = away.name
+        homeTeam = home.name
+    }
+
+    private static func score(for side: String, in teams: [[String: Any]]) -> (points: Int, name: String)? {
+        guard let competitor = teams.first(where: { $0["homeAway"] as? String == side }),
+              let points = (competitor["score"] as? String).flatMap(Int.init) ?? competitor["score"] as? Int,
+              points >= 0 else { return nil }
+        let team = competitor["team"] as? [String: Any]
+        let abbreviation = team?["abbreviation"] as? String ?? ""
+        let name = abbreviation.isEmpty ? (team?["shortDisplayName"] as? String ?? side.capitalized) : abbreviation
+        return (points, name)
+    }
+}
+
+/// Result rows for different markets share one read of the same final game.
+actor PickemFinalScores {
+    static let shared = PickemFinalScores()
+    private let provider = ESPNMatchResultProvider()
+    private var requests: [PickemScoreEvent: Task<PickemFinalScore?, Never>] = [:]
+
+    func score(for event: PickemScoreEvent) async -> PickemFinalScore? {
+        if let existing = requests[event] { return await existing.value }
+        let request = Task { await provider.fetchFinalScore(for: event) }
+        requests[event] = request
+        let score = await request.value
+        if score == nil { requests[event] = nil }
+        return score
+    }
+}
+
 nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
     private let session: URLSession
 
@@ -1723,6 +1795,12 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
             config.timeoutIntervalForResource = 15
             self.session = URLSession(configuration: config)
         }
+    }
+
+    @concurrent func fetchFinalScore(for event: PickemScoreEvent) async -> PickemFinalScore? {
+        guard let (data, reply) = try? await session.data(from: event.summaryURL),
+              let response = reply as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { return nil }
+        return PickemFinalScore(event: event, data: data)
     }
 
     @concurrent func fetchCompletedWinners(matchIDs: Set<String>) async throws -> [String: String] {

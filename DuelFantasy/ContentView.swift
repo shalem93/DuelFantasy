@@ -2045,7 +2045,8 @@ struct ContentView: View {
                         ForEach(predictionHistory.prefix(5)) { record in
                             ProfilePickHistoryRow(title: record.matchName, pick: friendlyPickLabel(record.pickedTeam),
                                 date: record.loggedAt.formatted(.dateTime.month(.abbreviated).day()),
-                                status: record.rrDelta > 0 ? .won : record.rrDelta < 0 ? .lost : .settled, rrChange: record.rrDelta)
+                                status: record.rrDelta > 0 ? .won : record.rrDelta < 0 ? .lost : .settled,
+                                rrChange: record.rrDelta, finalScoreMatchID: record.matchID)
                             if record.id != predictionHistory.prefix(5).last?.id { Divider() }
                         }
 
@@ -3512,7 +3513,8 @@ struct ContentView: View {
                 pickedTeam: selectedTeam,
                 winnerTeam: isPush ? "Push" : winner,
                 rrDelta: delta,
-                loggedAt: matchDate
+                loggedAt: matchDate,
+                matchID: matchID
             ),
             at: 0
         )
@@ -3762,7 +3764,8 @@ struct ContentView: View {
                         pickedTeam: job.pickedTeam,
                         winnerTeam: job.winner,
                         rrDelta: job.rrDelta,
-                        loggedAt: matchDate
+                        loggedAt: matchDate,
+                        matchID: job.matchID
                     ),
                     at: 0
                 )
@@ -4648,7 +4651,8 @@ struct ContentView: View {
                         pickedTeam: pick.pickedTeam,
                         winnerTeam: restoredWinnerLabel(for: pick),
                         rrDelta: pick.rrDelta,
-                        loggedAt: pick.createdAt ?? pick.settledAt ?? Date()
+                        loggedAt: pick.createdAt ?? pick.settledAt ?? Date(),
+                        matchID: pick.matchId
                     ))
                 }
                 // Preserve locally-settled picks that haven't synced to the server.
@@ -4665,7 +4669,7 @@ struct ContentView: View {
                 // home history list and the RR pill. Compare content (not
                 // IDs) and skip the rewrite when equal.
                 func historyContentKey(_ record: PredictionRecord) -> String {
-                    "\(record.matchName)|\(record.pickedTeam)|\(record.winnerTeam ?? "")|\(record.rrDelta)|\(Int(record.loggedAt.timeIntervalSince1970))"
+                    "\(record.matchName)|\(record.pickedTeam)|\(record.winnerTeam ?? "")|\(record.rrDelta)|\(Int(record.loggedAt.timeIntervalSince1970))|\(record.matchID ?? "")"
                 }
                 let newKeys = mergedHistory.prefix(500).map(historyContentKey).sorted()
                 let oldKeys = predictionHistory.prefix(500).map(historyContentKey).sorted()
@@ -4900,7 +4904,8 @@ struct ContentView: View {
                         pickedTeam: pick.pickedTeam,
                         winnerTeam: restoredWinnerLabel(for: pick),
                         rrDelta: pick.rrDelta,
-                        loggedAt: pick.createdAt ?? pick.settledAt ?? Date()
+                        loggedAt: pick.createdAt ?? pick.settledAt ?? Date(),
+                        matchID: pick.matchId
                     )
                 }
                 historyData = (try? JSONEncoder().encode(restoredHistory)) ?? Data()
@@ -5035,6 +5040,7 @@ private struct PredictionRecord: Codable, Identifiable {
     let winnerTeam: String
     let rrDelta: Int
     let loggedAt: Date
+    let matchID: String?
 }
 
 /// Winner label for a settled pick restored from the server. Prefers the

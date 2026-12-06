@@ -197,6 +197,7 @@ struct ProfilePickHistoryRow: View {
     var rrChange: Int? = nil
     var rrDetail: String = ""
     var category: String? = nil
+    var finalScoreMatchID: String? = nil
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -206,6 +207,9 @@ struct ProfilePickHistoryRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(textSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                if let finalScoreMatchID, let event = PickemScoreEvent(matchID: finalScoreMatchID) {
+                    ProfilePickFinalScoreLine(event: event)
+                }
                 (Text("Picked ").foregroundStyle(.secondary) + Text(pick).foregroundStyle(DuelStyle.purple).bold())
                     .font(.caption).fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
@@ -223,6 +227,26 @@ struct ProfilePickHistoryRow: View {
             if let category { Text(category).fontWeight(.semibold); Text("·") }
             Text(status.label).foregroundStyle(status.color)
             if !date.isEmpty { Text("· " + date) }
+        }
+    }
+}
+
+private struct ProfilePickFinalScoreLine: View {
+    let event: PickemScoreEvent
+    @State private var score: PickemFinalScore?
+
+    var body: some View {
+        Group {
+            if let score, score.event == event {
+                Text(score.label)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: event) {
+            let result = await PickemFinalScores.shared.score(for: event)
+            if !Task.isCancelled { score = result }
         }
     }
 }

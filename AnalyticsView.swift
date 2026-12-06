@@ -245,7 +245,8 @@ struct AnalyticsView: View {
                 ProfilePickHistoryRow(title: pick.matchName, pick: pick.pickedTeam,
                     date: (pick.createdAt ?? pick.settledAt)?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "",
                     status: pick.result == "win" ? .won : pick.result == "loss" ? .lost : .settled, rrChange: pick.rrDelta,
-                    category: selectedPickemSport == "All" ? pickemSport(matchId: pick.matchId, matchName: pick.matchName) : nil)
+                    category: selectedPickemSport == "All" ? pickemSport(matchId: pick.matchId, matchName: pick.matchName) : nil,
+                    finalScoreMatchID: pick.matchId)
                 if pick.id != filteredPicks.last?.id { Divider() }
             }
         }.profileSurface()
