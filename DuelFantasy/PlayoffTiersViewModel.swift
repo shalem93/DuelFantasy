@@ -83,6 +83,7 @@ final class PlayoffTiersViewModel {
     private var espnProvider: any PlayoffTiersDataProviding { config.provider }
     private var fieldGenerated = false
     private var lastRefreshDate: Date?
+    private var isRefreshingLive = false
 
     init(config: PlayoffTiersSportConfig = .nba) {
         self.config = config
@@ -131,6 +132,7 @@ final class PlayoffTiersViewModel {
 
     var isLocked: Bool {
         guard let tournament else { return false }
+        if config.sport == "CFB", let lock = tournament.lockTime, Date() >= lock { return true }
         return tournament.status == "locked" || tournament.status == "live" || tournament.status == "settled"
     }
 
@@ -482,7 +484,15 @@ final class PlayoffTiersViewModel {
     // MARK: - Live Refresh
 
     func refreshLive() async {
+        guard !isRefreshingLive, tournament != nil else { return }
+        isRefreshingLive = true
+        defer { isRefreshingLive = false }
+        if config.sport == "CFB" { await checkStatusTransition() }
         guard let tournament else { return }
+        if config.sport == "CFB" {
+            let loadedFinal = await loadCFBFinalIfAvailable()
+            if loadedFinal || tournament.isSettled { return }
+        }
 
         // Load field entries if not yet loaded.
         // Check !fieldGenerated (not fieldEntries.isEmpty) because fieldEntries
@@ -617,7 +627,7 @@ final class PlayoffTiersViewModel {
         // not just "live": if the live transition was ever missed (app wasn't
         // open when games started), a finished postseason would otherwise
         // never grade and the contest would hang unsettled forever.
-        if tournament.status == "live" || tournament.status == "locked" {
+        if config.sport != "CFB", tournament.status == "live" || tournament.status == "locked" {
             let complete = await espnProvider.checkPlayoffsComplete()
             if complete {
                 await settle()
@@ -629,6 +639,33 @@ final class PlayoffTiersViewModel {
 
     // MARK: - Load Field Entries
 
+    private func loadCFBFinalIfAvailable() async -> Bool {
+        guard let token = accessToken, let tournament,
+              tournament.isSettled || Date() >= CFBPlayoffTiers.games.last!.kickoff,
+              let record = try? await SupabaseService.shared.fetchPlayoffTiersTournament(
+                tournamentID: tournament.id, accessToken: token
+              ), record.isSettled == true, let points = record.finalPlayerPoints else { return false }
+        await loadFieldEntries()
+        guard fieldEntries.count == record.entryCount, fieldEntries.allSatisfy({ $0.rank > 0 }) else { return false }
+        livePlayerPoints = points
+        persistPointsCache()
+        leaderboardEntries = fieldEntries.sorted { $0.rank < $1.rank }.map { entry in
+            PlayoffTiersLeaderboardEntry(id: entry.id, entryName: entry.entryName,
+                picks: entry.picks, totalPoints: entry.totalPoints, rank: entry.rank,
+                isCurrentUser: entry.isCurrentUser,
+                playerPoints: Dictionary(uniqueKeysWithValues: entry.picks.map { ($0.playerID, points[$0.playerID] ?? 0) }))
+        }
+        eliminatedTeams = await espnProvider.fetchEliminatedTeams()
+        self.tournament = PlayoffTiersTournament(
+            id: record.id, title: record.title, season: record.season, status: record.status,
+            lockTime: record.lockTime, entryCount: fieldEntries.count, playoffRound: record.playoffRound ?? "full",
+            isSettled: true, createdAt: record.createdAt ?? tournament.createdAt
+        )
+        await backfillOwnSettledResult()
+        lastRefreshDate = Date()
+        return true
+    }
+
     private func loadFieldEntries() async {
         guard let tournament else { return }
         let token = accessToken  // May be nil — Supabase paths are conditional
@@ -639,7 +676,7 @@ final class PlayoffTiersViewModel {
         if let token,
            let records = try? await SupabaseService.shared.fetchPlayoffTiersEntries(
             tournamentID: tournament.id, accessToken: token
-        ), records.count >= 500 {
+        ), config.sport == "CFB" ? records.count(where: \.isBot) == 999 : records.count >= 500 {
             fieldEntries = records.map { record in
                 PlayoffTiersEntry(
                     id: UUID(uuidString: record.id) ?? UUID(),
@@ -657,6 +694,7 @@ final class PlayoffTiersViewModel {
             print("[PlayoffTiers] Loaded \(fieldEntries.count) entries from entries table")
             return
         }
+        if config.sport == "CFB" { return }
 
         // Try restoring bots from the tournament's bot_field JSON (fast, no 999 individual fetches)
         if let token {

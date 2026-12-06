@@ -5,6 +5,7 @@ enum PastResultDestination: Hashable {
     case tennis(slamRaw: String, drawRaw: String)
     case playoffTiers
     case mlbPostseasonTiers
+    case cfbPlayoffTiers
     case soccerTiers
     case golfTiers(tid: String)
     case bestBall(leagueID: String)
@@ -70,6 +71,7 @@ struct FantasyHubView: View {
     @Bindable var survivorViewModel: SurvivorViewModel
     @Bindable var playoffTiersViewModel: PlayoffTiersViewModel
     @Bindable var mlbPostseasonTiersViewModel: PlayoffTiersViewModel
+    @Bindable var cfbPlayoffTiersViewModel: PlayoffTiersViewModel
     @Bindable var tennisBracketViewModel: TennisBracketViewModel
     @Bindable var golfTiersViewModel: GolfTiersViewModel
     @Bindable var soccerTiersViewModel: SoccerTiersViewModel
@@ -217,6 +219,9 @@ struct FantasyHubView: View {
                     await mlbPostseasonTiersViewModel.refreshLive()
                 }
             }
+            .task(id: cfbPlayoffTiersViewModel.accessToken) {
+                await refreshCFBPlayoffTiers()
+            }
             // NFL Best Ball Tournament: its ACTIVE CONTESTS row needs the
             // user's entries, which only loaded inside the tournament screen —
             // the row was missing until you opened BBT and backed out. Fetch
@@ -271,8 +276,25 @@ struct FantasyHubView: View {
                 await mlbPostseasonTiersViewModel.refreshLive()
             }
         }()
+        async let cfbTiers: Void = refreshCFBPlayoffTiers()
         async let results: Void = loadServerFantasyResults()
-        _ = await (bestBall, bbt, nbaBBT, mlbTiers, results)
+        _ = await (bestBall, bbt, nbaBBT, mlbTiers, cfbTiers, results)
+    }
+
+    private func refreshCFBPlayoffTiers() async {
+        let vm = cfbPlayoffTiersViewModel
+        guard vm.accessToken != nil, Date() >= CFBPlayoffTiers.opensAt else { return }
+        if vm.tournament == nil {
+            if !CFBPlayoffTiers.isInWindow() {
+                await vm.restoreUserPicksIfMissing()
+            }
+            guard CFBPlayoffTiers.isInWindow() || vm.hasSubmitted else { return }
+            await vm.loadTournament()
+        } else {
+            await vm.restoreUserPicksIfMissing()
+            await vm.recheckStatusIfNeeded()
+            if vm.hasSubmitted, vm.isLocked, !vm.isSettled { await vm.refreshLive() }
+        }
     }
 
     private func refreshBBT(_ vm: BestBallTournamentViewModel) async {
@@ -296,6 +318,8 @@ struct FantasyHubView: View {
             )
         case .playoffTiers:
             PlayoffTiersLobbyView(viewModel: playoffTiersViewModel)
+        case .cfbPlayoffTiers:
+            PlayoffTiersLobbyView(viewModel: cfbPlayoffTiersViewModel)
         case .mlbPostseasonTiers:
             PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
         case .soccerTiers:
@@ -316,6 +340,7 @@ struct FantasyHubView: View {
         let inPlayBestBallLeagues = bestBallViewModel.myLeagues.filter { $0.status != "completed" }
         let hasActiveBestBall = !inPlayBestBallLeagues.isEmpty
         let hasActivePlayoffTiers = playoffTiersViewModel.hasSubmitted && !playoffTiersViewModel.isSettled
+        let hasActiveCFBTiers = cfbPlayoffTiersViewModel.hasSubmitted && !cfbPlayoffTiersViewModel.isSettled
         let hasActiveMLBTiers = mlbPostseasonTiersViewModel.hasSubmitted && !mlbPostseasonTiersViewModel.isSettled
         let hasActiveTennisBracket = tennisBracketViewModel.hasSubmitted && !tennisBracketViewModel.isSettled
         let hasActiveGolfTiers = golfTiersViewModel.hasSubmitted && !golfTiersViewModel.isSettled
@@ -324,7 +349,7 @@ struct FantasyHubView: View {
         let hasActiveBBT = bbtViewModel.hasEntered && !bbtViewModel.isSettled
         let hasActiveNBABBT = nbaBBTViewModel.hasEntered && !nbaBBTViewModel.isSettled
 
-        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT || hasActiveNBABBT {
+        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveCFBTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT || hasActiveNBABBT {
             VStack(alignment: .leading, spacing: 12) {
                 DuelSectionHeading(title: "In play", subtitle: "Your leagues, matchups and tournament entries")
 
@@ -345,6 +370,21 @@ struct FantasyHubView: View {
                             icon: "basketball.fill",
                             isLive: playoffTiersViewModel.isLive,
                             detail: playoffTiersViewModel.userRank.map { "Rank #\($0)" }
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if hasActiveCFBTiers {
+                    NavigationLink {
+                        PlayoffTiersLobbyView(viewModel: cfbPlayoffTiersViewModel)
+                    } label: {
+                        activeContestCard(
+                            title: CFBPlayoffTiers.title,
+                            subtitle: cfbPlayoffTiersViewModel.isLive ? "LIVE" : (cfbPlayoffTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
+                            icon: "football.fill",
+                            isLive: cfbPlayoffTiersViewModel.isLive,
+                            detail: cfbPlayoffTiersViewModel.userRank.map { "Rank #\($0)" }
                         )
                     }
                     .buttonStyle(.plain)
@@ -632,6 +672,22 @@ struct FantasyHubView: View {
                     .accessibilityHidden(true)
             }
             .padding(.top, 6)
+
+            if CFBPlayoffTiers.isInWindow(), !cfbPlayoffTiersViewModel.isLocked {
+                NavigationLink {
+                    PlayoffTiersLobbyView(viewModel: cfbPlayoffTiersViewModel)
+                } label: {
+                    FantasyCompetitionCard(
+                        title: CFBPlayoffTiers.title,
+                        subtitle: "Pick 1 player per tier. Score through the national championship.",
+                        icon: "football.fill",
+                        accent: DuelStyle.purple,
+                        status: .open
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("fantasy-cfb-playoff-tiers")
+            }
 
             // NBA Playoff Tiers — only offered while it's still joinable.
             // Once the postseason locks/finishes (e.g. the season's over after
@@ -960,6 +1016,9 @@ struct FantasyHubView: View {
         if lower.hasPrefix("mlb-postseason-") {
             return ("MLB Postseason Tiers", "figure.baseball", Color(red: 0.62, green: 0.15, blue: 0.18))
         }
+        if lower.hasPrefix(CFBPlayoffTiers.tournamentPrefix) {
+            return ("CFB Tiers", "football.fill", DuelStyle.purple)
+        }
         // Playoff Tiers (NBA): "nba-playoffs-YYYY"
         if lower.contains("-playoffs-") {
             return ("Playoff Tiers", "figure.basketball", .orange)
@@ -1000,6 +1059,7 @@ struct FantasyHubView: View {
         let t = tid.lowercased()
         if t.hasPrefix("world-cup-") { return "soccer" }
         if t.hasPrefix("mlb-postseason-") { return "mlbtiers" }
+        if t.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return "cfbtiers" }
         if t.contains("-playoffs-") { return "playoff" }
         if t.contains("-atp-") || t.contains("-wta-") { return "tennis" }
         let golfPrefixes = ["masters-", "the-masters-", "us-open-", "the-open-", "pga-championship-"]
@@ -1025,6 +1085,7 @@ struct FantasyHubView: View {
             }
         }
         contribute(mode: "playoff", id: playoffTiersViewModel.tournament?.id, settled: playoffTiersViewModel.isSettled)
+        contribute(mode: "cfbtiers", id: cfbPlayoffTiersViewModel.tournament?.id, settled: cfbPlayoffTiersViewModel.isSettled)
         contribute(mode: "mlbtiers", id: mlbPostseasonTiersViewModel.tournament?.id, settled: mlbPostseasonTiersViewModel.isSettled)
         contribute(mode: "soccer", id: soccerTiersViewModel.tournament?.id, settled: soccerTiersViewModel.isSettled)
         contribute(mode: "golf", id: golfTiersViewModel.tournament?.id, settled: golfTiersViewModel.isSettled)
@@ -1306,25 +1367,32 @@ struct FantasyHubView: View {
         // SOURCE 3: NBA Playoff Tiers
         // MLB Postseason Tiers rides the same tables, keyed "mlb-postseason-YYYY".
         let playoffTids = [(currentYear - 1), currentYear].map { "nba-playoffs-\($0)" }
-            + [(currentYear - 1), currentYear].map { "mlb-postseason-\($0)" }
+            + [(currentYear - 1), currentYear].map { "mlb-postseason-\($0)" } + [CFBPlayoffTiers.tournamentID]
         // Iterate all (not `where collected[tid] == nil`) so private groups load
         // even when the public result is already in SOURCE 1.
         for tid in playoffTids {
+            let isCFB = tid == CFBPlayoffTiers.tournamentID
+            if isCFB {
+                guard let record = try? await SupabaseService.shared.fetchPlayoffTiersTournament(
+                    tournamentID: tid, accessToken: token
+                ), record.isSettled == true else { continue }
+            }
             guard let myEntry = try? await SupabaseService.shared.fetchUserPlayoffTiersEntry(
                 tournamentID: tid, userID: userID, accessToken: token
-            ), myEntry.totalPoints > 0 else { continue }
+            ), isCFB ? myEntry.rank > 0 : myEntry.totalPoints > 0 else { continue }
             let allEntries = (try? await SupabaseService.shared.fetchPlayoffTiersEntries(
                 tournamentID: tid, accessToken: token
             )) ?? []
             let sorted = allEntries.sorted { $0.totalPoints > $1.totalPoints }
             let totalEntries = max(sorted.count, 1)
             if collected[tid] == nil {
-                let rank = fantasyPublicRank(stored: myEntry.rank, points: sorted.map { $0.totalPoints }, computed: sorted.firstIndex { $0.userID == userID }.map { $0 + 1 })
+                let rank = isCFB ? myEntry.rank : fantasyPublicRank(stored: myEntry.rank, points: sorted.map { $0.totalPoints }, computed: sorted.firstIndex { $0.userID == userID }.map { $0 + 1 })
                 let title = derivedFantasyTitle(tid)
                 collected[tid] = DFSResult(
                     id: UUID(), tournamentTitle: title, rank: rank,
                     totalEntries: totalEntries, lineupPoints: myEntry.totalPoints,
-                    rrDelta: 0, loggedAt: myEntry.createdAt ?? Date(), tournamentId: tid
+                    rrDelta: isCFB ? PlayoffTiersEngine.rrDelta(forRank: rank, totalEntries: totalEntries) : 0,
+                    loggedAt: myEntry.createdAt ?? Date(), tournamentId: tid
                 )
                 print("[FantasyHub] \(tid): rank=\(rank)/\(totalEntries) pts=\(myEntry.totalPoints)")
             }
@@ -1554,6 +1622,7 @@ struct FantasyHubView: View {
         let entryName = tennisBracketViewModel.profileName.isEmpty ? "Player" : tennisBracketViewModel.profileName
         for (tid, result) in collected where serverStateKnown {
             guard !tid.contains("#group-"), !tid.hasPrefix("bestball-"), !tid.hasPrefix("survivor-") else { continue }
+            guard !tid.hasPrefix(CFBPlayoffTiers.tournamentPrefix) else { continue }
             guard !alreadyPersisted.contains(tid), !activeFantasyTids.contains(tid) else { continue }
             guard !isExcludedFantasy(tid) else { continue }
             let record = DFSTournamentResultRecord(
@@ -1614,6 +1683,7 @@ struct FantasyHubView: View {
             return "\(year) \(slam) \(draw)"
         }
         if lower.hasPrefix("mlb-postseason-") { return "MLB Postseason Tiers" }
+        if lower.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return CFBPlayoffTiers.title }
         if lower.contains("-playoffs-") { return "NBA Playoff Tiers" }
         if lower.hasPrefix("world-cup-") { return "World Cup Tiers" }
         if lower.hasPrefix("masters-") || lower.hasPrefix("the-masters-") { return "The Masters" }
@@ -1846,6 +1916,7 @@ struct FantasyHubView: View {
             return .tennis(slamRaw: slamRaw, drawRaw: drawRaw)
         }
         if lower.hasPrefix("mlb-postseason-") { return .mlbPostseasonTiers }
+        if lower.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return .cfbPlayoffTiers }
         if lower.contains("-playoffs-") { return .playoffTiers }
         if lower.hasPrefix("world-cup-") { return .soccerTiers }
         let golfPrefixes = ["masters-", "the-masters-", "us-open-", "the-open-", "pga-championship-"]

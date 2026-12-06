@@ -99,10 +99,10 @@ struct PlayoffTiersGroupMember: Identifiable, Equatable {
 
 struct PlayoffTiersEngine {
     /// Tier sizes: Tier 1 = top 8 superstars, Tier 6 = bottom 30 role players
-    static let tierSizes = [8, 12, 15, 20, 25, 30]  // = 110 players total
+    nonisolated static let tierSizes = [8, 12, 15, 20, 25, 30]  // = 110 players total
 
     /// Distribute players into 6 tiers based on per-game fantasy averages (descending).
-    static func generateTiers(from players: [PlayoffTiersPlayer]) -> [[PlayoffTiersPlayer]] {
+    nonisolated static func generateTiers(from players: [PlayoffTiersPlayer]) -> [[PlayoffTiersPlayer]] {
         let sorted = players.sorted { $0.projectedPoints > $1.projectedPoints }
         var tiers: [[PlayoffTiersPlayer]] = []
         var offset = 0

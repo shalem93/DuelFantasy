@@ -854,6 +854,7 @@ struct PlayoffTiersTournamentRecord: Codable {
     let botField: [[String: Any]]?  // raw JSON
     let isSettled: Bool?
     let createdAt: Date?
+    let finalPlayerPoints: [String: Double]?
 
     enum CodingKeys: String, CodingKey {
         case id, title, season, status
@@ -863,6 +864,7 @@ struct PlayoffTiersTournamentRecord: Codable {
         case botField = "bot_field"
         case isSettled = "is_settled"
         case createdAt = "created_at"
+        case finalPlayerPoints = "final_player_points"
     }
 
     init(id: String, title: String, season: String, status: String, lockTime: Date?,
@@ -871,6 +873,7 @@ struct PlayoffTiersTournamentRecord: Codable {
         self.id = id; self.title = title; self.season = season; self.status = status
         self.lockTime = lockTime; self.entryCount = entryCount; self.playoffRound = playoffRound
         self.botField = botField; self.isSettled = isSettled; self.createdAt = createdAt
+        self.finalPlayerPoints = nil
     }
 
     // Custom encode to skip nil/complex fields
@@ -898,6 +901,7 @@ struct PlayoffTiersTournamentRecord: Codable {
         playoffRound = try container.decodeIfPresent(String.self, forKey: .playoffRound)
         isSettled = try container.decodeIfPresent(Bool.self, forKey: .isSettled)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        finalPlayerPoints = try container.decodeIfPresent([String: Double].self, forKey: .finalPlayerPoints)
         botField = nil  // Decoded separately if needed
     }
 }
@@ -2264,7 +2268,7 @@ nonisolated final class SupabaseService {
     /// May's Playoff Tiers from an all-time Fantasy leaderboard.
     func fetchAllFantasyModeResultsSince(sinceISO: String, accessToken: String) async throws -> [AllUserDFSResult] {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_tournament_results"), resolvingAgainstBaseURL: false)
-        let patterns = ["nba-playoffs-*", "mlb-postseason-*", "world-cup-*", "masters-*", "pga-championship-*", "us-open-*", "the-open-*",
+        let patterns = ["nba-playoffs-*", "mlb-postseason-*", "cfb-playoffs-*", "world-cup-*", "masters-*", "pga-championship-*", "us-open-*", "the-open-*",
                         "us_open-*", "wimbledon-*", "french_open-*", "australian_open-*"]
         let orFilter = "(" + patterns.map { "tournament_id.like.\($0)" }.joined(separator: ",") + ")"
         components?.queryItems = [

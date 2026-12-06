@@ -76,8 +76,8 @@ struct PlayoffTiersLiveView: View {
             }
         }
         .task(id: refreshTick) {
-            guard viewModel.isLive else { return }
-            try? await Task.sleep(for: .seconds(60))
+            guard viewModel.isLive || (viewModel.config.sport == "CFB" && viewModel.isLocked && !viewModel.isSettled) else { return }
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
             refreshTick += 1
             await viewModel.refreshLive()
         }

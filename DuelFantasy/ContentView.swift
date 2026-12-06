@@ -148,6 +148,7 @@ private struct DFSSyncModifiers: ViewModifier {
     @Bindable var pga: DFSViewModel
     @Bindable var playoffTiers: PlayoffTiersViewModel
     @Bindable var mlbTiers: PlayoffTiersViewModel
+    @Bindable var cfbTiers: PlayoffTiersViewModel
     @Bindable var tennisBracket: TennisBracketViewModel
     @Bindable var golfTiers: GolfTiersViewModel
     @Bindable var soccerTiers: SoccerTiersViewModel
@@ -157,9 +158,9 @@ private struct DFSSyncModifiers: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(RRSyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncRR: syncRR))
-            .modifier(HistorySyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncHistory: syncHistory))
-            .modifier(SettledSyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncSettled: syncSettled))
+            .modifier(RRSyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, cfbTiers: cfbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncRR: syncRR))
+            .modifier(HistorySyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, cfbTiers: cfbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncHistory: syncHistory))
+            .modifier(SettledSyncModifier(dfs: dfs, nhl: nhl, mlb: mlb, pga: pga, playoffTiers: playoffTiers, mlbTiers: mlbTiers, cfbTiers: cfbTiers, tennisBracket: tennisBracket, golfTiers: golfTiers, soccerTiers: soccerTiers, syncSettled: syncSettled))
     }
 }
 
@@ -170,6 +171,7 @@ private struct RRSyncModifier: ViewModifier {
     @Bindable var pga: DFSViewModel
     @Bindable var playoffTiers: PlayoffTiersViewModel
     @Bindable var mlbTiers: PlayoffTiersViewModel
+    @Bindable var cfbTiers: PlayoffTiersViewModel
     @Bindable var tennisBracket: TennisBracketViewModel
     @Bindable var golfTiers: GolfTiersViewModel
     @Bindable var soccerTiers: SoccerTiersViewModel
@@ -183,6 +185,7 @@ private struct RRSyncModifier: ViewModifier {
             .onChange(of: pga.rrScore) { _, v in syncRR(v) }
             .onChange(of: playoffTiers.rrScore) { _, v in syncRR(v) }
             .onChange(of: mlbTiers.rrScore) { _, v in syncRR(v) }
+            .onChange(of: cfbTiers.rrScore) { _, v in syncRR(v) }
             .onChange(of: tennisBracket.rrScore) { _, v in syncRR(v) }
             .onChange(of: golfTiers.rrScore) { _, v in syncRR(v) }
             .onChange(of: soccerTiers.rrScore) { _, v in syncRR(v) }
@@ -196,6 +199,7 @@ private struct HistorySyncModifier: ViewModifier {
     @Bindable var pga: DFSViewModel
     @Bindable var playoffTiers: PlayoffTiersViewModel
     @Bindable var mlbTiers: PlayoffTiersViewModel
+    @Bindable var cfbTiers: PlayoffTiersViewModel
     @Bindable var tennisBracket: TennisBracketViewModel
     @Bindable var golfTiers: GolfTiersViewModel
     @Bindable var soccerTiers: SoccerTiersViewModel
@@ -209,6 +213,7 @@ private struct HistorySyncModifier: ViewModifier {
             .onChange(of: pga.dfsHistoryData) { _, v in syncHistory(v) }
             .onChange(of: playoffTiers.dfsHistoryData) { _, v in syncHistory(v) }
             .onChange(of: mlbTiers.dfsHistoryData) { _, v in syncHistory(v) }
+            .onChange(of: cfbTiers.dfsHistoryData) { _, v in syncHistory(v) }
             .onChange(of: tennisBracket.dfsHistoryData) { _, v in syncHistory(v) }
             .onChange(of: golfTiers.dfsHistoryData) { _, v in syncHistory(v) }
             .onChange(of: soccerTiers.dfsHistoryData) { _, v in syncHistory(v) }
@@ -222,6 +227,7 @@ private struct SettledSyncModifier: ViewModifier {
     @Bindable var pga: DFSViewModel
     @Bindable var playoffTiers: PlayoffTiersViewModel
     @Bindable var mlbTiers: PlayoffTiersViewModel
+    @Bindable var cfbTiers: PlayoffTiersViewModel
     @Bindable var tennisBracket: TennisBracketViewModel
     @Bindable var golfTiers: GolfTiersViewModel
     @Bindable var soccerTiers: SoccerTiersViewModel
@@ -235,6 +241,7 @@ private struct SettledSyncModifier: ViewModifier {
             .onChange(of: pga.settledTournamentData) { _, v in syncSettled(v) }
             .onChange(of: playoffTiers.settledTournamentData) { _, v in syncSettled(v) }
             .onChange(of: mlbTiers.settledTournamentData) { _, v in syncSettled(v) }
+            .onChange(of: cfbTiers.settledTournamentData) { _, v in syncSettled(v) }
             .onChange(of: tennisBracket.settledTournamentData) { _, v in syncSettled(v) }
             .onChange(of: golfTiers.settledTournamentData) { _, v in syncSettled(v) }
             .onChange(of: soccerTiers.settledTournamentData) { _, v in syncSettled(v) }
@@ -505,6 +512,7 @@ struct ContentView: View {
     @State private var playoffTiersViewModel = PlayoffTiersViewModel()
     /// MLB Postseason Tiers shares the Playoff Tiers view model; only the config differs.
     @State private var mlbPostseasonTiersViewModel = PlayoffTiersViewModel(config: .mlb)
+    @State private var cfbPlayoffTiersViewModel = PlayoffTiersViewModel(config: .cfb)
     @State private var tennisBracketViewModel = TennisBracketViewModel()
     @State private var golfTiersViewModel = GolfTiersViewModel()
     @State private var soccerTiersViewModel = SoccerTiersViewModel()
@@ -788,6 +796,7 @@ struct ContentView: View {
                 mlb: mlbDFSViewModel, pga: pgaDFSViewModel,
                 playoffTiers: playoffTiersViewModel,
                 mlbTiers: mlbPostseasonTiersViewModel,
+                cfbTiers: cfbPlayoffTiersViewModel,
                 tennisBracket: tennisBracketViewModel,
                 golfTiers: golfTiersViewModel,
                 soccerTiers: soccerTiersViewModel,
@@ -831,7 +840,7 @@ struct ContentView: View {
                 .badge(pendingDFSInviteCount)
                 .tag(1)
 
-            FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, mlbPostseasonTiersViewModel: mlbPostseasonTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel, nbaBBTViewModel: nbaBBTViewModel)
+            FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, mlbPostseasonTiersViewModel: mlbPostseasonTiersViewModel, cfbPlayoffTiersViewModel: cfbPlayoffTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel, nbaBBTViewModel: nbaBBTViewModel)
                 .tabItem {
                     Label("Fantasy", systemImage: "star.circle")
                 }
@@ -1304,6 +1313,7 @@ struct ContentView: View {
             nbaBBTViewModel.profileName = newValue
             playoffTiersViewModel.profileName = newValue
             mlbPostseasonTiersViewModel.profileName = newValue
+            cfbPlayoffTiersViewModel.profileName = newValue
             tennisBracketViewModel.profileName = newValue
             golfTiersViewModel.profileName = newValue
             soccerTiersViewModel.profileName = newValue
@@ -1400,8 +1410,11 @@ struct ContentView: View {
         playoffTiersViewModel.userID = auth.userID
         playoffTiersViewModel.profileName = profileName
         mlbPostseasonTiersViewModel.accessToken = auth.accessToken
+        cfbPlayoffTiersViewModel.accessToken = auth.accessToken
         mlbPostseasonTiersViewModel.userID = auth.userID
+        cfbPlayoffTiersViewModel.userID = auth.userID
         mlbPostseasonTiersViewModel.profileName = profileName
+        cfbPlayoffTiersViewModel.profileName = profileName
         tennisBracketViewModel.accessToken = auth.accessToken
         tennisBracketViewModel.userID = auth.userID
         tennisBracketViewModel.profileName = profileName
@@ -1474,9 +1487,13 @@ struct ContentView: View {
         playoffTiersViewModel.rrScore = rrScore
         playoffTiersViewModel.profileName = profileName
         mlbPostseasonTiersViewModel.dfsHistoryData = dfsHistoryData
+        cfbPlayoffTiersViewModel.dfsHistoryData = dfsHistoryData
         mlbPostseasonTiersViewModel.settledTournamentData = settledTournamentData
+        cfbPlayoffTiersViewModel.settledTournamentData = settledTournamentData
         mlbPostseasonTiersViewModel.rrScore = rrScore
+        cfbPlayoffTiersViewModel.rrScore = rrScore
         mlbPostseasonTiersViewModel.profileName = profileName
+        cfbPlayoffTiersViewModel.profileName = profileName
         tennisBracketViewModel.dfsHistoryData = dfsHistoryData
         tennisBracketViewModel.settledTournamentData = settledTournamentData
         tennisBracketViewModel.rrScore = rrScore
@@ -1513,6 +1530,7 @@ struct ContentView: View {
         }
         if playoffTiersViewModel.rrScore != value { playoffTiersViewModel.rrScore = value }
         if mlbPostseasonTiersViewModel.rrScore != value { mlbPostseasonTiersViewModel.rrScore = value }
+        if cfbPlayoffTiersViewModel.rrScore != value { cfbPlayoffTiersViewModel.rrScore = value }
         if tennisBracketViewModel.rrScore != value { tennisBracketViewModel.rrScore = value }
         if golfTiersViewModel.rrScore != value { golfTiersViewModel.rrScore = value }
         if soccerTiersViewModel.rrScore != value { soccerTiersViewModel.rrScore = value }
@@ -1575,6 +1593,7 @@ struct ContentView: View {
         }
         if playoffTiersViewModel.dfsHistoryData != value { playoffTiersViewModel.dfsHistoryData = value }
         if mlbPostseasonTiersViewModel.dfsHistoryData != value { mlbPostseasonTiersViewModel.dfsHistoryData = value }
+        if cfbPlayoffTiersViewModel.dfsHistoryData != value { cfbPlayoffTiersViewModel.dfsHistoryData = value }
         if tennisBracketViewModel.dfsHistoryData != value { tennisBracketViewModel.dfsHistoryData = value }
         if golfTiersViewModel.dfsHistoryData != value { golfTiersViewModel.dfsHistoryData = value }
         if soccerTiersViewModel.dfsHistoryData != value { soccerTiersViewModel.dfsHistoryData = value }
@@ -1607,6 +1626,7 @@ struct ContentView: View {
         }
         if playoffTiersViewModel.settledTournamentData != value { playoffTiersViewModel.settledTournamentData = value }
         if mlbPostseasonTiersViewModel.settledTournamentData != value { mlbPostseasonTiersViewModel.settledTournamentData = value }
+        if cfbPlayoffTiersViewModel.settledTournamentData != value { cfbPlayoffTiersViewModel.settledTournamentData = value }
         if tennisBracketViewModel.settledTournamentData != value { tennisBracketViewModel.settledTournamentData = value }
         if golfTiersViewModel.settledTournamentData != value { golfTiersViewModel.settledTournamentData = value }
         if soccerTiersViewModel.settledTournamentData != value { soccerTiersViewModel.settledTournamentData = value }

@@ -759,6 +759,7 @@ create table if not exists public.playoff_tiers_tournaments (
     playoff_round text not null default 'full',
     bot_field jsonb,
     is_settled boolean not null default false,
+    final_player_points jsonb,
     created_at timestamptz not null default now()
 );
 

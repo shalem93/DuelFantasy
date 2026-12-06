@@ -1335,6 +1335,7 @@ final class BestBallViewModel {
     private static func fantasyTitle(for tid: String) -> String {
         let base = tid.components(separatedBy: "#group-").first ?? tid
         if base.hasPrefix("world-cup-") { return "World Cup Tiers" }
+        if base.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return CFBPlayoffTiers.title }
         if base.hasPrefix("nba-playoffs-") { return "NBA Playoff Tiers" }
         if base.hasPrefix("mlb-postseason-") { return "MLB Postseason Tiers" }
         if base.hasPrefix("masters-") { return "The Masters — Golf Tiers" }

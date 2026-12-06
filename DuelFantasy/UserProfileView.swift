@@ -438,6 +438,7 @@ struct UserProfileView: View {
     }
 
     private func dfsResultSport(_ tournamentID: String) -> String {
+        if tournamentID.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return "CFB Tiers" }
         if tournamentID.hasPrefix("nba-playoffs") { return "NBA Tiers" }
         if tournamentID.hasPrefix("mlb-postseason") { return "MLB Tiers" }
         if tournamentID.hasPrefix("nba-") { return "NBA" }

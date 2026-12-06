@@ -375,6 +375,7 @@ struct AnalyticsView: View {
     }
 
     private func fantasyModeLabel(_ tid: String) -> String {
+        if tid.hasPrefix(CFBPlayoffTiers.tournamentPrefix) { return "CFB TIERS" }
         if tid.hasPrefix("nba-playoffs-") { return "NBA TIERS" }
         if tid.hasPrefix("mlb-postseason-") { return "MLB TIERS" }
         if tid.hasPrefix("world-cup-") { return "SOCCER TIERS" }

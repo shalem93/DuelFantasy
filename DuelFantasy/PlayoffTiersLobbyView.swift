@@ -28,6 +28,11 @@ struct PlayoffTiersLobbyView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         heroCard
+                        if viewModel.config.sport == "CFB", let lock = viewModel.tournament?.lockTime {
+                            Text("Locks \(lock.formatted(date: .abbreviated, time: .shortened)) · Scores all CFP rounds")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         picksOverview
                         tierSelector
                         playerList
