@@ -1337,6 +1337,20 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
     // MARK: - Extract NFL Player Stats from Boxscore
 
+    nonisolated private func interceptionCount(in group: [String: Any]) -> Int? {
+        let keys = group["keys"] as? [String] ?? []
+        let labels = group["labels"] as? [String] ?? []
+        guard let column = keys.firstIndex(of: "interceptions") ?? labels.firstIndex(of: "INT") else { return nil }
+        func count(_ row: [String]?) -> Int? {
+            guard let row, row.indices.contains(column), let value = Int(row[column]), value >= 0 else { return nil }
+            return value
+        }
+        if let total = count(group["totals"] as? [String]) { return total }
+        guard let players = group["athletes"] as? [[String: Any]], !players.isEmpty else { return nil }
+        let counts = players.compactMap { count($0["stats"] as? [String]) }
+        return counts.count == players.count ? counts.reduce(0, +) : nil
+    }
+
     nonisolated private func extractNFLPlayerStats(
         payload: [String: Any],
         game: DFSSlateGame,
@@ -1355,6 +1369,11 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
         // Track team abbreviations for DEF scoring
         let teamAbbrevs = [gameInfo.awayTeam, gameInfo.homeTeam]
+        let statsByTeam = Dictionary(playersArr.compactMap { block -> (String, [[String: Any]])? in
+            guard let team = (block["team"] as? [String: Any])?["abbreviation"] as? String,
+                  let statistics = block["statistics"] as? [[String: Any]] else { return nil }
+            return (team, statistics)
+        }, uniquingKeysWith: { first, _ in first })
 
         // Accumulate stats by player across all stat categories
         var playerStatAccum: [String: (name: String, passYards: Double, passTDs: Double, ints: Double,
@@ -1554,41 +1573,34 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
         // Build DEF scoring for each team
         for teamAbbrev in teamAbbrevs {
             let defPlayerID = "nfl-def-\(teamAbbrev)"
-            let opposingScore: Int
-            if teamAbbrev == game.homeTeam {
-                opposingScore = gameInfo.awayScore
-            } else {
-                opposingScore = gameInfo.homeScore
-            }
+            let home = teamAbbrev == gameInfo.homeTeam
+            let opponent = home ? gameInfo.awayTeam : gameInfo.homeTeam
+            let opposingScore = home ? gameInfo.awayScore : gameInfo.homeScore
 
             // Aggregate defensive stats from boxscore for this team
-            var teamSacks = 0.0, teamDefInts = 0.0, teamFumRec = 0.0, teamDefTDs = 0.0, teamSafeties = 0.0
+            var teamSacks = 0.0, teamFumRec = 0.0, teamDefTDs = 0.0, teamSafeties = 0.0
+            let teamStats = statsByTeam[teamAbbrev] ?? []
+            func category(_ names: Set<String>, in statistics: [[String: Any]]) -> [String: Any]? {
+                statistics.first { names.contains(($0["name"] as? String ?? "").lowercased()) }
+            }
+            let defensive = category(["defensive"], in: teamStats)
+            // ESPN lists picks in a separate interceptions block. The opposing
+            // passing box is a fallback when that block is missing live.
+            let teamDefInts = category(["interceptions", "defensiveinterceptions"], in: teamStats).flatMap(interceptionCount(in:))
+                ?? category(["passing"], in: statsByTeam[opponent] ?? []).flatMap(interceptionCount(in:))
+                ?? defensive.flatMap(interceptionCount(in:)) ?? 0
 
-            for teamBlock in playersArr {
-                let teamDict = teamBlock["team"] as? [String: Any]
-                let blockAbbrev = teamDict?["abbreviation"] as? String ?? ""
-                guard blockAbbrev == teamAbbrev else { continue }
-                guard let statistics = teamBlock["statistics"] as? [[String: Any]] else { continue }
-
-                for statCategory in statistics {
-                    let categoryName = (statCategory["name"] as? String ?? "").lowercased()
-                    guard categoryName == "defensive" else { continue }
-                    guard let labels = statCategory["labels"] as? [String],
-                          let athletes = statCategory["athletes"] as? [[String: Any]] else { continue }
-
-                    for athleteEntry in athletes {
-                        guard let statsArr = athleteEntry["stats"] as? [String] else { continue }
-                        for (i, label) in labels.enumerated() where i < statsArr.count {
-                            let val = Double(statsArr[i]) ?? 0
-                            let upperLabel = label.uppercased()
-                            switch upperLabel {
-                            case "SACKS", "SCK": teamSacks += val
-                            case "INT": teamDefInts += val
-                            case "FR", "FUMREC": teamFumRec += val
-                            case "TD": teamDefTDs += val
-                            case "SFTY", "SAF": teamSafeties += val
-                            default: break
-                            }
+            if let labels = defensive?["labels"] as? [String], let athletes = defensive?["athletes"] as? [[String: Any]] {
+                for athlete in athletes {
+                    guard let stats = athlete["stats"] as? [String] else { continue }
+                    for (label, rawValue) in zip(labels, stats) {
+                        let value = Double(rawValue) ?? 0
+                        switch label.uppercased() {
+                        case "SACKS", "SCK": teamSacks += value
+                        case "FR", "FUMREC": teamFumRec += value
+                        case "TD": teamDefTDs += value
+                        case "SFTY", "SAF": teamSafeties += value
+                        default: break
                         }
                     }
                 }
@@ -1596,7 +1608,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
             var defPts = 0.0
             defPts += teamSacks * 1.0
-            defPts += teamDefInts * 2.0
+            defPts += Double(teamDefInts) * 2.0
             defPts += teamFumRec * 2.0
             defPts += teamDefTDs * 6.0
             defPts += teamSafeties * 2.0
@@ -1628,7 +1640,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 rebounds: 0,
                 assists: 0,
                 steals: Int(teamSacks),
-                blocks: Int(teamDefInts),
+                blocks: teamDefInts,
                 turnovers: Int(teamFumRec),
                 minutes: gameStatus,
                 fgm: Int(teamDefTDs),

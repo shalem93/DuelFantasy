@@ -116,6 +116,43 @@ struct NFLGradingTests {
             }
         }
     }
+
+    @Test func tampaBoxCountsTheDefensesOwnInterceptionsOnce() async throws {
+        let url = try #require(Bundle(for: NFLGradingFixtureProtocol.self).url(forResource: "nfl-lac-tb-defense-20261206", withExtension: "json"))
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NFLGradingFixtureProtocol.self]
+        let provider = ESPNNFLDFSLiveScoringProvider(session: URLSession(configuration: config))
+        let game = DFSSlateGame(id: "401873101", awayTeam: "LAC", homeTeam: "TB", startTime: .distantPast)
+
+        NFLGradingFixtureProtocol.payload = try JSONSerialization.data(withJSONObject: json)
+        let final = try await provider.fetchScoreSnapshot(for: [game])
+        let tampa = try #require(final.playerLiveStats["nfl-def-TB"])
+        #expect(final.allGamesFinal)
+        #expect(tampa.steals == 2 && tampa.blocks == 2 && tampa.fta == 12)
+        #expect(DFSStatChipBuilder.football(tampa).contains(DFSStatChip(value: "2", label: "INT")))
+        #expect(final.playerFantasyPoints["nfl-def-TB"] == 10)
+        #expect(final.playerLiveStats["nfl-def-LAC"]?.blocks == 1)
+
+        var liveBox = json
+        var header = liveBox["header"] as! [String: Any]
+        var competition = (header["competitions"] as! [[String: Any]])[0]
+        competition["status"] = ["type": ["state": "in"], "period": 4, "displayClock": "2:00"]
+        header["competitions"] = [competition]
+        liveBox["header"] = header
+        var box = liveBox["boxscore"] as! [String: Any]
+        var teams = box["players"] as! [[String: Any]]
+        let index = try #require(teams.firstIndex { ($0["team"] as? [String: Any])?["abbreviation"] as? String == "TB" })
+        let categories = teams[index]["statistics"] as! [[String: Any]]
+        teams[index]["statistics"] = categories.filter { $0["name"] as? String != "interceptions" }
+        box["players"] = teams
+        liveBox["boxscore"] = box
+        NFLGradingFixtureProtocol.payload = try JSONSerialization.data(withJSONObject: liveBox)
+        let live = try await provider.fetchScoreSnapshot(for: [game])
+        #expect(!live.allGamesFinal)
+        #expect(live.playerLiveStats["nfl-def-TB"]?.blocks == 2)
+        #expect(live.playerFantasyPoints["nfl-def-TB"] == 10)
+    }
 }
 
 private final class NFLGradingFixtureProtocol: URLProtocol, @unchecked Sendable {
