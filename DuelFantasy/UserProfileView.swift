@@ -196,7 +196,7 @@ struct UserProfileView: View {
                 ProfilePickHistoryRow(title: Self.cleanMatchName(pick.matchName), pick: pick.pickedTeam,
                     date: (pick.settledAt ?? pick.createdAt)?.formatted(date: .abbreviated, time: .omitted) ?? "",
                     status: pick.result == "win" ? .won : pick.result == "expired" ? .settled : .lost,
-                    rrChange: pick.rrDelta, finalScoreMatchID: pick.matchId)
+                    rrChange: pick.rrDelta, finalScoreMatchID: pick.matchId, dateStyle: .dateTime.month(.abbreviated).day().year())
                 if pick.id != settledPicks.prefix(6).last?.id { Divider() }
             }
             if settledPicks.count > 6 {

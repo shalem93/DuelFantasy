@@ -1732,8 +1732,10 @@ nonisolated struct PickemFinalScore: Sendable {
     let home: Int
     let awayTeam: String
     let homeTeam: String
+    let startsAt: Date?
 
     var label: String { "Final · \(awayTeam) \(away) – \(homeTeam) \(home)" }
+    var highScoreFirst: String { "\(max(away, home))–\(min(away, home))" }
 
     init?(event: PickemScoreEvent, data: Data) {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1753,6 +1755,7 @@ nonisolated struct PickemFinalScore: Sendable {
         self.home = home.points
         awayTeam = away.name
         homeTeam = home.name
+        startsAt = (competition["date"] as? String).flatMap(ESPNDateParsers.parse)
     }
 
     private static func score(for side: String, in teams: [[String: Any]]) -> (points: Int, name: String)? {
@@ -1769,8 +1772,12 @@ nonisolated struct PickemFinalScore: Sendable {
 /// Result rows for different markets share one read of the same final game.
 actor PickemFinalScores {
     static let shared = PickemFinalScores()
-    private let provider = ESPNMatchResultProvider()
+    private let provider: ESPNMatchResultProvider
     private var requests: [PickemScoreEvent: Task<PickemFinalScore?, Never>] = [:]
+
+    init(provider: ESPNMatchResultProvider = ESPNMatchResultProvider()) {
+        self.provider = provider
+    }
 
     func score(for event: PickemScoreEvent) async -> PickemFinalScore? {
         if let existing = requests[event] { return await existing.value }
@@ -3218,15 +3225,7 @@ private extension JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { container in
             let value = try container.singleValueContainer().decode(String.self)
-            if let date = ESPNDateParsers.noSecondsUTC.date(from: value) {
-                return date
-            }
-            if let date = ESPNDateParsers.withSecondsUTC.date(from: value) {
-                return date
-            }
-            if let date = ESPNDateParsers.withFractionalSeconds.date(from: value) {
-                return date
-            }
+            if let date = ESPNDateParsers.parse(value) { return date }
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
                     codingPath: container.codingPath,
@@ -3244,7 +3243,11 @@ private extension JSONDecoder {
     }
 }
 
-private enum ESPNDateParsers {
+private nonisolated enum ESPNDateParsers {
+    static func parse(_ value: String) -> Date? {
+        noSecondsUTC.date(from: value) ?? withSecondsUTC.date(from: value) ?? withFractionalSeconds.date(from: value)
+    }
+
     static let noSecondsUTC: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -3261,7 +3264,7 @@ private enum ESPNDateParsers {
         return formatter
     }()
 
-    static let withFractionalSeconds: ISO8601DateFormatter = {
+    private static let withFractionalSeconds: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter

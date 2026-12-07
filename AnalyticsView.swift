@@ -246,7 +246,7 @@ struct AnalyticsView: View {
                     date: (pick.createdAt ?? pick.settledAt)?.formatted(.dateTime.month(.abbreviated).day().year()) ?? "",
                     status: pick.result == "win" ? .won : pick.result == "loss" ? .lost : .settled, rrChange: pick.rrDelta,
                     category: selectedPickemSport == "All" ? pickemSport(matchId: pick.matchId, matchName: pick.matchName) : nil,
-                    finalScoreMatchID: pick.matchId)
+                    finalScoreMatchID: pick.matchId, dateStyle: .dateTime.month(.abbreviated).day().year())
                 if pick.id != filteredPicks.last?.id { Divider() }
             }
         }.profileSurface()

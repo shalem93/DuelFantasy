@@ -1,9 +1,46 @@
 import Foundation
+import SwiftUI
 import Testing
+import os
 @testable import DuelFantasy
 
 @MainActor
 struct PickemFinalScoreTests {
+    @Test func scoreStartsLoadingWhenAHistoryRowHasNoScoreYet() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PickemScoreFixtureProtocol.self]
+        let scores = PickemFinalScores(provider: ESPNMatchResultProvider(session: URLSession(configuration: config)))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        let row = ProfilePickHistoryRow(title: "Philadelphia Eagles @ Arizona Cardinals", pick: "Philadelphia Eagles",
+            date: "Dec 5", status: .lost, rrChange: -18,
+            finalScoreMatchID: "espn-americanfootball_nfl-401873104", finalScores: scores)
+        window.rootViewController = UIHostingController(rootView: row)
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKey()
+        }
+        for _ in 0..<50 {
+            if PickemScoreFixtureProtocol.requested.withLock({ $0 }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(PickemScoreFixtureProtocol.requested.withLock { $0 })
+    }
+
+    @Test func eaglesMoneylineLossShowsTheFinalAndTheGameDate() throws {
+        let id = "espn-americanfootball_nfl-401873104"
+        let event = try #require(PickemScoreEvent(matchID: id))
+        let score = try #require(PickemFinalScore(event: event, data: fixture("nfl-phi-ari-final-20261206")))
+        #expect(ProfilePickStatus.lost.scoreLabel(score, matchID: id) == "L 39–38")
+        #expect(ProfilePickStatus.won.scoreLabel(score, matchID: id) == "W 39–38")
+        #expect(ProfilePickStatus.won.scoreLabel(score, matchID: id + "|tot|74.5") == nil)
+        #expect(score.label == "Final · PHI 38 – ARI 39")
+        #expect(score.startsAt == ISO8601DateFormatter().date(from: "2026-12-06T21:05:00Z"))
+    }
+
     @Test func aDerivedPickUsesTheSameFinalScoreAsTheGameWinnerMarket() throws {
         let id = "espn-americanfootball_ncaaf-401858213"
         let game = try #require(PickemScoreEvent(matchID: id))
@@ -46,3 +83,23 @@ struct PickemFinalScoreTests {
 }
 
 private final class ScoreFixture: NSObject {}
+
+private final class PickemScoreFixtureProtocol: URLProtocol, @unchecked Sendable {
+    static let requested = OSAllocatedUnfairLock(initialState: false)
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url,
+              let fixture = Bundle(for: ScoreFixture.self).url(forResource: "nfl-phi-ari-final-20261206", withExtension: "json"),
+              let data = try? Data(contentsOf: fixture),
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        if url.query == "event=401873104" { Self.requested.withLock { $0 = true } }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}

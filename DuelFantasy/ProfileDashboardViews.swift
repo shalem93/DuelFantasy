@@ -187,6 +187,15 @@ enum ProfilePickStatus {
     var icon: String {
         switch self { case .active: "clock"; case .live: "dot.radiowaves.left.and.right"; case .upcoming: "clock"; case .won: "checkmark"; case .lost: "xmark"; case .settled: "minus" }
     }
+
+    func scoreLabel(_ score: PickemFinalScore, matchID: String?) -> String? {
+        guard let matchID, !isDerivedPickemMatchID(matchID) else { return nil }
+        switch self {
+        case .won: return "W \(score.highScoreFirst)"
+        case .lost: return "L \(score.highScoreFirst)"
+        default: return nil
+        }
+    }
 }
 
 struct ProfilePickHistoryRow: View {
@@ -198,8 +207,15 @@ struct ProfilePickHistoryRow: View {
     var rrDetail: String = ""
     var category: String? = nil
     var finalScoreMatchID: String? = nil
+    var finalScores: PickemFinalScores = .shared
+    var dateStyle: Date.FormatStyle = .dateTime.month(.abbreviated).day()
+    @State private var loadedScore: PickemFinalScore?
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
+        let event = finalScoreMatchID.flatMap { PickemScoreEvent(matchID: $0) }
+        let score = loadedScore.flatMap { $0.event == event ? $0 : nil }
+        let result = score.flatMap { status.scoreLabel($0, matchID: finalScoreMatchID) }
+        let resultDate = score?.startsAt?.formatted(dateStyle) ?? date
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: status.icon).font(.caption.weight(.bold)).foregroundStyle(status.color)
                 .frame(width: 28, height: 28).background(status.color.opacity(0.10), in: Circle())
@@ -207,46 +223,36 @@ struct ProfilePickHistoryRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(textSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
-                if let finalScoreMatchID, let event = PickemScoreEvent(matchID: finalScoreMatchID) {
-                    ProfilePickFinalScoreLine(event: event)
+                if let score, result == nil {
+                    Text(score.label)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 (Text("Picked ").foregroundStyle(.secondary) + Text(pick).foregroundStyle(DuelStyle.purple).bold())
                     .font(.caption).fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) { statusLabel; if !rrDetail.isEmpty { Text("·"); Text(rrDetail + " RR") } }
-                    VStack(alignment: .leading, spacing: 3) { statusLabel; if !rrDetail.isEmpty { Text(rrDetail + " RR") } }
+                    HStack(spacing: 5) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text("·"); Text(rrDetail + " RR") } }
+                    VStack(alignment: .leading, spacing: 3) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text(rrDetail + " RR") } }
                 }.font(.caption2).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let rrChange { ProfileRRChange(value: rrChange) }
         }
         .padding(.vertical, 10).contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .task(id: event) {
+            guard let event else { return }
+            let score = await finalScores.score(for: event)
+            if !Task.isCancelled { loadedScore = score }
+        }
     }
-    private var statusLabel: some View {
+    private func statusLabel(result: String?, date: String) -> some View {
         HStack(spacing: 5) {
             if let category { Text(category).fontWeight(.semibold); Text("·") }
-            Text(status.label).foregroundStyle(status.color)
+            Text(result ?? status.label)
+                .fontWeight(result == nil ? .regular : .semibold)
+                .foregroundStyle(status.color)
             if !date.isEmpty { Text("· " + date) }
-        }
-    }
-}
-
-private struct ProfilePickFinalScoreLine: View {
-    let event: PickemScoreEvent
-    @State private var score: PickemFinalScore?
-
-    var body: some View {
-        Group {
-            if let score, score.event == event {
-                Text(score.label)
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .task(id: event) {
-            let result = await PickemFinalScores.shared.score(for: event)
-            if !Task.isCancelled { score = result }
         }
     }
 }
