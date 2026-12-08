@@ -8223,7 +8223,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             if includeLive, season == nil || season == currentSeason,
                let live = await fetchLiveNHLGameLogRow(espnID: espnID, season: currentSeason, isGoalie: isGoalie,
                                                         existingEventIDs: Set(log.map(\.id))) {
-                log = Array(([live] + log).prefix(limit))
+                log = Array((log + [live]).sorted { $0.sortDate > $1.sortDate }.prefix(limit))
             }
             return log
         }
@@ -10449,8 +10449,9 @@ nonisolated struct ESPNPlayerGameLogProvider {
                 oppScore = score
             }
         }
-        let dateLabel = state == "in" ? "LIVE" : "Final"
-        let sortDate = Date()
+        let startsAt = (competition?["date"] as? String).flatMap(DFSSlateDateScope.parseInstant)
+        let dateLabel = state == "in" ? "LIVE" : (startsAt.map(formatGameDate) ?? "—")
+        let sortDate = startsAt ?? (state == "in" ? Date() : .distantPast)
         if isGoalie {
             let sv = Int(line["SV"] ?? 0), ga = Int(line["GA"] ?? 0)
             let won = state == "post" && BestBallScoringEngine.nhlWinningGoalieID(summary: summary) == espnID
@@ -10765,24 +10766,24 @@ nonisolated struct ESPNPlayerGameLogProvider {
         return ""
     }
 
-    private func formatGameDate(_ raw: String) -> String {
-        let outputFormatter: DateFormatter = {
-            let f = DateFormatter()
-            f.dateFormat = "M/d"
-            return f
-        }()
+    private func formatGameDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M/d"
+        return formatter.string(from: date)
+    }
 
+    private func formatGameDate(_ raw: String) -> String {
         // Try ISO8601 with fractional seconds (ESPN web API format)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = iso.date(from: raw) {
-            return outputFormatter.string(from: date)
+            return formatGameDate(date)
         }
 
         // Try standard ISO8601
         let iso2 = ISO8601DateFormatter()
         if let date = iso2.date(from: raw) {
-            return outputFormatter.string(from: date)
+            return formatGameDate(date)
         }
 
         // Fallback: extract date portion
@@ -10792,7 +10793,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
             f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "yyyy-MM-dd"
             if let date = f.date(from: dateOnly) {
-                return outputFormatter.string(from: date)
+                return formatGameDate(date)
             }
         }
 
