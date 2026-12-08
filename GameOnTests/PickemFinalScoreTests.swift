@@ -72,8 +72,57 @@ struct PickemFinalScoreTests {
 
     @Test func officialZeroScoresStayVisible() throws {
         let event = try #require(PickemScoreEvent(matchID: "espn-baseball_mlb-401816881"))
-        let score = try #require(PickemFinalScore(event: event, data: fixture("mlb-tor-ath-summary")))
+        let data = try fixture("mlb-tor-ath-summary")
+        let score = try #require(PickemFinalScore(event: event, data: data))
         #expect(score.label == "Final · TOR 0 – ATH 2")
+        let game = PickemFinalGame(score: score, data: data)
+        #expect(game.result(for: "espn-baseball_mlb-401816881|f5tot|3.5").detail == "After 5 innings · TOR 0 – ATH 2 · 2 total runs")
+    }
+
+    @Test func settledMarketsShowTheActualStatOrApplicablePeriod() throws {
+        let id = "espn-americanfootball_nfl-401873108"
+        let event = try #require(PickemScoreEvent(matchID: id))
+        let data = try fixture("nfl-dal-sea-final-20261207")
+        let score = try #require(PickemFinalScore(event: event, data: data))
+        let game = PickemFinalGame(score: score, data: data)
+
+        #expect(game.result(for: id + "|prop|2577417|payds|255.5").detail == "Actual · 193 passing yds")
+        #expect(game.result(for: id + "|prop|4426385|ruyds|76.5").detail == "Actual · 111 rushing yds")
+        #expect(game.result(for: id + "|prop|4426385|ruyds|78.5").detail == "Actual · 111 rushing yds")
+        #expect(game.result(for: id + "|prop|2977187|reyds|25.5").detail == "Actual · 12 receiving yds")
+        #expect(game.result(for: id + "|prop|2977187|anytd|0.5").detail == "Actual · 0 touchdowns")
+        #expect(game.result(for: id + "|prop|9999|payds|0.5").detail == "No stats recorded")
+        #expect(game.result(for: id + "|h1ttot|6|10.5").detail == "1st half · DAL 10 pts")
+        #expect(game.result(for: id + "|h1ttot|26|13.5").detail == "1st half · SEA 30 pts")
+        #expect(game.result(for: id + "|h1tot|22.5").detail == "Halftime · DAL 10 – SEA 30 · 40 total pts")
+        #expect(game.result(for: id + "|ttot|26|24.5").detail == "Final · SEA 36 pts")
+        #expect(game.result(for: id + "|tot|51.5").detail == "Final · DAL 10 – SEA 36 · 46 total pts")
+    }
+
+    @Test func aFinalScoreWithoutPeriodOrPlayerDataDoesNotSupplyThoseActuals() throws {
+        let id = "espn-americanfootball_nfl-401873104"
+        let event = try #require(PickemScoreEvent(matchID: id))
+        let data = try fixture("nfl-phi-ari-final-20261206")
+        let score = try #require(PickemFinalScore(event: event, data: data))
+        let game = PickemFinalGame(score: score, data: data)
+        #expect(game.result(for: id + "|h1ml").detail == nil)
+        #expect(game.result(for: id + "|prop|1|payds|255.5").detail == nil)
+    }
+
+    @Test func firstHalfUsesCollegeBasketballPeriodsEvenWithMultipleOvertimes() throws {
+        let id = "espn-basketball_ncaab-12345"
+        let event = try #require(PickemScoreEvent(matchID: id))
+        let teams: [[String: Any]] = [
+            ["homeAway": "away", "score": "87", "team": ["abbreviation": "AWY"],
+             "linescores": [["period": 2, "value": 36], ["period": 1, "value": 30], ["period": 3, "value": 10], ["period": 4, "value": 11]]],
+            ["homeAway": "home", "score": "89", "team": ["abbreviation": "HME"],
+             "linescores": [["value": 33], ["value": 33], ["value": 10], ["value": 13]]]
+        ]
+        let game: [String: Any] = ["id": event.eventID, "competitors": teams,
+                                   "status": ["type": ["state": "post", "completed": true, "name": "STATUS_FINAL"]]]
+        let data = try JSONSerialization.data(withJSONObject: ["header": ["competitions": [game]]])
+        let score = try #require(PickemFinalScore(event: event, data: data))
+        #expect(PickemFinalGame(score: score, data: data).result(for: id + "|h1sprd|1.5").detail == "Halftime · AWY 30 – HME 33")
     }
 
     private func fixture(_ filename: String) throws -> Data {

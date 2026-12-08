@@ -3392,20 +3392,25 @@ struct ContentView: View {
                 .padding(.vertical, 16)
             } else {
                 ForEach(predictionHistory.prefix(8)) { record in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(record.matchName)
-                                .font(.subheadline.weight(.medium))
-                            Text("Picked \(friendlyPickLabel(record.pickedTeam)) • Result: \(friendlyPickLabel(record.winnerTeam))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    PickemResultContent(matchID: record.matchID) { settled in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(record.matchName)
+                                    .font(.subheadline.weight(.medium))
+                                if let detail = settled?.detail {
+                                    PickemResultDetailLabel(detail: detail)
+                                }
+                                Text("Picked \(friendlyPickLabel(record.pickedTeam)) • Result: \(friendlyPickLabel(record.winnerTeam))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(record.rrDelta >= 0 ? "+" : "")\(record.rrDelta)")
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(record.rrDelta >= 0 ? .green : .red)
                         }
-                        Spacer()
-                        Text("\(record.rrDelta >= 0 ? "+" : "")\(record.rrDelta)")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(record.rrDelta >= 0 ? .green : .red)
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
                     if record.id != predictionHistory.prefix(8).last?.id {
                         Divider()
                     }

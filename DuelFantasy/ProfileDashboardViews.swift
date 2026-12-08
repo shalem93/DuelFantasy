@@ -209,41 +209,32 @@ struct ProfilePickHistoryRow: View {
     var finalScoreMatchID: String? = nil
     var finalScores: PickemFinalScores = .shared
     var dateStyle: Date.FormatStyle = .dateTime.month(.abbreviated).day()
-    @State private var loadedScore: PickemFinalScore?
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
-        let event = finalScoreMatchID.flatMap { PickemScoreEvent(matchID: $0) }
-        let score = loadedScore.flatMap { $0.event == event ? $0 : nil }
-        let result = score.flatMap { status.scoreLabel($0, matchID: finalScoreMatchID) }
-        let resultDate = score?.startsAt?.formatted(dateStyle) ?? date
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: status.icon).font(.caption.weight(.bold)).foregroundStyle(status.color)
-                .frame(width: 28, height: 28).background(status.color.opacity(0.10), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
-                if let score, result == nil {
-                    Text(score.label)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                (Text("Picked ").foregroundStyle(.secondary) + Text(pick).foregroundStyle(DuelStyle.purple).bold())
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text("·"); Text(rrDetail + " RR") } }
-                    VStack(alignment: .leading, spacing: 3) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text(rrDetail + " RR") } }
-                }.font(.caption2).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if let rrChange { ProfileRRChange(value: rrChange) }
-        }
-        .padding(.vertical, 10).contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .task(id: event) {
-            guard let event else { return }
-            let score = await finalScores.score(for: event)
-            if !Task.isCancelled { loadedScore = score }
+        PickemResultContent(matchID: finalScoreMatchID, finalScores: finalScores) { settled in
+            let result = settled.flatMap { status.scoreLabel($0.score, matchID: finalScoreMatchID) }
+            let resultDate = settled?.score.startsAt?.formatted(dateStyle) ?? date
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: status.icon).font(.caption.weight(.bold)).foregroundStyle(status.color)
+                    .frame(width: 28, height: 28).background(status.color.opacity(0.10), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                    if let detail = settled?.detail, result == nil {
+                        PickemResultDetailLabel(detail: detail)
+                    }
+                    (Text("Picked ").foregroundStyle(.secondary) + Text(pick).foregroundStyle(DuelStyle.purple).bold())
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text("·"); Text(rrDetail + " RR") } }
+                        VStack(alignment: .leading, spacing: 3) { statusLabel(result: result, date: resultDate); if !rrDetail.isEmpty { Text(rrDetail + " RR") } }
+                    }.font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if let rrChange { ProfileRRChange(value: rrChange) }
+            }
+            .padding(.vertical, 10).contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
     }
     private func statusLabel(result: String?, date: String) -> some View {

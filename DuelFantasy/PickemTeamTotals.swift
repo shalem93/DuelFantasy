@@ -53,32 +53,20 @@ nonisolated struct PickemTeamTotalMarket {
               let header = summary["header"] as? [String: Any],
               let competition = (header["competitions"] as? [[String: Any]])?.first,
               ((competition["status"] as? [String: Any])?["type"] as? [String: Any])?["state"] as? String == "post",
-              let competitors = competition["competitors"] as? [[String: Any]] else { return nil }
-        let teams = competitors.filter {
+              let team = competitor(in: competition) else { return nil }
+        let sportKey = baseID.split(separator: "-", maxSplits: 2).dropFirst().first.map(String.init) ?? ""
+        guard let points = pickemPeriodPoints(for: team, periods: pickemFirstHalfPeriodCount(sportKey: sportKey)) else { return nil }
+        let total = Double(points)
+        if total == line { return "PUSH" }
+        return "\(total > line ? "Over" : "Under") \(pickemFormatLine(line))"
+    }
+
+    func competitor(in competition: [String: Any]) -> [String: Any]? {
+        let teams = (competition["competitors"] as? [[String: Any]])?.filter {
             let team = $0["team"] as? [String: Any]
             return (team?["id"] as? String ?? (team?["id"] as? Int).map(String.init)) == teamID
         }
-        guard teams.count == 1, let lines = teams[0]["linescores"] as? [[String: Any]] else { return nil }
-        let periods = baseID.contains("basketball_ncaab-") || baseID.contains("basketball_ncaam-") ? 1 : 2
-        guard lines.count >= periods else { return nil }
-        var total = 0.0
-        for period in 1...periods {
-            let score: [String: Any]?
-            if lines.contains(where: { $0["period"] != nil }) {
-                let matching = lines.filter { ($0["period"] as? Int) == period }
-                guard matching.count == 1 else { return nil }
-                score = matching.first
-            } else {
-                score = lines[period - 1]
-            }
-            guard let score,
-                  let value = score["value"] as? Double ?? (score["value"] as? Int).map(Double.init)
-                    ?? (score["displayValue"] as? String).flatMap(Double.init),
-                  value.isFinite, value >= 0, value == value.rounded() else { return nil }
-            total += value
-        }
-        if total == line { return "PUSH" }
-        return "\(total > line ? "Over" : "Under") \(pickemFormatLine(line))"
+        return teams?.count == 1 ? teams?.first : nil
     }
 }
 

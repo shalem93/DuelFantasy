@@ -1418,70 +1418,51 @@ nonisolated struct ESPNPropBoardProvider {
     }
 }
 
-/// First-5-innings runs for both teams from an ESPN event summary's
-/// header linescores. Returns nil (void) when either side played fewer
-/// than 5 innings (rain-shortened).
-func pickemF5Scores(summary: [String: Any]) -> (away: Int, home: Int, awayName: String, homeName: String)? {
-    guard let header = summary["header"] as? [String: Any],
-          let comp = (header["competitions"] as? [[String: Any]])?.first,
-          let competitors = comp["competitors"] as? [[String: Any]] else { return nil }
-    var away: (runs: Int, name: String)?
-    var home: (runs: Int, name: String)?
-    for competitor in competitors {
-        let name = ((competitor["team"] as? [String: Any])?["displayName"] as? String) ?? ""
-        guard let lines = competitor["linescores"] as? [[String: Any]], lines.count >= 5 else { return nil }
-        var runs = 0
-        for line in lines.prefix(5) {
-            if let v = line["value"] as? Double {
-                runs += Int(v)
-            } else if let dv = line["displayValue"] as? String, let v = Int(dv) {
-                runs += v
-            } else {
-                return nil
-            }
-        }
-        if (competitor["homeAway"] as? String) == "home" {
-            home = (runs, name)
+nonisolated func pickemPeriodPoints(for team: [String: Any], periods: Int) -> Int? {
+    guard let lines = team["linescores"] as? [[String: Any]], lines.count >= periods else { return nil }
+    let usesPeriodNumbers = lines.contains { $0["period"] != nil }
+    var total = 0
+    for period in 1...periods {
+        let line: [String: Any]
+        if usesPeriodNumbers {
+            let matches = lines.filter { $0["period"] as? Int == period }
+            guard matches.count == 1, let match = matches.first else { return nil }
+            line = match
         } else {
-            away = (runs, name)
+            line = lines[period - 1]
         }
+        let numericValue = line["value"] as? Int ?? (line["value"] as? Double).flatMap(Int.init(exactly:))
+        guard let points = numericValue ?? (line["displayValue"] as? String).flatMap(Int.init),
+              points >= 0, points <= Int.max - total else { return nil }
+        total += points
     }
-    guard let away, let home else { return nil }
-    return (away.runs, home.runs, away.name, home.name)
+    return total
 }
 
-/// First-half points for both teams from the summary linescores.
-/// Quarter sports (NBA/WNBA/NFL/CFB) sum the first two periods; half
-/// sports (NCAAB) take the first. Returns nil (void) when linescores
-/// are missing.
-func pickemFirstHalfScores(summary: [String: Any]) -> (away: Int, home: Int, awayName: String, homeName: String)? {
+private nonisolated func pickemPeriodScores(summary: [String: Any], periods: Int) -> (away: Int, home: Int, awayName: String, homeName: String)? {
     guard let header = summary["header"] as? [String: Any],
-          let comp = (header["competitions"] as? [[String: Any]])?.first,
-          let competitors = comp["competitors"] as? [[String: Any]] else { return nil }
-    var away: (runs: Int, name: String)?
-    var home: (runs: Int, name: String)?
-    for competitor in competitors {
-        let name = ((competitor["team"] as? [String: Any])?["displayName"] as? String) ?? ""
-        guard let lines = competitor["linescores"] as? [[String: Any]], lines.count >= 2 else { return nil }
-        let periodCount = lines.count >= 4 ? 2 : 1
-        var points = 0
-        for line in lines.prefix(periodCount) {
-            if let v = line["value"] as? Double {
-                points += Int(v)
-            } else if let dv = line["displayValue"] as? String, let v = Int(dv) {
-                points += v
-            } else {
-                return nil
-            }
-        }
-        if (competitor["homeAway"] as? String) == "home" {
-            home = (points, name)
-        } else {
-            away = (points, name)
-        }
+          let competition = (header["competitions"] as? [[String: Any]])?.first,
+          let teams = competition["competitors"] as? [[String: Any]],
+          let away = teams.first(where: { $0["homeAway"] as? String == "away" }),
+          let home = teams.first(where: { $0["homeAway"] as? String == "home" }),
+          let awayPoints = pickemPeriodPoints(for: away, periods: periods),
+          let homePoints = pickemPeriodPoints(for: home, periods: periods) else { return nil }
+    func name(_ competitor: [String: Any]) -> String {
+        (competitor["team"] as? [String: Any])?["displayName"] as? String ?? ""
     }
-    guard let away, let home else { return nil }
-    return (away.runs, home.runs, away.name, home.name)
+    return (awayPoints, homePoints, name(away), name(home))
+}
+
+nonisolated func pickemF5Scores(summary: [String: Any]) -> (away: Int, home: Int, awayName: String, homeName: String)? {
+    pickemPeriodScores(summary: summary, periods: 5)
+}
+
+nonisolated func pickemFirstHalfPeriodCount(sportKey: String) -> Int {
+    sportKey == "basketball_ncaab" || sportKey == "basketball_ncaam" ? 1 : 2
+}
+
+nonisolated func pickemFirstHalfScores(summary: [String: Any], sportKey: String) -> (away: Int, home: Int, awayName: String, homeName: String)? {
+    pickemPeriodScores(summary: summary, periods: pickemFirstHalfPeriodCount(sportKey: sportKey))
 }
 
 /// Pulls a single athlete stat out of an ESPN event summary box score.
@@ -1496,13 +1477,24 @@ func pickemFirstHalfScores(summary: [String: Any]) -> (away: Int, home: Int, awa
 /// from data that simply hasn't filled in yet — ESPN populates roster stats
 /// in stages around full time, and voiding on ambiguity permanently robbed
 /// winning goalscorer picks.
-enum PickemSoccerPropVerdict {
+nonisolated enum PickemSoccerPropVerdict {
     case value(Double)
     case confirmedDNP
     case unknown
 }
 
-func pickemSoccerPropVerdict(summary: [String: Any], athleteID: String, statNames: [String]) -> PickemSoccerPropVerdict {
+nonisolated func pickemSoccerStatNames(for statKey: String) -> [String]? {
+    switch statKey {
+    case "g": ["totalGoals"]
+    case "sh": ["totalShots"]
+    case "st": ["shotsOnTarget"]
+    case "sa": ["goalAssists"]
+    case "gsv": ["saves"]
+    default: nil
+    }
+}
+
+nonisolated func pickemSoccerPropVerdict(summary: [String: Any], athleteID: String, statNames: [String]) -> PickemSoccerPropVerdict {
     guard let rosters = summary["rosters"] as? [[String: Any]], !rosters.isEmpty else { return .unknown }
     for block in rosters {
         for entry in (block["roster"] as? [[String: Any]]) ?? [] {
@@ -1536,7 +1528,7 @@ func pickemSoccerPropVerdict(summary: [String: Any], athleteID: String, statName
     return totalEntries >= 30 ? .confirmedDNP : .unknown
 }
 
-enum PickemFootballPropVerdict: Equatable {
+nonisolated enum PickemFootballPropVerdict: Equatable {
     case value(Double)
     case noParticipationRecorded
     case unknown
@@ -1546,7 +1538,7 @@ enum PickemFootballPropVerdict: Equatable {
 /// A QB with pass attempts but no carries has zero rushing yards, not a DNP.
 /// Wait for a complete final box before inferring zeros or voiding an absent
 /// player; ESPN can publish the final header before all player rows arrive.
-func pickemFootballPropVerdict(summary: [String: Any], athleteID: String, statKey: String) -> PickemFootballPropVerdict {
+nonisolated func pickemFootballPropVerdict(summary: [String: Any], athleteID: String, statKey: String) -> PickemFootballPropVerdict {
     guard let header = summary["header"] as? [String: Any],
           let competition = (header["competitions"] as? [[String: Any]])?.first,
           let status = competition["status"] as? [String: Any],
@@ -1603,7 +1595,7 @@ func pickemFootballPropVerdict(summary: [String: Any], athleteID: String, statKe
     return result.map(PickemFootballPropVerdict.value) ?? .unknown
 }
 
-func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) -> Double? {
+nonisolated func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) -> Double? {
     if ["payds", "ruyds", "reyds", "rec", "anytd"].contains(statKey) {
         if case .value(let value) = pickemFootballPropVerdict(summary: summary, athleteID: athleteID, statKey: statKey) {
             return value
@@ -1712,6 +1704,8 @@ func pickemPropStat(summary: [String: Any], athleteID: String, statKey: String) 
 
 nonisolated struct PickemScoreEvent: Hashable, Sendable {
     let eventID: String
+    let sportKey: String
+    let sportPath: String
     let summaryURL: URL
 
     @MainActor init?(matchID: String) {
@@ -1722,6 +1716,8 @@ nonisolated struct PickemScoreEvent: Hashable, Sendable {
         let id = String(parts[2])
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/\(sport.sportPath)/\(sport.leaguePath)/summary?event=\(id)") else { return nil }
         eventID = id
+        sportKey = sport.oddsSportKey
+        sportPath = sport.sportPath
         summaryURL = url
     }
 }
@@ -1738,11 +1734,19 @@ nonisolated struct PickemFinalScore: Sendable {
     var highScoreFirst: String { "\(max(away, home))–\(min(away, home))" }
 
     init?(event: PickemScoreEvent, data: Data) {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let header = json["header"] as? [String: Any],
-              let competitions = header["competitions"] as? [[String: Any]],
-              let competition = competitions.first(where: { $0["id"] as? String == event.eventID }),
-              let status = competition["status"] as? [String: Any],
+        guard let summary = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let competition = Self.competition(in: summary, event: event) else { return nil }
+        self.init(event: event, competition: competition)
+    }
+
+    static func competition(in summary: [String: Any], event: PickemScoreEvent) -> [String: Any]? {
+        let header = summary["header"] as? [String: Any]
+        let competitions = header?["competitions"] as? [[String: Any]]
+        return competitions?.first { $0["id"] as? String == event.eventID }
+    }
+
+    private init?(event: PickemScoreEvent, competition: [String: Any]) {
+        guard let status = competition["status"] as? [String: Any],
               let type = status["type"] as? [String: Any],
               type["state"] as? String == "post", type["completed"] as? Bool == true,
               let teams = competition["competitors"] as? [[String: Any]],
@@ -1773,19 +1777,36 @@ nonisolated struct PickemFinalScore: Sendable {
 actor PickemFinalScores {
     static let shared = PickemFinalScores()
     private let provider: ESPNMatchResultProvider
-    private var requests: [PickemScoreEvent: Task<PickemFinalScore?, Never>] = [:]
+    private var requests: [PickemScoreEvent: Task<PickemFinalGame?, Never>] = [:]
+    private var cachedEvents: [(event: PickemScoreEvent, fetchedAt: ContinuousClock.Instant)] = []
 
     init(provider: ESPNMatchResultProvider = ESPNMatchResultProvider()) {
         self.provider = provider
     }
 
-    func score(for event: PickemScoreEvent) async -> PickemFinalScore? {
+    func result(for matchID: String, event: PickemScoreEvent) async -> PickemSettledResult? {
+        let game = await finalGame(for: event)
+        return game?.result(for: matchID)
+    }
+
+    private func finalGame(for event: PickemScoreEvent) async -> PickemFinalGame? {
+        // A final score can become available before the rest of its box score.
+        while let oldest = cachedEvents.first, oldest.fetchedAt.duration(to: .now) >= .seconds(120) {
+            requests[cachedEvents.removeFirst().event] = nil
+        }
         if let existing = requests[event] { return await existing.value }
-        let request = Task { await provider.fetchFinalScore(for: event) }
+        let request = Task { await provider.fetchFinalGame(for: event) }
         requests[event] = request
-        let score = await request.value
-        if score == nil { requests[event] = nil }
-        return score
+        let game = await request.value
+        if game == nil {
+            requests[event] = nil
+        } else {
+            cachedEvents.append((event, .now))
+            if cachedEvents.count > 24 {
+                requests[cachedEvents.removeFirst().event] = nil
+            }
+        }
+        return game
     }
 }
 
@@ -1804,10 +1825,11 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
         }
     }
 
-    @concurrent func fetchFinalScore(for event: PickemScoreEvent) async -> PickemFinalScore? {
+    @concurrent func fetchFinalGame(for event: PickemScoreEvent) async -> PickemFinalGame? {
         guard let (data, reply) = try? await session.data(from: event.summaryURL),
               let response = reply as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { return nil }
-        return PickemFinalScore(event: event, data: data)
+        guard let score = PickemFinalScore(event: event, data: data) else { return nil }
+        return PickemFinalGame(score: score, data: data)
     }
 
     @concurrent func fetchCompletedWinners(matchIDs: Set<String>) async throws -> [String: String] {
@@ -1995,7 +2017,7 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                                     if parts.count >= 2, parts[1].hasPrefix("f5") || parts[1].hasPrefix("h1") {
                                         let scores = parts[1].hasPrefix("f5")
                                             ? pickemF5Scores(summary: json)
-                                            : pickemFirstHalfScores(summary: json)
+                                            : pickemFirstHalfScores(summary: json, sportKey: sport.oddsSportKey)
                                         guard let f5 = scores else {
                                             results[mid] = "PUSH"
                                             continue
@@ -2060,16 +2082,7 @@ nonisolated struct ESPNMatchResultProvider: MatchResultProvider {
                                     // he never came on / full sheets omit him); ambiguity
                                     // stays ungraded and the next 60s cycle retries — so
                                     // props settle minutes after FT like every other market.
-                                    let soccerKeys: Set<String> = ["g", "sh", "st", "sa", "gsv"]
-                                    if sport.sportPath.hasPrefix("soccer"), soccerKeys.contains(statKey) {
-                                        let statNames: [String]
-                                        switch statKey {
-                                        case "g":   statNames = ["totalGoals"]
-                                        case "sh":  statNames = ["totalShots"]
-                                        case "st":  statNames = ["shotsOnTarget"]
-                                        case "sa":  statNames = ["goalAssists"]
-                                        default:    statNames = ["saves"]
-                                        }
+                                    if sport.sportPath == "soccer", let statNames = pickemSoccerStatNames(for: statKey) {
                                         switch pickemSoccerPropVerdict(summary: json, athleteID: athleteID, statNames: statNames) {
                                         case .value(let v): grade(v)
                                         case .confirmedDNP: results[mid] = "PUSH"
