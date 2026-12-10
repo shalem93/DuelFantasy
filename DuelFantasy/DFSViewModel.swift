@@ -5213,7 +5213,7 @@ final class DFSViewModel {
                     // nothing (no history), so nothing is lost.
                     let submittedAt = firstRecord.submittedAt ?? .distantPast
                     let daysStale = Date().timeIntervalSince(submittedAt) / (24 * 3600)
-                    if daysStale > 3 {
+                    if daysStale > 3, pgaBaseEventID(from: tid) != GrantThorntonDFS.eventID {
                         print("[PGA-SelfHeal] \(tid): \(Int(daysStale))d ungradeable — ghosting permanently")
                         enteredTournamentIDs.remove(tid)
                         userEntryRecords[tid] = nil
@@ -6705,8 +6705,9 @@ final class DFSViewModel {
             }
             return false
         }()
+        let pgaReturnedToLive = !snapshot.allGamesFinal && pgaBaseEventID(from: tournament.id) != GrantThorntonDFS.eventID
         if sport == "PGA" && settledTournaments.contains(tournament.id) && !snapshot.playerFantasyPoints.isEmpty
-            && (!snapshot.allGamesFinal || pgaScoreDrift) {
+            && (pgaReturnedToLive || pgaScoreDrift) {
             let badTID = tournament.id
             let historyMatch = dfsHistory.first(where: { $0.tournamentId == badTID })
             print("[DFS-PGA] Live data says tournament NOT final but was settled — un-settling \(badTID)")
@@ -6784,8 +6785,9 @@ final class DFSViewModel {
             return
         }
 
-        // PGA settlement safeguards: never settle before 3 days or before round 4
-        if sport == "PGA" {
+        // Three-round team events require complete official team scorecards in the snapshot.
+        // Keep the regular four-round PGA safeguards for the standard feed.
+        if sport == "PGA", pgaBaseEventID(from: tournament.id) != GrantThorntonDFS.eventID {
             let daysSinceLock = Date().timeIntervalSince(lockTime) / (24 * 3600)
             let reportedRound = snapshot.gameLiveInfo.values.first?.period ?? 1
             print("[DFS-PGA] Settlement check: daysSinceLock=\(String(format: "%.1f", daysSinceLock)), reportedRound=\(reportedRound)")
@@ -10198,7 +10200,8 @@ final class DFSViewModel {
                 let lockTime = (serverLock != nil && serverLock! < now) ? serverLock! : (tidEventDate ?? serverLock ?? now)
                 // PGA tournaments take 4 days (Thu–Sun) — never settle early
                 let daysSinceLock = now.timeIntervalSince(lockTime) / (24 * 3600)
-                if tid.hasPrefix("pga-") && daysSinceLock < 3.5 { continue }
+                if tid.hasPrefix("pga-"), pgaBaseEventID(from: tid) != GrantThorntonDFS.eventID,
+                   daysSinceLock < 3.5 { continue }
                 if serverTournament?.isSettled == true {
                     // Verify the server has good result data:
                     // - Reasonable count (~500 entries, not duplicated)
@@ -11811,7 +11814,7 @@ final class DFSViewModel {
         // a Sunday-finishing tournament whose lock time was Thursday
         // morning — letting settlement go through with round 3 scores
         // and a few R4 leaders still on the course.
-        if !snapshot.allGamesFinal && !forceFinal {
+        if !snapshot.allGamesFinal && (!forceFinal || eventID == GrantThorntonDFS.eventID) {
             print("[DFS] Golf on-the-fly settlement (\(tournamentID)): snapshot.allGamesFinal=false — tournament still in progress, skipping. eventID=\(eventID) playerCount=\(snapshot.playerFantasyPoints.count)")
             return
         }

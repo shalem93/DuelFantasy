@@ -238,6 +238,10 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
     }
 
     @concurrent func fetchSlate() async throws -> DFSSlate {
+        if GrantThorntonDFS.shouldLoad(requestedDay: DFSSlateDateScope.selectedDate) {
+            return try await GrantThorntonDFS.slate(session: session)
+        }
+
         // Fetch PGA Tour scoreboard (current week)
         guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/golf/pga/scoreboard") else {
             throw NSError(domain: "GolfDFS", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid PGA scoreboard URL"])
@@ -321,7 +325,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
             }
         }
 
-        guard let event = pickedEvent else {
+        guard let event = pickedEvent, !GrantThorntonDFS.excludesFromLobby(event) else {
             throw NSError(domain: "GolfDFS", code: 3, userInfo: [NSLocalizedDescriptionKey: "No active PGA Tour event found"])
         }
 
@@ -600,6 +604,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
                     return (ev, d)
                 }
                 .filter { event, start in
+                    guard !GrantThorntonDFS.excludesFromLobby(event) else { return false }
                     if DFSSlateDateScope.isExplicit {
                         return DFSSlateDateScope.containsEvent(start: start, end: event.endDate.flatMap { parseESPNDate($0) })
                     }
@@ -809,7 +814,8 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
     /// treated the user's entered Open contest as a PAST event (fake LIVE
     /// Active Contest card, excluded from Lineups Today).
     private func primaryEvent(_ events: [ESPNPGAEvent]) -> ESPNPGAEvent? {
-        events.min { (Int($0.id) ?? Int.max) < (Int($1.id) ?? Int.max) }
+        events.filter { !GrantThorntonDFS.excludesFromLobby($0) }
+            .min { (Int($0.id) ?? Int.max) < (Int($1.id) ?? Int.max) }
     }
 
     /// Fetch the date-targeted scoreboard for today..+(days-1) concurrently and
@@ -878,7 +884,7 @@ nonisolated struct ESPNPGADFSSlateProvider: DFSSlateProvider {
         // (covers full Thu→Sun + 2-day grace).
         let now = Date()
         if let finished = events.first(where: { event in
-            guard event.status.type.state == "post" else { return false }
+            guard event.status.type.state == "post", !GrantThorntonDFS.excludesFromLobby(event) else { return false }
             let referenceDate: Date? = {
                 if let end = event.endDate, let parsed = parseESPNDate(end) { return parsed }
                 if let start = parseESPNDate(event.date) {
@@ -1092,6 +1098,10 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                 gameLiveInfo: [:],
                 allGamesFinal: false
             )
+        }
+
+        if tournamentGame.id == GrantThorntonDFS.eventID {
+            return try await GrantThorntonDFS.snapshot(session: session)
         }
 
         // The scoreboard has scoring holes but often omits golfer statuses.
@@ -1660,7 +1670,7 @@ nonisolated struct ESPNPGADFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 // MARK: - Golf Fantasy Points Calculation (DraftKings Scoring)
 
 /// Per-round hole-level data used for DK scoring
-struct GolfRoundHoleData {
+nonisolated struct GolfRoundHoleData: Sendable {
     let holeScoreTypes: [String]   // e.g. ["BIRDIE", "PAR", "BOGEY", ...] for each hole played
     let roundScore: Int            // total strokes for the round (e.g. 68)
 }
@@ -1687,11 +1697,12 @@ extension DFSEngine {
     /// 1st: 30, 2nd: 20, 3rd: 18, 4th: 16, 5th: 14, 6th: 12, 7th: 10,
     /// 8th: 9, 9th: 8, 10th: 7, 11-15: 6, 16-20: 5, 21-25: 4,
     /// 26-30: 3, 31-40: 2, 41-50: 1
-    static func golfFantasyPoints(
+    nonisolated static func golfFantasyPoints(
         rounds: [GolfRoundHoleData],
         isCut: Bool,
         isWithdrawn: Bool,
-        finalPosition: Int?
+        finalPosition: Int?,
+        regulationRounds: Int = 4
     ) -> Double {
         var fpts: Double = 0
 
@@ -1738,7 +1749,8 @@ extension DFSEngine {
         }
 
         // All 4 rounds under 70 bonus
-        if allRoundsUnder70 && totalRoundsCompleted == 4 {
+        if allRoundsUnder70 && totalRoundsCompleted == regulationRounds
+            && (regulationRounds == 4 || rounds.allSatisfy({ $0.holeScoreTypes.count == 18 })) {
             fpts += 5.0
         }
 
@@ -1780,7 +1792,7 @@ extension DFSEngine {
     }
 
     /// DK points for a single hole score type
-    private static func dkHolePoints(_ scoreType: String) -> Double {
+    nonisolated private static func dkHolePoints(_ scoreType: String) -> Double {
         switch scoreType {
         case "DOUBLE_EAGLE", "ALBATROSS":
             return 20.0
@@ -1801,7 +1813,7 @@ extension DFSEngine {
     }
 
     /// DK finishing position points
-    static func dkPositionPoints(_ position: Int) -> Double {
+    nonisolated static func dkPositionPoints(_ position: Int) -> Double {
         switch position {
         case 1: return 30.0
         case 2: return 20.0

@@ -8,6 +8,11 @@ struct DFSGolfScorecard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var progress: DFSGolfProgress? { stats.golfProgress }
+    private var roundScores: [Int] {
+        let fourRounds = [stats.fgm, stats.fga, stats.threePM, stats.threePA]
+        return progress?.eventID == GrantThorntonDFS.eventID ? Array(fourRounds.prefix(GrantThorntonDFS.rounds)) : fourRounds
+    }
+
     private var position: String? {
         let value = stats.minutes.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty || ["-", "—", "999", "CUT", "WD", "DQ"].contains(value.uppercased()) ? nil : value
@@ -27,10 +32,10 @@ struct DFSGolfScorecard: View {
                 VStack(alignment: .leading, spacing: 4) { roundStatus; remaining }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                     count: dynamicTypeSize.isAccessibilitySize ? 3 : 5), spacing: 4) {
+                                     count: dynamicTypeSize.isAccessibilitySize ? 3 : roundScores.count + 1), spacing: 4) {
                 scoreCell(label: "TO PAR", value: toPar, color: scoreColor,
                           accessibility: stats.points == 0 ? "Even par" : "\(abs(stats.points)) \(stats.points < 0 ? "under" : "over") par")
-                ForEach(Array([stats.fgm, stats.fga, stats.threePM, stats.threePA].enumerated()), id: \.offset) { index, strokes in
+                ForEach(Array(roundScores.enumerated()), id: \.offset) { index, strokes in
                     let round = index + 1
                     let active = progress?.round == round && progress?.status == .playing
                     scoreCell(label: "R\(round)", value: strokes > 0 ? "\(strokes)" : "—",

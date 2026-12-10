@@ -24,6 +24,18 @@ nonisolated struct DFSGolfProgress: Equatable, Sendable {
     }
     var isTerminal: Bool { [.cut, .withdrawn, .disqualified, .final].contains(status) }
 
+    init(eventID: String, round: Int, thru: Int, status: Status, regulationRounds: Int) {
+        self.eventID = eventID
+        self.round = round
+        self.thru = status == .unknown ? nil : thru
+        self.status = status
+        switch status {
+        case .cut, .withdrawn, .disqualified, .final: holesRemaining = 0
+        case .unknown: holesRemaining = nil
+        default: holesRemaining = max(0, (regulationRounds - round + 1) * 18 - thru)
+        }
+    }
+
     init(competitor: ESPNPGACompetitor, status golferStatus: ESPNPGACompetitorStatus?, eventID: String,
          currentRound: Int, tournamentFinal: Bool, isCut: Bool, isWithdrawn: Bool) {
         self.eventID = eventID
@@ -60,6 +72,7 @@ nonisolated struct DFSGolfProgress: Equatable, Sendable {
                   let holes = progress.holesRemaining else { return nil }
             remaining += holes
         }
-        return .init(value: Double(remaining), unit: "holes", capacity: Double(playerIDs.count * 72))
+        let rounds = eventID == GrantThorntonDFS.eventID ? GrantThorntonDFS.rounds : 4
+        return .init(value: Double(remaining), unit: "holes", capacity: Double(playerIDs.count * rounds * 18))
     }
 }
