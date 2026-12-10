@@ -1292,8 +1292,10 @@ struct ContentView: View {
                 }
             }
         }
-        // The username on this user's Mixpanel profile: at launch and on rename.
-        .task(id: profileName) { AppAnalytics.setUsername(profileName) }
+        .task(id: profileName) { [userID = auth.userID, profileName] in
+            guard let userID else { return }
+            AppAnalytics.setUsername(profileName, for: userID)
+        }
         .onChange(of: profileName) { _, newValue in
             dfsViewModel.profileName = newValue
             nhlDFSViewModel.profileName = newValue

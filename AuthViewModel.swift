@@ -40,10 +40,16 @@ final class AuthViewModel: ObservableObject {
     init() {
         loadPersistedSession()
         if let session {
-            AppAnalytics.identify(userID: session.user.id, email: session.user.email)
+            AppAnalytics.identify(userID: session.user.id, email: session.user.email,
+                                  username: LocalUserData.profileName(for: session.user.id))
+        } else {
+            AppAnalytics.restoreSignedOutSession()
         }
         installTokenRefreshProvider()
-        Task { await refreshSessionIfNeeded() }
+        Task {
+            await refreshSessionIfNeeded()
+            await restoreAnalyticsUsernameIfNeeded()
+        }
     }
 
     /// Installs a closure on SupabaseService that auto-refreshes the token on 401 responses.
@@ -113,11 +119,8 @@ final class AuthViewModel: ObservableObject {
         errorMessage = nil
         do {
             let authSession = try await SupabaseService.shared.signUp(email: email, password: password)
-            session = authSession
-            persistSession(authSession)
-            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
-            AppAnalytics.track(.signUpCompleted, ["sign_up_method": "email"])
-            try await ensureProfile(username: username)
+            try await finishSignIn(authSession, username: username,
+                                   event: .signUpCompleted, properties: ["sign_up_method": "email"])
         } catch let error as SupabaseServiceError {
             switch error {
             case .emailConfirmationRequired:
@@ -145,12 +148,8 @@ final class AuthViewModel: ObservableObject {
         errorMessage = nil
         do {
             let authSession = try await SupabaseService.shared.verifyOTP(email: pendingEmail, token: code)
-            session = authSession
-            persistSession(authSession)
-            // Sign-up that needed the emailed code finishes here.
-            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
-            AppAnalytics.track(.signUpCompleted, ["sign_up_method": "email"])
-            try await ensureProfile(username: pendingUsername)
+            try await finishSignIn(authSession, username: pendingUsername,
+                                   event: .signUpCompleted, properties: ["sign_up_method": "email"])
             awaitingEmailConfirmation = false
         } catch {
             errorMessage = error.localizedDescription
@@ -198,11 +197,8 @@ final class AuthViewModel: ObservableObject {
             } else {
                 authSession = try await SupabaseService.shared.signInWithUsername(username: identifier, password: password)
             }
-            session = authSession
-            persistSession(authSession)
-            AppAnalytics.identify(userID: authSession.user.id, email: authSession.user.email)
-            AppAnalytics.track(.loginCompleted, ["login_method": identifier.contains("@") ? "email" : "username"])
-            try await ensureProfile(username: usernameFallback)
+            try await finishSignIn(authSession, username: usernameFallback, event: .loginCompleted,
+                                   properties: ["login_method": identifier.contains("@") ? "email" : "username"])
         } catch {
             errorMessage = userFriendlyAuthMessage(for: error, isSignUp: false)
         }
@@ -283,22 +279,40 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    private func ensureProfile(username: String) async throws {
-        guard let userID, let accessToken else { return }
-
-        // Check if profile already exists — don't overwrite existing username with email fallback
-        let existing = try await SupabaseService.shared.fetchProfiles(userIDs: [userID], accessToken: accessToken)
-        if let profile = existing.first, !profile.username.isEmpty, profile.username != "Player" {
-            // Profile exists with a real username — only update if caller provided an explicit username
-            if !username.isEmpty {
-                try await SupabaseService.shared.upsertProfile(userID: userID, username: username, accessToken: accessToken)
-            }
-            return
+    private func finishSignIn(_ authSession: SupabaseAuthSession, username: String,
+                              event: AppAnalytics.Event, properties: [String: Any]) async throws {
+        let id = authSession.user.id
+        persistSession(authSession)
+        AppAnalytics.identify(userID: id, email: authSession.user.email, username: LocalUserData.profileName(for: id))
+        session = authSession
+        defer {
+            if userID == id { AppAnalytics.track(event, properties) }
         }
 
-        // No profile or default name — create with provided username or email fallback
-        let finalName = username.isEmpty ? (userEmail.components(separatedBy: "@").first ?? "Player") : username
+        let name = try await ensureProfile(username: username, session: authSession)
+        if userID == id { AppAnalytics.setUsername(name, for: id) }
+    }
+
+    private func restoreAnalyticsUsernameIfNeeded() async {
+        guard let userID, let accessToken, LocalUserData.profileName(for: userID) == nil,
+              let profile = try? await SupabaseService.shared.fetchProfiles(userIDs: [userID], accessToken: accessToken).first,
+              profile.id == userID else { return }
+        AppAnalytics.setUsername(profile.username, for: userID)
+    }
+
+    private func ensureProfile(username: String, session: SupabaseAuthSession) async throws -> String {
+        let userID = session.user.id
+        let accessToken = session.accessToken
+
+        // Keep the registered username unless the caller explicitly provided a new one.
+        let existing = try await SupabaseService.shared.fetchProfiles(userIDs: [userID], accessToken: accessToken)
+        if username.isEmpty, let profile = existing.first, !profile.username.isEmpty, profile.username != "Player" {
+            return profile.username
+        }
+
+        let finalName = username.isEmpty ? (session.user.email?.components(separatedBy: "@").first ?? "Player") : username
         try await SupabaseService.shared.upsertProfile(userID: userID, username: finalName, accessToken: accessToken)
+        return finalName
     }
 
     private func persistSession(_ session: SupabaseAuthSession) {
@@ -356,6 +370,14 @@ enum LocalUserData {
         return k.hasPrefix("apple") || k.hasPrefix("ns") || k.hasPrefix("com.apple")
             || k.contains("version") || k.contains("migrat") || k.contains("heal")
             || k == "odds_api_key" || k.contains("force_update") || k.contains("update_check")
+    }
+
+    @MainActor static func profileName(for uid: String) -> String? {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: ownerKey) == uid,
+              let name = defaults.string(forKey: "profile_name")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name != "Player" else { return nil }
+        return name
     }
 
     @MainActor static func claim(for uid: String, keepingKey: String) {
