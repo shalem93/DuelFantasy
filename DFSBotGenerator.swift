@@ -719,7 +719,21 @@ nonisolated struct DFSBotGenerator: Sendable {
             && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
         // Filter the INPUT, so upgrades, pool-collapse recovery, emergency
         // padding, and greedy fallbacks cannot reintroduce excluded backups.
-        let pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport)
+        let now = Date()
+        var pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport, now: now)
+        var leadBackFloors: [String: Double] = [:]
+        if enforceNFLDepth && !isSingleGame {
+            leadBackFloors = NFLDFSBotPolicy.classicLeadBackFloors(original: sourcePlayers, adjusted: pregamePlayers,
+                games: slateGames, startedGameIDs: startedGameIDs, signals: pregameSignals, now: now)
+            for i in pregamePlayers.indices where pregamePlayers[i].position == "RB" {
+                let p = pregamePlayers[i]
+                guard let floor = leadBackFloors[p.id], p.projectedPoints < floor else { continue }
+                pregamePlayers[i] = DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position,
+                    salary: p.salary, projectedPoints: floor, gameID: p.gameID, injuryStatus: p.injuryStatus, battingOrder: p.battingOrder,
+                    isConfirmedActive: p.isConfirmedActive, gamesPlayed: p.gamesPlayed,
+                    playedRecently: p.playedRecently, isStartingGoalie: p.isStartingGoalie, nflDepthRank: p.nflDepthRank)
+            }
+        }
         let informedPlayers = effectiveSport == "NCAAM"
             ? NCAAMBotForm.applying(to: pregamePlayers, baseline: sourcePlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals)
             : pregamePlayers
@@ -1394,6 +1408,12 @@ nonisolated struct DFSBotGenerator: Sendable {
                         w *= 0.08  // Didn't appear in any recent match — likely reserve/unavailable
                     }
                     if enforceNFLDepth { w *= NFLDFSBotPolicy.weight(p) }
+                    if let floor = leadBackFloors[p.id], p.nflDepthRank == 1 {
+                        // Increase demand only when the new workload is a
+                        // bargain at the frozen price. No ownership quotas.
+                        let value = floor / max(1, Double(p.salary) / 1000)
+                        w *= min(3, max(1, pow(value / 2.25, 2)))
+                    }
                     // Captain (MVP) diversity for single-game: mild flatten
                     // so the chalk MVP doesn't reach 100%, but sharp bots
                     // still concentrate on the top projection. Was sqrt

@@ -76,6 +76,7 @@ Deno.serve(async request => {
         const summaries = await mapLimit(games, 4, async game => ({ game,
           payload: await load(`https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}/summary?event=${encodeURIComponent(game.id)}`) }));
         const verified = new Set<string>();
+        const teamNews: { teamID: string; game: Scope['games'][number] }[] = [];
         let fallback: any = null;
         for (const { game, payload } of summaries) {
           let official = officialGame(payload, game.id);
@@ -95,8 +96,7 @@ Deno.serve(async request => {
             if (scope.sport === 'NFL' || scope.sport === 'CFB') {
               for (const competitor of payload.header?.competitions?.[0]?.competitors ?? []) {
                 if (!competitor.team?.id) continue;
-                const news = await load(`https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}/news?team=${encodeURIComponent(competitor.team.id)}&limit=20`);
-                if (news) factLists.push(newsRoleFacts(news, scope, actual, new Date()));
+                teamNews.push({ teamID: String(competitor.team.id), game: actual });
               }
             }
           }
@@ -104,6 +104,11 @@ Deno.serve(async request => {
         if (!verified.size) throw new Error('No verified unstarted games');
         await rest(`dfs_pregame_scopes?tournament_id=eq.${encodeURIComponent(scope.tournament_id)}`, 'PATCH', { games: scope.games });
         const dataScope = { ...scope, games: scope.games.filter(g => verified.has(g.id)) };
+        // Keep slow team feeds from serializing an entire Sunday slate.
+        for (const facts of await mapLimit(teamNews, 4, async ({ teamID, game }) => {
+          const news = await load(`https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}/news?team=${encodeURIComponent(teamID)}&limit=20`);
+          return news ? newsRoleFacts(news, dataScope, game, new Date()) : {};
+        })) factLists.push(facts);
         if (scope.sport === 'NBA') {
           const html = await load('https://www.rotowire.com/basketball/nba-lineups.php', true);
           if (html) factLists.push(rotowireNBA(html, dataScope, new Date()));
@@ -144,7 +149,7 @@ Deno.serve(async request => {
             return ncaamSeasonFacts(payload, p, game, new Date(), verifiedSchedule);
           })) factLists.push(facts);
         }
-        const facts = footballOpportunity(scope, mergeFacts(...factLists));
+        const facts = footballOpportunity(dataScope, mergeFacts(...factLists));
         if (!Object.keys(facts).length) throw new Error('No usable pregame data');
         // Recheck time AFTER network I/O; crossed game locks cannot enter a snapshot.
         const observed = new Date();

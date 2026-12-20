@@ -2,7 +2,7 @@
 import { seasonEstimate, validSeasonForm, missedRecentGames, type SeasonForm } from './ncaam-season.ts';
 export type Game = { id: string; start: string; away: string; home: string };
 export type Player = { id: string; name: string; team: string; position: string; salary: number; projection: number; game_id: string; injury?: string; batting_order?: number; starting_goalie?: boolean; nfl_depth_rank?: number };
-export type Fact = { starter?: boolean; expected_starter?: boolean; available?: boolean; out?: boolean; questionable?: boolean; average?: number; season_form?: SeasonForm; batting_order?: number; source: string };
+export type Fact = { starter?: boolean; expected_starter?: boolean; lead_back_floor?: number; available?: boolean; out?: boolean; questionable?: boolean; average?: number; season_form?: SeasonForm; batting_order?: number; source: string };
 export type Signal = { projection: number; out: boolean; starter: boolean; role_known?: boolean; rotation_absent?: boolean; season_rotation?: boolean; season_form?: SeasonForm; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
 export type Bot = { name: string; player_ids: string[]; player_salaries?: Record<string, number> };
 export type Scope = { tournament_id: string; sport: string; games: Game[]; players: Player[]; slots: string[] | null; salary_cap: number; is_single_game: boolean; signals?: Record<string, Signal>; revision?: number; bot_field?: Bot[] };
@@ -132,13 +132,20 @@ export function espnFacts(payload: any, scope: Scope, game: Game, now: Date): Re
 }
 export function draftKingsFacts(payload: any, scope: Scope, now: Date): Record<string, Fact> {
   const games = new Map(eligibleGames(scope.games, now).map(g => [g.id, g]));
-  const rows = payload?.draftables ?? [];
+  // Main can have hundreds of players across many boards. Index names once
+  // per feed so the worker can publish before the early Sunday games lock.
+  const byName = new Map<string, any[]>();
+  for (const row of payload?.draftables ?? []) {
+    const key = nameKey(String(row.displayName ?? ''));
+    const group = byName.get(key) ?? [];
+    group.push(row);
+    byName.set(key, group);
+  }
   const stat = (payload?.draftStats ?? []).find((s: any) => String(s.abbr).toUpperCase() === 'FPPG')?.id;
   const result: Record<string, Fact> = {};
   for (const p of scope.players) {
     const game = games.get(p.game_id); if (!game) continue;
-    const matching = rows.filter((r: any) => nameKey(String(r.displayName ?? '')) === nameKey(p.name)
-      && (!p.team || teamKey(String(r.teamAbbreviation ?? '')) === teamKey(p.team))
+    const matching = (byName.get(nameKey(p.name)) ?? []).filter((r: any) => (!p.team || teamKey(String(r.teamAbbreviation ?? '')) === teamKey(p.team))
       && Number.isFinite(Date.parse(r.competition?.startTime))
       && (['PGA', 'UFC', 'NASCAR'].includes(scope.sport)
         ? etDay(r.competition.startTime) === etDay(game.start)
@@ -162,15 +169,22 @@ export function newsRoleFacts(payload: any, scope: Scope, game: Game, now: Date)
   if (!eligibleGames([game], now).length) return {};
   const articles = Array.isArray(payload) ? payload : payload?.articles ?? payload?.news?.articles ?? [];
   const result: Record<string, Fact> = {};
+  // A full NFL slate can have 22 team news feeds. Resolve ambiguous
+  // identities once per game, not again for every player in every story.
+  const byName = new Map<string, Player | null>();
+  for (const p of scope.players) {
+    if (p.game_id !== game.id) continue;
+    const key = nameKey(p.name);
+    if (key) byName.set(key, byName.has(key) ? null : p);
+  }
   for (const article of articles) {
     const published = Date.parse(article.published ?? article.lastModified ?? '');
     if (!Number.isFinite(published) || published > now.getTime() || published >= Date.parse(game.start)
       || published < Date.parse(game.start) - 4 * 3600000) continue;
     const text = `${article.headline ?? ''}. ${article.description ?? ''}`;
     const compact = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g,'');
-    for (const p of scope.players.filter(p => p.game_id === game.id)) {
-      const name = nameKey(p.name);
-      if (!name || scope.players.filter(q => q.game_id === game.id && nameKey(q.name) === name).length !== 1) continue;
+    for (const [name, p] of byName) {
+      if (!p) continue;
       const after = compact.split(name)[1]; if (!after) continue;
       if (/^(willstart|hasbeennamedthestarter|willmoveintothestarting|willjointhefirst|willreturntothestarting|isstarting)/.test(after))
         result[p.id] = { starter: true, source: 'espn-role-announcement' };
@@ -181,10 +195,59 @@ export function newsRoleFacts(payload: any, scope: Scope, game: Game, now: Date)
   return result;
 }
 
+// Mirror NFLDFSBotPolicy on the frozen classic board. ESPN can remove
+// inactive players from its ranks before the board is registered.
+function classicLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<string, Fact>) {
+  const groups = new Map<string, Player[]>();
+  // August preseason rotations use a separate draft policy.
+  const games = new Set(scope.games.filter(g => etDay(g.start).slice(5, 7) !== '08').map(g => g.id));
+  for (const p of scope.players) {
+    if (p.position !== 'RB' || !p.team || !games.has(p.game_id)) continue;
+    const key = p.game_id + '|' + p.team;
+    const group = groups.get(key) ?? [];
+    group.push(p);
+    groups.set(key, group);
+  }
+  const unavailable = (p: Player) => facts[p.id]?.out || (!facts[p.id]?.available && !facts[p.id]?.starter
+    && (validatedSignal(p, scope.signals ?? {}, scope.games)?.out ?? /^(O|OUT|IR|D|DOUBTFUL|INACTIVE|PUP|SUSP)$/i.test(p.injury ?? '')));
+  for (const backs of groups.values()) {
+    // Revoke a previous opportunity when the starter is cleared even if
+    // the feed did not also include a fresh average for his replacement.
+    if (backs.some(p => facts[p.id]?.available || facts[p.id]?.starter)) {
+      for (const p of backs) {
+        if (!facts[p.id] && validatedSignal(p, scope.signals ?? {}, scope.games)?.sources.includes('depth-injury-opportunity')) {
+          result[p.id] = { source: 'depth-update' };
+        }
+      }
+    }
+    const ranked = backs.filter(p => (p.nfl_depth_rank ?? 0) > 0 && !unavailable(p))
+      .sort((a, b) => a.nfl_depth_rank! - b.nfl_depth_rank!);
+    const lead = ranked[0];
+    if (!lead || ranked[1]?.nfl_depth_rank === lead.nfl_depth_rank || facts[lead.id]?.questionable
+        || (!facts[lead.id]?.available && !facts[lead.id]?.starter && /^(Q|GTD|QUESTIONABLE)$/i.test(lead.injury ?? ''))) continue;
+    let floor = 0;
+    for (const absent of backs.filter(unavailable)) {
+      const compressed = lead.nfl_depth_rank === 1 && absent.nfl_depth_rank === 0
+        && absent.salary > lead.salary && absent.projection >= 10 && absent.projection > lead.projection;
+      const promoted = lead.nfl_depth_rank! > 1 && absent.nfl_depth_rank === 1;
+      if (!compressed && !promoted) continue;
+      floor = Math.max(floor, 12, Math.min(16, absent.projection * 0.8));
+      // Preserve the pregame scratch for clients opening after kickoff,
+      // when the unfiltered depth chart can list the starter again.
+      if (!facts[absent.id]?.out) result[absent.id] = { ...facts[absent.id], out: true, source: 'pregame-inactive' };
+    }
+    if (floor) result[lead.id] = { ...facts[lead.id], lead_back_floor: floor,
+      source: [facts[lead.id]?.source, 'depth-injury-opportunity'].filter(Boolean).join(',') };
+  }
+}
+
 export function footballOpportunity(scope: Scope, facts: Record<string, Fact>): Record<string, Fact> {
   if (scope.sport !== 'NFL' && scope.sport !== 'CFB') return facts;
   const result = { ...facts };
+  const classicNFL = scope.sport === 'NFL' && !scope.is_single_game;
+  if (classicNFL) classicLeadBacks(scope, facts, result);
   for (const p of scope.players) {
+    if (classicNFL && p.position === 'RB') continue;
     if (!p.nfl_depth_rank || facts[p.id]?.out) continue;
     const depth = scope.players.filter(q => q.game_id === p.game_id && q.team === p.team && q.position === p.position && (q.nfl_depth_rank ?? 0) > 0)
       .sort((a, b) => a.nfl_depth_rank! - b.nfl_depth_rank!);
@@ -234,6 +297,7 @@ export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date)
     const opportunity = scope.players.filter(q => q.game_id === p.game_id && teamKey(q.team) === teamKey(p.team)
       && facts[q.id]?.out === true && q.position.split('/').some(pos => p.position.split('/').includes(pos))).length;
     let projection = starter || fact.expected_starter ? Math.max(baseline, starterFloor(scope.sport, p.position)) : baseline;
+    if (fact.lead_back_floor) projection = Math.max(projection, fact.lead_back_floor);
     if (starter && basketball.has(scope.sport)) projection *= 1 + Math.min(0.12, opportunity * 0.04);
     if (fact.questionable && !starter) projection *= 0.65;
     if (out) projection = 0;

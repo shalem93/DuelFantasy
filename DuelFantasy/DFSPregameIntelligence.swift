@@ -58,14 +58,18 @@ nonisolated struct DFSPregameScope: Encodable, Sendable {
 }
 
 nonisolated enum DFSPregameProjection {
+    static func valid(_ signal: DFSPregameSignal, for player: DFSPlayer, start: Date, now: Date) -> Bool {
+        signal.gameID == player.gameID && signal.observedAt < start && signal.observedAt <= now
+            && start.timeIntervalSince(signal.observedAt) <= 6 * 3600
+            && signal.projection.isFinite && signal.projection >= 0
+    }
+
     static func applying(to players: [DFSPlayer], signals: [String: DFSPregameSignal], games: [DFSSlateGame], sport: String, now: Date = Date()) -> [DFSPlayer] {
         guard !signals.isEmpty else { return players }
         let starts = Dictionary(games.map { ($0.id, $0.startTime) }, uniquingKeysWith: { a, _ in a })
         return players.map { original in
-            guard let signal = signals[original.id], signal.gameID == original.gameID,
-                  let start = starts[signal.gameID], signal.observedAt < start,
-                  signal.observedAt <= now, start.timeIntervalSince(signal.observedAt) <= 6 * 3600,
-                  signal.projection.isFinite, signal.projection >= 0 else { return original }
+            guard let signal = signals[original.id], let start = starts[signal.gameID],
+                  valid(signal, for: original, start: start, now: now) else { return original }
             var player = original
             // These are generator-only value copies. Never rewrite salaries or actual FPTS.
             player = DFSPlayer(id: original.id, name: original.name, team: original.team, position: original.position,

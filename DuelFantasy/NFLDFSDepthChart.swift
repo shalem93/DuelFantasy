@@ -96,7 +96,7 @@ nonisolated enum NFLDFSBotPolicy {
     static func promotingPastUnavailable(_ players: [DFSPlayer]) -> [DFSPlayer] {
         var out = players
         let groups = Dictionary(grouping: players.indices.filter { (players[$0].nflDepthRank ?? 0) > 0 }) {
-            "\(players[$0].team)|\(players[$0].position)"
+            "\(players[$0].gameID ?? "")|\(players[$0].team)|\(players[$0].position)"
         }
         for (_, idxs) in groups {
             let ordered = idxs.sorted { (players[$0].nflDepthRank ?? 99) < (players[$1].nflDepthRank ?? 99) }
@@ -108,6 +108,46 @@ nonisolated enum NFLDFSBotPolicy {
             }
         }
         return out
+    }
+
+    /// A classic salary can predate the scratch. Use the missing lead back's
+    /// pregame workload as a bounded estimate for his replacement, never his
+    /// live production. The original estimate survives an OUT signal's zero.
+    static func classicLeadBackFloors(original: [DFSPlayer], adjusted: [DFSPlayer], games: [DFSSlateGame],
+                                      startedGameIDs: Set<String>, signals: [String: DFSPregameSignal],
+                                      now: Date = Date()) -> [String: Double] {
+        let backs = adjusted.indices.filter { adjusted[$0].position == "RB" && adjusted[$0].gameID != nil && !adjusted[$0].team.isEmpty }
+        let groups = Dictionary(grouping: backs) { "\(adjusted[$0].gameID ?? "")|\(adjusted[$0].team)" }
+        var floors: [String: Double] = [:]
+        for group in groups.values {
+            let ranked = group.filter { (adjusted[$0].nflDepthRank ?? 0) > 0 && !isUnavailable(adjusted[$0].injuryStatus ?? "") }
+            guard let rank = ranked.compactMap({ adjusted[$0].nflDepthRank }).min() else { continue }
+            let leaders = ranked.filter { adjusted[$0].nflDepthRank == rank }
+            guard leaders.count == 1, let index = leaders.first, let gameID = adjusted[index].gameID,
+                  let game = games.first(where: { $0.id == gameID }) else { continue }
+            let lead = adjusted[index]
+            guard !["Q", "GTD", "QUESTIONABLE"].contains(lead.injuryStatus?.uppercased() ?? "") else { continue }
+            for i in group where isUnavailable(adjusted[i].injuryStatus ?? "") {
+                let absent = original[i]
+                // The provider strips pregame scratches (rank 0). Require a
+                // real RB1 and a more expensive, productive missing teammate.
+                let compressed = rank == 1 && absent.nflDepthRank == 0 && absent.salary > lead.salary
+                    && absent.projectedPoints >= 10 && absent.projectedPoints > original[index].projectedPoints
+                // On an unadjusted chart the scratch may still be RB1.
+                // A live injury cannot establish a new backfield role.
+                let beforeLock = !startedGameIDs.contains(gameID) && game.startTime > now && game.state == "pre"
+                let scratched = signals[absent.id].map {
+                    $0.out && DFSPregameProjection.valid($0, for: absent, start: game.startTime, now: now)
+                } ?? false
+                let promoted = rank > 1 && absent.nflDepthRank == 1 && (beforeLock || scratched)
+                guard compressed || promoted else { continue }
+                // Discount the missing workload for committee usage. Cap the
+                // inferred floor, never a better independent projection.
+                let estimate = min(16, max(12, absent.projectedPoints * 0.8))
+                floors[lead.id] = max(floors[lead.id] ?? 0, estimate)
+            }
+        }
+        return floors
     }
 
     static func weight(_ player: DFSPlayer) -> Double {

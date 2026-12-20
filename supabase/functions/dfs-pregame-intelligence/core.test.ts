@@ -173,3 +173,73 @@ test('soccer FLEX excludes goalkeepers, college G/F slots and baseball pitcher s
   assert.deepEqual(newsRoleFacts({...data,articles:[{...data.articles[0],published:start}]},s,s.games[0],now),{});
   assert.deepEqual(newsRoleFacts({articles:[{...data.articles[0],headline:'Austin Murray scored 47 points last night'}]},s,s.games[0],now),{});
  });
+
+test('NFL Main promotes only the healthy lead back after the chart already omitted the starter', () => {
+  const irving = { ...player('irving', 18.6, 7600, 'RB', 'TB'), injury: 'O', nfl_depth_rank: 0 };
+  const tucker = { ...player('tucker', 4.8, 4200, 'RB', 'TB'), nfl_depth_rank: 1 };
+  const reserve = { ...player('reserve', 5.2, 4000, 'RB', 'TB'), nfl_depth_rank: 2 };
+  const s = scope([irving, tucker, reserve], 'NFL');
+  const facts = footballOpportunity(s, {});
+  assert.equal(facts.irving.out, true);
+  assert.equal(facts.reserve, undefined);
+  const sig = signalsFor(s, facts, now);
+  assert.equal(sig.tucker.projection, 14.9);
+  assert.equal(sig.tucker.starter, false);
+  assert.equal(tucker.projection, 4.8);
+  assert.deepEqual(footballOpportunity({ ...s, games: [] }, {}), {});
+  assert.deepEqual(footballOpportunity(s, { irving: { available: true, source: 'board' } }).tucker, undefined);
+  assert.equal(footballOpportunity(s, { tucker: { out: true, source: 'board' } }).tucker.lead_back_floor, undefined);
+  assert.equal(footballOpportunity(s, { tucker: { questionable: true, source: 'board' } }).tucker.lead_back_floor, undefined);
+  assert.equal(footballOpportunity({ ...s, is_single_game: true }, {}).tucker, undefined);
+  assert.equal(footballOpportunity(scope([{ ...irving, salary: 4000 }, tucker], 'NFL'), {}).tucker, undefined);
+  assert.equal(footballOpportunity(scope([{ ...irving, game_id: 'other' }, tucker], 'NFL'), {}).tucker, undefined);
+  assert.equal(footballOpportunity(scope([{ ...irving, team: 'NO' }, tucker], 'NFL'), {}).tucker, undefined);
+});
+
+test('NFL late scratch repairs unlocked RB slots, never the locked lineup or a healthy RB1', () => {
+  const first = { ...player('first', 18, 7600, 'RB'), nfl_depth_rank: 1 };
+  const backup = { ...player('backup', 4, 4200, 'RB'), nfl_depth_rank: 2 };
+  const other = { ...player('other', 6, 4000, 'RB'), nfl_depth_rank: 3 };
+  const s = { ...scope([first, backup, other], 'NFL'), slots: ['RB'] };
+  const facts = footballOpportunity(s, { first: { out: true, source: 'board' }, backup: { average: 3, source: 'board' } });
+  const sig = signalsFor(s, facts, now);
+  assert.equal(sig.first.projection, 0);
+  assert.equal(sig.backup.projection, 14.4);
+  assert.equal(sig.other, undefined);
+  const bots = [{ name: 'bot', player_ids: ['first'] }];
+  assert.deepEqual(repairBots(s, bots, sig, now)[0].player_ids, ['backup']);
+  assert.deepEqual(repairBots(s, bots, sig, new Date(start)), bots);
+  assert.deepEqual(signalsFor(s, facts, new Date(start)), {});
+  assert.equal(footballOpportunity(s, { other: { out: true, source: 'board' } }).first, undefined);
+  const restored = footballOpportunity({ ...s, signals: sig }, { first: { available: true, source: 'board' }, backup: { average: 4, source: 'board' } });
+  assert.equal(signalsFor({ ...s, signals: sig }, restored, now).backup.projection, 4);
+  const onlyFirst = footballOpportunity({ ...s, signals: sig }, { first: { available: true, source: 'board' } });
+  assert.equal(signalsFor({ ...s, signals: sig }, onlyFirst, now).backup.projection, 4);
+});
+
+test('NFL team news keeps exact-game uniqueness on a multi-game board', () => {
+  const rb = { ...player('rb', 4.8, 4200, 'RB', 'TB'), name: 'Sean Tucker' };
+  const other = { ...rb, id: 'other', game_id: 'other-game' };
+  const s = scope([rb, other], 'NFL');
+  const news = [{ published: '2026-11-03T00:01:00Z', headline: 'Sean Tucker will start today' }];
+  assert.equal(newsRoleFacts(news, s, s.games[0], now).rb.starter, true);
+  s.players.push({ ...rb, id: 'duplicate' });
+  assert.deepEqual(newsRoleFacts(news, s, s.games[0], now), {});
+});
+
+test('Dec 20 NFL pregame replay recognizes the price discount without a projection feed', () => {
+  const rows = readFileSync(new URL('../../../GameOnTests/Fixtures/nfl-main-20261220.csv', import.meta.url), 'utf8').trim().split('\n').slice(1);
+  const players = rows.map((line, index) => {
+    const [team, position, salary, projection, rank, injury, game_id] = line.split(',');
+    return { ...player(String(index), Number(projection), Number(salary), position, team), game_id, injury, nfl_depth_rank: Number(rank) };
+  });
+  const s = scope(players, 'NFL');
+  s.games = [...new Set(players.map(p => p.game_id))].map(id => ({ ...s.games[0], id }));
+  const sig = signalsFor(s, footballOpportunity(s, {}), now);
+  const tb = players.filter(p => p.team === 'TB' && p.position === 'RB');
+  const lead = tb.find(p => p.nfl_depth_rank === 1)!;
+  assert.equal(lead.salary, 4200);
+  assert.equal(sig[lead.id].projection, 14.9);
+  assert.equal(tb.filter(p => sig[p.id]?.projection > 0).length, 1);
+  assert.ok(tb.filter(p => p.injury).every(p => !sig[p.id] || sig[p.id].out));
+});
