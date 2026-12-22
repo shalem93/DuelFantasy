@@ -278,6 +278,7 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         print("[MEM] CFB after salaries: \(MemoryFootprint.megabytes) MB (\(finalPlayers.count) players)")
         finalPlayers = await supplementMissingDKContributors(
             into: finalPlayers,
+            priced: await RotoGrindersSalaryProvider.shared.fetchPricedEntries(sport: "cfb"),
             teamRefs: teamRefs,
             teamToGameID: teamToGameID,
             slateSalaries: showdownOnlyDay ? dkShowdownSalaries : realSalaries
@@ -682,10 +683,10 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
 
     // MARK: - Fetch NCAAFB Roster
 
-    /// Fetch roster for a college football team. Returns up to 10 DFS-eligible players
-    /// sorted by projected points descending.
-    private func fetchNCAAFBRoster(teamID: String, teamAbbreviation: String, gameID: String?, ratings: [String: (fppg: Double, gamesPlayed: Int)]) async -> [DFSPlayer] {
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams/\(teamID)/roster") else {
+    /// ESPN defaults to 100 athletes across all positions. Request the full
+    /// roster before filtering, so starters near the end (e.g. Williams) survive.
+    func fetchNCAAFBRoster(teamID: String, teamAbbreviation: String, gameID: String?, ratings: [String: (fppg: Double, gamesPlayed: Int)]) async -> [DFSPlayer] {
+        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams/\(teamID)/roster?limit=250") else {
             return []
         }
 
@@ -1099,44 +1100,29 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         return summary
     }
 
-    /// Projection rules (user-directed, Sep 2026 — "the average game total
-    /// is a better estimate right now"):
-    ///   1. Any current-season games → projection IS this season's per-game
-    ///      average. No blending, no regression: a backup QB's two snaps
-    ///      in week 1 say more about his role than his $7,700 price or his
-    ///      last-season line ever will (Sam Huard projected 10.9 off the
-    ///      blend; his real average was a fraction of that).
-    ///   2. Zero games while his TEAM has played this season → he didn't
-    ///      dress or didn't touch the ball: a DNP risk, projected at 25%
-    ///      of the salary-implied number rather than the full thing.
-    ///   3. Team hasn't played yet → last season's average regressed toward
-    ///      the salary-implied projection, or salary-implied alone.
-    /// Runs 32 requests wide; the cache makes every later slate load free.
-    /// ESPN's site-API team roster — the pool's only source — silently omits
-    /// real contributors: Michigan's carries 100 athletes and leaves out
-    /// Bryce Underwood, DK's \$9,800 starting QB, while the core API's list
-    /// for the same team has 118 and includes him. Rather than pay the core
-    /// API for every team (130+ teams × ~110 athlete fetches), look at who
-    /// DK actually prices: a player in his team's top 8 by salary who matched
-    /// nobody on the roster means that team's roster is short, so fetch just
-    /// that team's core athletes and add the missing players.
-    private func supplementMissingDKContributors(
+    /// Recover missing top-eight contributors from a partial roster using
+    /// ESPN search, then the more expensive core roster for unresolved teams.
+    func supplementMissingDKContributors(
         into players: [DFSPlayer],
+        priced: [RotoGrindersSalaryProvider.DKPricedEntry],
         teamRefs: [(id: String, abbreviation: String)],
         teamToGameID: [String: String],
         slateSalaries: [String: Int]
     ) async -> [DFSPlayer] {
-        let priced = await RotoGrindersSalaryProvider.shared.fetchPricedEntries(sport: "cfb")
         guard !priced.isEmpty else { return players }
-        let idByAbbrev = Dictionary(teamRefs.map { ($0.abbreviation.uppercased(), $0.id) }, uniquingKeysWith: { a, _ in a })
-        let known = Set(players.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
+        // Match the same school aliases as slate discovery (e.g. UW and WASH).
+        // Keep ESPN's own abbreviation for the roster and game lookup.
+        func school(_ code: String) -> String { DFSBoardTeamCodes.key(code, sport: "CFB") }
+        let teams = Dictionary(grouping: teamRefs) { school($0.abbreviation) }
+        let rosterByTeam = Dictionary(grouping: players, by: \.team)
 
         var gapsByTeam: [String: [RotoGrindersSalaryProvider.DKPricedEntry]] = [:]
-        for (abbrev, entries) in Dictionary(grouping: priced, by: \.team) {
-            guard let teamID = idByAbbrev[abbrev] else { continue }
+        for (key, entries) in Dictionary(grouping: priced, by: { school($0.team) }) {
+            guard !key.isEmpty, let matches = teams[key], matches.count == 1, let team = matches.first else { continue }
+            let known = Set((rosterByTeam[team.abbreviation] ?? []).map { RotoGrindersSalaryProvider.normalizeName($0.name) })
             let contributors = entries.sorted { $0.salary > $1.salary }.prefix(8)
             let missing = contributors.filter { !known.contains($0.normalizedName) }
-            if !missing.isEmpty { gapsByTeam[teamID] = Array(missing) }
+            if !missing.isEmpty { gapsByTeam[team.id] = Array(missing) }
         }
         guard !gapsByTeam.isEmpty else { return players }
         let abbrevByID = Dictionary(teamRefs.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { a, _ in a })
@@ -1180,8 +1166,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             for await p in group { if let p { acc.append(p) } }
             return acc
         }
-        let resolvedKeys = Set(added.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
-        for teamID in gapsByTeam.keys {
+        for (abbrev, hits) in Dictionary(grouping: added, by: \.team) {
+            guard let teamID = teams[school(abbrev)]?.first?.id else { continue }
+            let resolvedKeys = Set(hits.map { RotoGrindersSalaryProvider.normalizeName($0.name) })
             gapsByTeam[teamID] = gapsByTeam[teamID]?.filter { !resolvedKeys.contains($0.normalizedName) }
             if gapsByTeam[teamID]?.isEmpty == true { gapsByTeam[teamID] = nil }
         }
@@ -1299,6 +1286,19 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
         return out
     }
 
+    /// Projection rules (user-directed, Sep 2026 — "the average game total
+    /// is a better estimate right now"):
+    ///   1. Any current-season games → projection IS this season's per-game
+    ///      average. No blending, no regression: a backup QB's two snaps
+    ///      in week 1 say more about his role than his $7,700 price or his
+    ///      last-season line ever will (Sam Huard projected 10.9 off the
+    ///      blend; his real average was a fraction of that).
+    ///   2. Zero games while his TEAM has played this season → he didn't
+    ///      dress or didn't touch the ball: a DNP risk, projected at 25%
+    ///      of the salary-implied number rather than the full thing.
+    ///   3. Team hasn't played yet → last season's average regressed toward
+    ///      the salary-implied projection, or salary-implied alone.
+    /// Runs 32 requests wide; the cache makes every later slate load free.
     private func attachGameLogProjections(to players: [DFSPlayer]) async -> [DFSPlayer] {
         let currentSeason = Calendar.current.component(.year, from: Date())
         let salaryFloor = players.map(\.salary).min() ?? 0
