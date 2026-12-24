@@ -22,23 +22,9 @@ struct AuthView: View {
 
     var body: some View {
         ZStack {
-            // Clean white background with subtle green accent at top
-            Color.white.ignoresSafeArea()
-
-            // Subtle green gradient at the very top
-            VStack {
-                LinearGradient(
-                    colors: [
-                        brandPurple.opacity(0.12),
-                        Color.white
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 280)
-                Spacer()
-            }
-            .ignoresSafeArea()
+            DuelStyle.page.ignoresSafeArea()
+            LinearGradient(colors: [DuelStyle.purple.opacity(0.13), .clear],
+                           startPoint: .top, endPoint: .center).ignoresSafeArea()
 
             if auth.awaitingEmailConfirmation {
                 otpVerificationContent
@@ -65,13 +51,12 @@ struct AuthView: View {
                         .frame(width: 78, height: 78)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
 
-                    Text("DuelFantasy")
-                        .font(.custom("Lobster-Regular", size: 34))
-                        .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.18))
+                    DuelMasthead(title: "DuelFantasy")
 
-                    Text("Sports Pick'em & Fantasy, Reimagined.")
+                    Text("Pick’em   /   Daily fantasy   /   Season leagues")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
 
                     Text(isSignUp ? "Create your account" : "Welcome back")
                         .font(.caption)
@@ -149,7 +134,7 @@ struct AuthView: View {
                     .disabled(!canSubmit)
                 }
                 .padding(24)
-                .background(Color(.systemBackground))
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.08), radius: 16, x: 0, y: 4)
                 .padding(.horizontal, 24)
@@ -166,7 +151,7 @@ struct AuthView: View {
                         Text(isSignUp ? "Already have an account?" : "Don't have an account?")
                             .foregroundStyle(.secondary)
                         Text(isSignUp ? "Sign In" : "Sign Up")
-                            .foregroundStyle(brandPurple)
+                            .foregroundStyle(DuelStyle.purple)
                             .fontWeight(.semibold)
                     }
                     .font(.subheadline)
@@ -187,11 +172,11 @@ struct AuthView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "envelope.badge")
                         .font(.system(size: 48))
-                        .foregroundStyle(brandPurple)
+                        .foregroundStyle(DuelStyle.purple)
 
                     Text("Check Your Email")
                         .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.18))
+                        .foregroundStyle(.primary)
 
                     Text("We sent a 6-digit code to")
                         .font(.subheadline)
@@ -199,7 +184,7 @@ struct AuthView: View {
 
                     Text(auth.pendingEmail)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.18))
+                        .foregroundStyle(.primary)
                 }
 
                 // OTP card
@@ -245,7 +230,7 @@ struct AuthView: View {
                     .disabled(otpCode.isEmpty || auth.isLoading)
                 }
                 .padding(24)
-                .background(Color(.systemBackground))
+                .background(Color.card)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.08), radius: 16, x: 0, y: 4)
                 .padding(.horizontal, 24)
@@ -258,7 +243,7 @@ struct AuthView: View {
                 } label: {
                     Text("Resend Code")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(brandPurple)
+                        .foregroundStyle(DuelStyle.purple)
                 }
                 .disabled(auth.isLoading)
 
@@ -323,7 +308,7 @@ private struct AuthTextField: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Color(.systemGray6))
+        .background(Color.chip)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

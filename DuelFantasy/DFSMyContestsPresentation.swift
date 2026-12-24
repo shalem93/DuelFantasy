@@ -66,18 +66,10 @@ struct DFSHistorySportFilters: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
                 ForEach(sports, id: \.self) { sport in
-                    Button {
+                    DuelSportPill(label: displaySportLabel(sport), selected: selection == sport) {
                         Haptics.light()
-                        withAnimation(.easeInOut(duration: 0.15)) { selection = sport }
-                    } label: {
-                        Text(displaySportLabel(sport)).font(.caption.weight(.bold))
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .foregroundStyle(selection == sport ? DuelStyle.lime : .secondary)
-                            .background(selection == sport ? DuelStyle.ink : Color.card, in: Capsule())
-                            .overlay(Capsule().strokeBorder(selection == sport ? .clear : DuelStyle.border))
+                        selection = sport
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selection == sport ? .isSelected : [])
                 }
             }
         }

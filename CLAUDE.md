@@ -39,6 +39,10 @@ Every game mode follows the same three-part layout. New modes should follow it t
 
 `GameOnApp.swift` → `ContentView.swift`, which hosts a 5-tab TabView (Pick'em, DFS, Fantasy hub, Chat, Profile) and instantiates **all** view models: ten `DFSViewModel` instances (one per sport — NFL, NHL, MLB, PGA, UFC, EPL, UCL, World Cup, CFB, NBA) plus one VM per fantasy mode. `FantasyHubView` is the launcher for Best Ball / Playoff Tiers / Tennis Bracket / Golf Tiers / Soccer Tiers and preloads their tournaments.
 
+### Shared interface
+
+Use `DuelDesign.swift` and `ArenaStyle.swift` for adaptive colors, headings, numeric scores, tabs and sport filters. `PickemScoreboard.swift` groups related markets by game. Team badges and abbreviated option labels are display-only. Preserve the original pick ID, team and accepted odds for settlement. In the DFS lobby, derive field sizes from offered tournaments, payouts from `DFSEngine` and game lists from the selected tournament's window or game ID.
+
 ### Backend (Supabase)
 
 - `SupabaseService.swift` is a very large (~235KB) singleton (`SupabaseService.shared`) doing all REST calls by hand. Supabase URL and anon key are hardcoded in `SupabaseConfig` at the top of the file.

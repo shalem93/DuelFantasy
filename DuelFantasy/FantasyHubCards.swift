@@ -57,8 +57,8 @@ struct FantasyLeagueFeatureCard: View {
                 Spacer(minLength: 6)
                 FantasyCompetitionBadge(status: .open, onHero: true)
             }
-            Text("Best Ball Fantasy")
-                .font(.title.weight(.heavy)).fontWidth(.condensed)
+            Text("BEST BALL FANTASY")
+                .font(.duelDisplay(32, relativeTo: .title))
                 .foregroundStyle(.white)
             Text("Draft your team. Your best lineup scores automatically, every week.")
                 .font(.subheadline).foregroundStyle(.white.opacity(0.78))
@@ -133,7 +133,7 @@ struct FantasyTournamentCard: View {
             HStack(alignment: .top, spacing: 10) {
                 FantasySportEmblem(icon: config.icon, accent: config.sport == "NBA" ? .orange : DuelStyle.purple)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(config.sport) Best Ball").font(.headline.weight(.bold))
+                    Text("\(config.sport) Best Ball").font(.title3.weight(.heavy)).fontWidth(.condensed)
                         .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                     Text(config.seasonLabel).font(.caption).foregroundStyle(.secondary)
                 }
@@ -173,7 +173,7 @@ struct FantasyTournamentCard: View {
 
     private func metric(value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(value).font(.headline.weight(.heavy).monospacedDigit()).foregroundStyle(.primary)
+            Text(value).font(.duelScore(.title3)).foregroundStyle(.primary)
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

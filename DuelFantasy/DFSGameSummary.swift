@@ -118,7 +118,7 @@ struct DFSGameScoreboard: View {
     }
 
     private var score: some View {
-        Text(summary.scoreboard).font(isHero ? .subheadline.weight(.bold) : .caption.weight(.bold))
+        Text(summary.scoreboard).font(isHero ? .duelScore(.headline) : .duelScore(.subheadline))
             .monospacedDigit().foregroundStyle(isHero ? .white : .primary)
             .fixedSize(horizontal: false, vertical: true)
     }

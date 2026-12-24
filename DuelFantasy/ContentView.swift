@@ -835,14 +835,14 @@ struct ContentView: View {
 
             DFSContestView(viewModel: dfsViewModel, nhlViewModel: nhlDFSViewModel, mlbViewModel: mlbDFSViewModel, pgaViewModel: pgaDFSViewModel, eplViewModel: eplDFSViewModel, uclViewModel: uclDFSViewModel, wcViewModel: wcDFSViewModel, ufcViewModel: ufcDFSViewModel, nflViewModel: nflDFSViewModel, cfbViewModel: cfbDFSViewModel, ncaamViewModel: ncaamDFSViewModel, wnbaViewModel: wnbaDFSViewModel, nascarViewModel: nascarDFSViewModel, onDeletePastContest: { tid in deletePastDFSContest(tournamentID: tid) }, onRegradePastContest: { tid in regradePastDFSContest(tournamentID: tid) }, onRescorePastContest: { tid in regradePastDFSContest(tournamentID: tid, keepField: true) })
                 .tabItem {
-                    Label("DFS", systemImage: "person.3")
+                    Label("DFS", systemImage: "trophy")
                 }
                 .badge(pendingDFSInviteCount)
                 .tag(1)
 
             FantasyHubView(bestBallViewModel: bestBallViewModel, survivorViewModel: survivorViewModel, playoffTiersViewModel: playoffTiersViewModel, mlbPostseasonTiersViewModel: mlbPostseasonTiersViewModel, cfbPlayoffTiersViewModel: cfbPlayoffTiersViewModel, tennisBracketViewModel: tennisBracketViewModel, golfTiersViewModel: golfTiersViewModel, soccerTiersViewModel: soccerTiersViewModel, bbtViewModel: bbtViewModel, nbaBBTViewModel: nbaBBTViewModel)
                 .tabItem {
-                    Label("Fantasy", systemImage: "star.circle")
+                    Label("Fantasy", systemImage: "shield.lefthalf.filled")
                 }
                 .tag(2)
 
@@ -860,7 +860,7 @@ struct ContentView: View {
                 .badge(pendingRequests.count)
                 .tag(4)
         }
-        .tint(brandPurple)
+        .tint(DuelStyle.purple)
         .alert(
             inboxPrompt.map { prompt -> String in
                 if case .invite = prompt { return "Contest Invite" }
@@ -1661,27 +1661,32 @@ struct ContentView: View {
 
     private var pickemTab: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    rankHeroCard
-                    statsCard
-                    matchesSection
-                    recentResultsSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    let board = PickemBoard(matches: matches, pickIDs: picksByMatch.keys)
+                    LazyVStack(spacing: 12, pinnedViews: [.sectionHeaders]) {
+                        DuelPickemHero(name: profileName, rr: shownRR, record: "\(wins)–\(losses)",
+                                       winRate: "\(winRate)%", streak: streakText,
+                                       breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)])
+                            .padding(.horizontal, 16)
+                        Section {
+                            matchesSection(board.games(for: selectedLeagueFilter))
+                        } header: {
+                            boardFilters(board).id("pickem-board")
+                        }
+                        recentResultsSection.padding(.horizontal, 16)
+                    }
+                    .padding(.top, 6).padding(.bottom, 24)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .onChange(of: selectedLeagueFilter) { _, _ in
+                    proxy.scrollTo("pickem-board", anchor: .top)
+                }
             }
             .background(appBackground.ignoresSafeArea())
             .navigationTitle("DuelFantasy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("DuelFantasy")
-                        .font(.custom("Lobster-Regular", size: 28, relativeTo: .title2))
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                }
+                ToolbarItem(placement: .principal) { DuelMasthead(title: "DuelFantasy") }
             }
             .pullToRefresh { await loadMatches(force: true) }
         }
@@ -1766,6 +1771,7 @@ struct ContentView: View {
                 .onChange(of: profileHistoryCategory) { _, _ in scroll.scrollTo("profile-top", anchor: .top) }
                 .background(DuelStyle.page.ignoresSafeArea())
                 .navigationTitle("Profile")
+                .toolbar { ToolbarItem(placement: .principal) { DuelMasthead(title: "Profile") } }
                 .navigationBarTitleDisplayMode(.inline)
                 .alert("Delete Account?", isPresented: $showDeleteAccountConfirm) {
                     Button("Cancel", role: .cancel) {}
@@ -2779,60 +2785,6 @@ struct ContentView: View {
 
     // MARK: - Pick'em Sections
 
-    private var rankHeroCard: some View {
-        DuelPickemHero(name: profileName, rr: shownRR)
-    }
-
-    private var statsCard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                pickemStatPill(label: "Record", value: "\(wins)-\(losses)")
-                Divider().frame(height: 28)
-                pickemStatPill(label: "Win Rate", value: "\(winRate)%")
-                Divider().frame(height: 28)
-                pickemStatPill(label: "Streak", value: streakText)
-            }
-            .padding(.vertical, 12)
-
-            Divider().padding(.horizontal, 16)
-
-            // Pick'em / DFS / Fantasy RR breakdown
-            HStack(spacing: 16) {
-                rrBreakdownPill(label: "Pick'em", delta: pickemRRDelta)
-                rrBreakdownPill(label: "DFS", delta: shownDfsRR)
-                rrBreakdownPill(label: "Fantasy", delta: fantasyRRDelta)
-            }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 16)
-        }
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-    }
-
-    private func rrBreakdownPill(label: String, delta: Int) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text("\(delta >= 0 ? "+" : "")\(delta)")
-                .font(.caption.weight(.bold).monospacedDigit())
-                .foregroundStyle(delta >= 0 ? .green : .red)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func pickemStatPill(label: String, value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.subheadline.weight(.bold).monospacedDigit())
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     private var streakText: String {
         let history = predictionHistory
         guard !history.isEmpty else { return "-" }
@@ -2860,62 +2812,52 @@ struct ContentView: View {
         return sorted + rest + wnba
     }
 
-    private var filteredMatches: [Match] {
-        // Shared rule used by every filter branch: hide live/final games the
-        // user didn't pick — they just clutter the feed with games whose
-        // outcome doesn't affect the user's RR. Pre-game matches always
-        // pass through (still pickable).
-        let hasAnyPick: (Match) -> Bool = { match in
-            if picksByMatch[match.id] != nil { return true }
-            // Derived markets (spread/total/props) count too — a live game
-            // with only a total pick must stay visible.
-            return picksByMatch.keys.contains { $0.hasPrefix(match.id + "|") }
-        }
-        let pickedOrPregame: (Match) -> Bool = { match in
-            if match.isLive || match.isFinal {
-                return hasAnyPick(match)
-            }
-            return true
-        }
-        // Derived matches never render as standalone cards — they're rows
-        // inside their base game's card.
-        let baseMatches = matches.filter { !isDerivedPickemMatchID($0.id) }
-        guard let filter = selectedLeagueFilter else {
-            return baseMatches.filter(pickedOrPregame)
-        }
-        if filter == "Live" {
-            return baseMatches.filter { $0.isLive && hasAnyPick($0) }
-        }
-        if filter == "Final" {
-            return baseMatches.filter { $0.isFinal && hasAnyPick($0) }
-        }
-        return baseMatches.filter { $0.league == filter && pickedOrPregame($0) }
-    }
-
-    private var matchesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Live & Upcoming")
-                .font(.headline)
-
-            // League filter pills
+    private func boardFilters(_ board: PickemBoard) -> some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Text("GAME BOARD").font(.duelDisplay(24)).accessibilityAddTraits(.isHeader)
+                Text(board.games(for: selectedLeagueFilter).count.formatted())
+                    .font(.caption.bold().monospacedDigit()).foregroundStyle(DuelStyle.purple)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(DuelStyle.purple.opacity(0.1), in: Capsule())
+                Spacer(minLength: 0)
+                Menu {
+                    Picker("Show picks", selection: $pickemSimpleMode) {
+                        Text("All markets").tag(false)
+                        Text("Winners only").tag(true)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text(pickemSimpleMode ? "Winners only" : "All markets")
+                    }.font(.caption.weight(.bold)).foregroundStyle(DuelStyle.purple).frame(minHeight: 44)
+                }
+            }.padding(.horizontal, 16)
             if !matches.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         leagueFilterPill("All", filter: nil)
-                        if matches.contains(where: { $0.isLive && picksByMatch[$0.id] != nil }) {
-                            leagueFilterPill("Live", filter: "Live", isLive: true)
-                        }
-                        if matches.contains(where: { $0.isFinal && picksByMatch[$0.id] != nil }) {
-                            leagueFilterPill("Final", filter: "Final")
+                        ForEach(["My picks", "Live", "Final"], id: \.self) { filter in
+                            let count = board.games(for: filter).count
+                            if count > 0 || selectedLeagueFilter == filter {
+                                leagueFilterPill(filter, filter: filter, count: count)
+                            }
                         }
                         ForEach(availableLeagues, id: \.self) { league in
-                            leagueFilterPill(league, filter: league)
+                            leagueFilterPill(displaySportLabel(league), filter: league)
                         }
                     }
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 16)
                 }
             }
+        }
+        .padding(.bottom, 5)
+        .background(appBackground)
+    }
 
+    @ViewBuilder
+    private func matchesSection(_ games: [Match]) -> some View {
+        if games.isEmpty || matchesError != nil {
             if isLoadingMatches && matches.isEmpty {
                 HStack {
                     Spacer()
@@ -2953,46 +2895,25 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
-            } else if filteredMatches.isEmpty {
+            } else {
                 Text("No games for this filter.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
-            } else {
-                LazyVStack(spacing: 12) {
-                    ForEach(filteredMatches) { match in
-                        matchCard(match)
-                    }
-                }
+            }
+        } else {
+            ForEach(games) { match in
+                matchCard(match).padding(.horizontal, 16)
             }
         }
     }
 
-    private func leagueFilterPill(_ label: String, filter: String?, isLive: Bool = false) -> some View {
-        let isSelected = selectedLeagueFilter == filter
-        return Button {
+    private func leagueFilterPill(_ label: String, filter: String?, count: Int? = nil) -> some View {
+        DuelSportPill(label: label, selected: selectedLeagueFilter == filter, count: count) {
             Haptics.light()
-            withAnimation(.easeInOut(duration: 0.15)) {
-                selectedLeagueFilter = filter
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if isLive {
-                    Circle()
-                        .fill(.red)
-                        .frame(width: 6, height: 6)
-                }
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(isSelected ? brandPurple : Color.chip)
-            .foregroundStyle(isSelected ? .white : .primary)
-            .clipShape(Capsule())
+            selectedLeagueFilter = filter
         }
-        .buttonStyle(.plain)
     }
 
     /// Analytics label for a pick's market, from its derived-match id
@@ -3059,34 +2980,6 @@ struct ContentView: View {
         }
     }
 
-    private func compactPickButton(match: Match, option: PickOption, width: CGFloat?) -> some View {
-        let isSelected = picksByMatch[match.id] == option.team
-        let isResolved = resolvedMatches.contains(match.id)
-        return Button {
-            guard !isResolved, !match.isLocked else { return }
-            togglePick(match: match, option: option)
-        } label: {
-            VStack(spacing: 1) {
-                Text(friendlyPickLabel(option.team))
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text("+\(option.gainRR)/-\(option.lossRR)")
-                    .font(.system(size: 8).monospacedDigit())
-                    .foregroundStyle(isSelected ? .white.opacity(0.8) : .secondary)
-            }
-            .frame(maxWidth: width == nil ? .infinity : nil)
-            .frame(width: width)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 6)
-            .background(isSelected ? brandPurple : Color.chip)
-            .foregroundStyle(isSelected ? .white : .primary)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .disabled(match.isLocked || isResolved)
-    }
-
     private func gameLineRows(for game: Match) -> [Match] {
         let saved = picksByMatch.compactMap { id, team -> (String, PickOption)? in
             guard PickemGameLine(id: id)?.gameID == game.id, !resolvedMatches.contains(id) else { return nil }
@@ -3098,18 +2991,11 @@ struct ContentView: View {
         return PickemGameLine.rows(for: game, current: matches, saved: Dictionary(uniqueKeysWithValues: saved))
     }
 
-    private func compactMarketRow(_ market: Match, label: String) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(.system(size: 8, weight: .heavy))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
-                .frame(width: 42, alignment: .leading)
-                .accessibilityLabel(PickemTeamTotalMarket.displayName(for: market) ?? label)
-            ForEach(market.options) { option in
-                compactPickButton(match: market, option: option, width: nil)
-            }
+    private func marketRow(for game: Match, market: Match, label: String) -> some View {
+        PickemMarketRow(game: game, market: market, label: label, selection: picksByMatch[market.id],
+                        resolved: resolvedMatches.contains(market.id)) { option in
+            guard !market.isLocked, !resolvedMatches.contains(market.id) else { return }
+            togglePick(match: market, option: option)
         }
     }
 
@@ -3157,13 +3043,13 @@ struct ContentView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "person.crop.circle.badge.plus")
                         .font(.caption2)
-                    Text("Player Props")
-                        .font(.caption.weight(.semibold))
+                    Text("Player props & more")
+                        .font(.subheadline.weight(.bold))
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                     Spacer()
                 }
-                .foregroundStyle(brandPurple)
+                .foregroundStyle(DuelStyle.purple).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -3179,20 +3065,22 @@ struct ContentView: View {
                         VStack(spacing: 6) {
                             ForEach(f5Rows) { market in
                                 let label = PickemTeamTotalMarket.compactLabel(for: market) ?? f5MarketLabel(market.id)
-                                compactMarketRow(market, label: label)
+                                marketRow(for: match, market: market, label: label)
                             }
                             ForEach(playerRows) { prop in
-                                HStack(spacing: 6) {
-                                    Text(prop.awayTeam)
-                                        .font(.caption2.weight(.medium))
-                                        .lineLimit(2)
-                                        .minimumScaleFactor(0.9)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    ForEach(prop.options) { option in
-                                        compactPickButton(match: prop, option: option, width: 86)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(prop.awayTeam).font(.caption.weight(.semibold))
+                                    HStack(spacing: 6) {
+                                        ForEach(prop.options) { option in
+                                            PickemSelection(title: friendlyPickLabel(option.team), option: option,
+                                                            selected: picksByMatch[prop.id] == option.team,
+                                                            locked: prop.isLocked || resolvedMatches.contains(prop.id)) {
+                                                guard !prop.isLocked, !resolvedMatches.contains(prop.id) else { return }
+                                                togglePick(match: prop, option: option)
+                                            }
+                                        }
                                     }
-                                }
+                                }.padding(.vertical, 3)
                             }
                         }
                     }
@@ -3209,173 +3097,55 @@ struct ContentView: View {
     }
 
     private func matchCard(_ match: Match) -> some View {
-        VStack(spacing: 12) {
-            // Header
-            HStack {
-                Text(match.league)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(brandPurple)
-                    .clipShape(Capsule())
-
-                Spacer()
-
-                if match.isLive {
-                    HStack(spacing: 4) {
-                        Circle().fill(.red).frame(width: 6, height: 6)
-                        Text("LIVE")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.red)
-                        if !match.statusDetail.isEmpty && match.statusDetail.uppercased() != "IN" {
-                            Text("• \(match.statusDetail)")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.red.opacity(0.8))
-                        }
-                    }
-                } else if match.isFinal {
-                    Text("Final")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(statusText(for: match))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        let starters = match.league == "MLB" && !match.isFinal ? mlbProbablesByMatchID[match.id] : nil
+        return VStack(spacing: 7) {
+            PickemScoreboard(match: match, pickedTeam: picksByMatch[match.id],
+                             awayStarter: starters.map { $0.away ?? "TBD" },
+                             homeStarter: starters.map { $0.home ?? "TBD" })
+                .padding(.bottom, 5)
+            Divider().padding(.bottom, 4)
+            if match.isLocked {
+                lockedPicks(for: match)
+            } else {
+                if !match.options.isEmpty {
+                    marketRow(for: match, market: match, label: "WINNER")
                 }
-            }
-
-            // Teams + score
-            HStack {
-                VStack(spacing: 4) {
-                    Text(match.awayTeam)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(match.isFinal ? .secondary : .primary)
-                    if let record = match.awayRecord {
-                        Text(record)
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                if !pickemSimpleMode {
+                    ForEach(gameLineRows(for: match)) { market in
+                        marketRow(for: match, market: market, label: market.id.contains("|sprd|") ? "MARGIN" : "TOTAL")
                     }
-                    // Probable starter (MLB only) — informs the pick.
-                    if match.league == "MLB", !match.isFinal,
-                       let probables = mlbProbablesByMatchID[match.id] {
-                        Text(probables.away ?? "TBD")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    if (match.isLive || match.isFinal), let score = match.awayScore {
-                        Text("\(score)")
-                            .font(.title3.weight(.bold).monospacedDigit())
-                            .foregroundStyle(match.isFinal && match.awayScore ?? 0 > match.homeScore ?? 0 ? .primary : match.isFinal ? .secondary : .primary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-
-                let isTennis = match.league == "ATP" || match.league == "WTA"
-                Text(isTennis ? "vs" : "@")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                VStack(spacing: 4) {
-                    Text(match.homeTeam)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(match.isFinal ? .secondary : .primary)
-                    if let record = match.homeRecord {
-                        Text(record)
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    if match.league == "MLB", !match.isFinal,
-                       let probables = mlbProbablesByMatchID[match.id] {
-                        Text(probables.home ?? "TBD")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    if (match.isLive || match.isFinal), let score = match.homeScore {
-                        Text("\(score)")
-                            .font(.title3.weight(.bold).monospacedDigit())
-                            .foregroundStyle(match.isFinal && match.homeScore ?? 0 > match.awayScore ?? 0 ? .primary : match.isFinal ? .secondary : .primary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-
-            // Pick buttons
-            HStack(spacing: match.options.count > 2 ? 6 : 10) {
-                ForEach(match.options) { option in
-                    let isSelected = picksByMatch[match.id] == option.team
-                    let isResolved = resolvedMatches.contains(match.id)
-                    Button {
-                        guard !isResolved, !match.isLocked else { return }
-                        togglePick(match: match, option: option)
-                    } label: {
-                        VStack(spacing: 3) {
-                            Text(friendlyPickLabel(option.team))
-                                .font(match.options.count > 2 ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            Text("+\(option.gainRR) / -\(option.lossRR)")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(isSelected ? .white.opacity(0.8) : .secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(isSelected ? brandPurple : Color.chip)
-                        .foregroundStyle(isSelected ? .white : .primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(match.isLocked || isResolved)
-                }
-            }
-
-            // Derived markets: margin & total rows, then player props.
-            // Hidden entirely in Simple Pick'em mode — winners only.
-            if !pickemSimpleMode {
-                let extraMarkets = gameLineRows(for: match)
-                ForEach(extraMarkets) { market in
-                    compactMarketRow(market, label: market.id.contains("|sprd|") ? "MARGIN" : "TOTAL")
-                }
-                propsDisclosure(for: match)
-            }
-
-            // Status text
-            if let selected = picksByMatch[match.id] {
-                if resolvedMatches.contains(match.id) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                        Text("Settled")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                } else if match.isLocked {
-                    HStack(spacing: 4) {
-                        Image(systemName: "lock.fill")
-                            .font(.caption)
-                        Text("Locked: \(friendlyPickLabel(selected))")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                } else {
-                    Text("Your pick: \(friendlyPickLabel(selected))")
-                        .font(.caption)
-                        .foregroundStyle(brandPurple)
+                    propsDisclosure(for: match)
                 }
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(14)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(match.isLive ? DuelStyle.live.opacity(0.45) : DuelStyle.border))
+    }
+
+    private func lockedPicks(for game: Match) -> some View {
+        let ids = picksByMatch.keys.filter { $0 == game.id || (!pickemSimpleMode && $0.hasPrefix(game.id + "|")) }.sorted()
+        return Group {
+            if ids.isEmpty {
+                Label("Picks closed", systemImage: "lock.fill").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+            ForEach(ids, id: \.self) { id in
+                if let selected = picksByMatch[id] {
+                    let detail = pickDetails[id].flatMap { $0.team == selected ? $0 : nil }
+                    let name = detail?.matchName ?? knownMatchesByID[id].map { matchDisplayName(for: $0) }
+                    let market = PickemGameLine(id: id).map { $0.kind == .margin ? "Margin" : "Total" }
+                        ?? (id == game.id ? "Winner" : name ?? "Your pick")
+                    PickemReceipt(market: market, pick: friendlyPickLabel(selected),
+                                  price: detail.map { PickOption(team: $0.team, gainRR: $0.gainRR, lossRR: $0.lossRR) },
+                                  settled: resolvedMatches.contains(id))
+                }
+            }
+        }
     }
 
     private var recentResultsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Recent Results")
-                .font(.headline)
+            DuelSectionHeading(title: "Recent results")
 
             if predictionHistory.isEmpty {
                 VStack(spacing: 8) {
@@ -3385,7 +3155,7 @@ struct ContentView: View {
                     Text("No results yet")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text("Make picks on live games to see results here.")
+                    Text("Make a pick before a game starts to see your result here.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -3434,22 +3204,6 @@ struct ContentView: View {
             Text(value)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func statusText(for match: Match) -> String {
-        if match.isLive {
-            return "Live • \(match.statusDetail)"
-        }
-        if match.state == "pre" {
-            return match.startsAt.formatted(date: .abbreviated, time: .shortened)
-        }
-        if match.state == "post" {
-            return "Final"
-        }
-        if !match.statusDetail.isEmpty {
-            return match.statusDetail
-        }
-        return match.startsAt.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func settleResolvedMatch(matchID: String, winner: String) {

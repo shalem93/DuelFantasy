@@ -18,22 +18,11 @@ enum ProfileHistoryCategory: String, CaseIterable {
 struct ProfilePageTabs: View {
     @Binding var selection: ProfilePage
     var pages: [ProfilePage] = ProfilePage.allCases
-    @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(pages, id: \.self) { page in
                 Button { Haptics.light(); selection = page } label: {
-                    VStack(spacing: 8) {
-                        HStack(spacing: 6) {
-                            if !textSize.isAccessibilitySize { Image(systemName: page.icon) }
-                            Text(page.rawValue).lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        Capsule().fill(selection == page ? DuelStyle.purple : .clear).frame(height: 3)
-                    }
-                    .foregroundStyle(selection == page ? DuelStyle.purple : .secondary)
-                    .contentShape(Rectangle())
+                    DuelTabLabel(title: page.rawValue, icon: page.icon, selected: selection == page)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == page ? .isSelected : [])
@@ -68,7 +57,7 @@ struct ProfileSectionTitle: View {
                 .frame(width: 34, height: 34)
                 .background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline.weight(.bold))
+                Text(title.uppercased()).font(.duelDisplay(21, relativeTo: .headline))
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
@@ -109,7 +98,7 @@ struct ProfileRRChange: View {
     let value: Int
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(ProfileResultStyle.signed(value)).font(.headline.weight(.bold).monospacedDigit())
+            Text(ProfileResultStyle.signed(value)).font(.duelScore(.headline))
                 .foregroundStyle(ProfileResultStyle.color(value))
             Text("RR").font(.system(.caption2, design: .rounded, weight: .bold)).foregroundStyle(.secondary)
         }

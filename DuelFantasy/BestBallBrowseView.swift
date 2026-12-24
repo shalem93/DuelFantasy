@@ -421,10 +421,7 @@ struct BestBallBrowseView: View {
 
     private func filterPill(_ label: String, sport: String?) -> some View {
         let isSelected = viewModel.sportFilter == sport
-        let gradient: [Color] = sport.map { sportOption(for: $0).gradient }
-            ?? [brandPurple, Color(red: 0.35, green: 0.18, blue: 0.80)]
-        let icon: String? = sport.map { sportOption(for: $0).icon }
-        return Button {
+        return DuelSportPill(label: displaySportLabel(label), selected: isSelected) {
             Haptics.light()
             viewModel.sportFilter = sport
             // Keep the create sheet's sport in lockstep with the filter
@@ -433,27 +430,7 @@ struct BestBallBrowseView: View {
                 newLeagueSport = sport
             }
             Task { await viewModel.loadOpenLeagues() }
-        } label: {
-            HStack(spacing: 5) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.caption2)
-                }
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(
-                isSelected
-                    ? AnyShapeStyle(LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    : AnyShapeStyle(Color.card)
-            )
-            .foregroundStyle(isSelected ? .white : .primary)
-            .clipShape(Capsule())
-            .shadow(color: isSelected ? (gradient.last ?? brandPurple).opacity(0.35) : .black.opacity(0.05), radius: 4, y: 2)
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Open League Card

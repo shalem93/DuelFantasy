@@ -156,6 +156,7 @@ struct FantasyHubView: View {
             }
             .background(DuelStyle.page.ignoresSafeArea())
             .navigationTitle("Fantasy")
+            .toolbar { ToolbarItem(placement: .principal) { DuelMasthead(title: "Fantasy") } }
             .navigationBarTitleDisplayMode(.inline)
             // Its own task (a re-render mid-refresh cancelled the gesture's
             // fetches and cards kept old scores) and a floating spinner (taps
@@ -553,12 +554,12 @@ struct FantasyHubView: View {
         let preview = bestBallViewModel.leagueMatchupPreviews[league.id]
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: bestBallIcon(for: [league]))
-                    .font(.headline).foregroundStyle(brandPurple)
+                DuelSportIcon(sport: league.sport)
+                    .font(.title3)
                     .frame(width: 38, height: 38)
                     .background(brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(league.title).font(.subheadline.weight(.bold)).foregroundStyle(.primary).lineLimit(2)
+                    Text(league.title).font(.headline.weight(.heavy)).fontWidth(.condensed).foregroundStyle(.primary).lineLimit(2)
                     HStack(spacing: 6) {
                         Text(displaySportLabel(league.sport)).fontWeight(.bold).foregroundStyle(brandPurple)
                         Text("·")
@@ -572,45 +573,39 @@ struct FantasyHubView: View {
             }
 
             if let preview, league.status == "active" {
-                Divider()
-                HStack(spacing: 0) {
-                    VStack(spacing: 2) {
-                        Text(preview.myName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                        Text(String(format: "%.1f", preview.myScore))
-                            .font(.system(size: 20, weight: .bold).monospacedDigit())
-                            .foregroundStyle(preview.myScore >= preview.opponentScore ? brandPurple : .primary)
-                        if let record = preview.myRecord {
-                            Text(preview.myStanding.map { "\(record) · \($0)" } ?? record)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    Text("vs")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.secondary)
-                    VStack(spacing: 2) {
-                        Text(preview.opponentName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                        Text(String(format: "%.1f", preview.opponentScore))
-                            .font(.system(size: 20, weight: .bold).monospacedDigit())
-                            .foregroundStyle(preview.opponentScore > preview.myScore ? brandPurple : .primary)
-                        if let record = preview.opponentRecord {
-                            Text(preview.opponentStanding.map { "\(record) · \($0)" } ?? record)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    matchupLine(preview.myName, score: preview.myScore, leading: preview.myScore > preview.opponentScore,
+                                record: preview.myRecord, standing: preview.myStanding)
+                    Divider()
+                    matchupLine(preview.opponentName, score: preview.opponentScore, leading: preview.opponentScore > preview.myScore,
+                                record: preview.opponentRecord, standing: preview.opponentStanding)
                 }
+                .padding(12).background(DuelStyle.page, in: RoundedRectangle(cornerRadius: 12))
             }
         }
         .padding(14)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border, lineWidth: 1))
+    }
+
+    private func matchupLine(_ name: String, score: Double, leading: Bool, record: String?, standing: String?) -> some View {
+        HStack(spacing: 8) {
+            DuelAvatar(name: name, size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.subheadline.weight(.bold)).foregroundStyle(.primary).lineLimit(2)
+                if let record {
+                    Text(standing.map { "\(record) · \($0)" } ?? record)
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if leading {
+                Image(systemName: "arrowtriangle.right.fill").font(.caption2).foregroundStyle(DuelStyle.gain)
+                    .accessibilityLabel("Leading")
+            }
+            Text(String(format: "%.1f", score)).font(.duelScore(.title2))
+                .foregroundStyle(leading ? DuelStyle.gain : .primary).fixedSize()
+        }.accessibilityElement(children: .combine)
     }
 
     private func activeContestCard(title: String, subtitle: String, icon: String, isLive: Bool, detail: String?) -> some View {
@@ -655,7 +650,7 @@ struct FantasyHubView: View {
 
     private var gameTypeCardsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            DuelSectionHeading(title: "Make this season yours.", subtitle: "Draft a team. Find your competition.")
+            DuelSectionHeading(title: "Find a contest", subtitle: "Season leagues, drafts and tournaments")
 
             NavigationLink {
                 BestBallContestView(viewModel: bestBallViewModel)

@@ -1,5 +1,52 @@
 import SwiftUI
 
+enum DFSLobbyFormat: String, CaseIterable {
+    case all = "All formats"
+    case classic = "Classic"
+    case single = "Single game"
+    case friends = "Private"
+
+    static func available(classic: Bool, singles: Bool) -> [Self] {
+        allCases.filter { ($0 != .classic || classic) && ($0 != .single || singles) }
+    }
+}
+
+struct DFSLobbyHeading: View {
+    let first: DFSLobbyFormat
+    let formats: [DFSLobbyFormat]
+    @Binding var selection: DFSLobbyFormat
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let layout = textSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 8))
+        VStack(alignment: .leading, spacing: 0) {
+            layout {
+                Text(first.rawValue.uppercased()).font(.duelDisplay(24)).accessibilityAddTraits(.isHeader)
+                if textSize < .xxLarge { Spacer(minLength: 0) }
+                Menu {
+                    Picker("Contest format", selection: $selection) {
+                        ForEach(formats, id: \.self) { format in
+                            Text(format.rawValue).tag(format)
+                        }
+                    }
+                } label: {
+                    Label(selection.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.caption.weight(.bold)).foregroundStyle(DuelStyle.purple)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("dfs-contest-format")
+            }
+            if first != .friends {
+                Text(first == .classic ? "Build a lineup against players and bots" : "MVP earns 1.5× points and costs 1.5× salary")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct DFSLobbyView: View {
     /// Surname for a lineup chip. Keeps generational suffixes attached to
     /// the family name ("Harrison Jr.", "Pitts III") instead of showing
@@ -16,8 +63,9 @@ struct DFSLobbyView: View {
     }
 
     @Bindable var viewModel: DFSViewModel
-    @State private var selectedMainSize: Int = 2000
-    @State private var selectedEveningSize: Int = 2000
+    var embedded = false
+    @State private var format: DFSLobbyFormat = .all
+    @State private var selectedClassicSizes: [String: Int] = [:]
     @State private var editorModel: DFSViewModel?
     @State private var showEditor = false
     @State private var editError: String?
@@ -55,45 +103,7 @@ struct DFSLobbyView: View {
                 // EPL/MLB "No Fixtures Today" view in DFSContestView.
                 betweenEventsEmptyState
             } else {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        // Cross-sport invites are shown once by DFSContestView.
-                        // Only introduce classic slates when one is still enterable.
-                        if !classicSlateGroups.isEmpty {
-                            DuelSectionHeading(title: "Take on the field", subtitle: "Public contests with players and bots")
-                            eveningSlateSection
-                        }
-
-                        // Single Game section
-                        singleGameSection
-                            .onAppear { mergeKnownStartTimes() }
-                            .onChange(of: viewModel.slateGames) { mergeKnownStartTimes() }
-
-                        DFSPrivateContestsSection(viewModel: viewModel)
-
-                        if !viewModel.enteredTournamentIDs.isEmpty {
-                            enteredLineupsSection
-                        }
-
-
-                        VStack(spacing: 0) {
-                            slateGamesSection
-                            Divider().padding(.horizontal, 14)
-                            scoringSection
-                            Divider().padding(.horizontal, 14)
-                            payoutTiersSection
-                        }
-                        .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
-                        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
-                        if let error = viewModel.error {
-                            errorBanner(error)
-                        }
-                        if viewModel.browsedSlateDate == nil { recentResultsSection }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
-                }
+                if embedded { lobbyContent } else { ScrollView { lobbyContent } }
             }
         }
         .background(DuelStyle.page.ignoresSafeArea())
@@ -121,6 +131,52 @@ struct DFSLobbyView: View {
             // at submission time.
             await viewModel.loadAllPrivateContestFinalScores()
         }
+    }
+
+    private var lobbyContent: some View {
+        let classic = classicSlateGroups
+        let singles = viewModel.availableTournaments.filter { $0.tournamentType == .singleGame && $0.gameID != nil }
+        let formats = DFSLobbyFormat.available(classic: !classic.isEmpty, singles: !singles.isEmpty)
+        let active = formats.contains(format) ? format : .all
+        let showClassic = (active == .all || active == .classic) && !classic.isEmpty
+        let showSingles = (active == .all || active == .single) && !singles.isEmpty
+        return VStack(spacing: 14) {
+            DFSLobbyHeading(first: showClassic ? .classic : showSingles ? .single : .friends,
+                            formats: formats, selection: $format)
+            if showClassic { classicSection(classic) }
+            if showSingles {
+                if showClassic {
+                    DuelSectionHeading(title: "Single game", subtitle: "MVP earns 1.5× points and costs 1.5× salary")
+                }
+                singleGameSection(singles)
+            }
+            if active == .all || active == .friends {
+                DFSPrivateContestsSection(viewModel: viewModel)
+            }
+
+            if !viewModel.enteredTournamentIDs.isEmpty {
+                enteredLineupsSection
+            }
+
+            VStack(spacing: 0) {
+                slateGamesSection
+                Divider().padding(.horizontal, 14)
+                scoringSection
+            }
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(DuelStyle.border))
+            if let error = viewModel.error {
+                errorBanner(error)
+            }
+            if viewModel.browsedSlateDate == nil { recentResultsSection }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .onAppear { mergeKnownStartTimes() }
+        .onChange(of: viewModel.slateGames) { mergeKnownStartTimes() }
+        .onChange(of: formats) { _, options in if !options.contains(format) { format = .all } }
+        .onChange(of: viewModel.sport) { _, _ in format = .all }
     }
 
     // MARK: - Between-Events Empty State
@@ -179,7 +235,7 @@ struct DFSLobbyView: View {
     }
 
     private func startTimeLabel(_ date: Date) -> String {
-        if ["EPL", "UCL", "WC"].contains(viewModel.sport), !Calendar.current.isDateInToday(date) {
+        if !Calendar.current.isDateInToday(date) {
             return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
         }
         return date.formatted(date: .omitted, time: .shortened)
@@ -217,9 +273,12 @@ struct DFSLobbyView: View {
         }
     }
 
-    private var eveningSlateSection: some View {
+    private func classicSection(_ groups: [ClassicSlateGroup]) -> some View {
         Group {
-            ForEach(classicSlateGroups, id: \.key) { group in
+            ForEach(groups, id: \.key) { group in
+                let size = Binding<Int>(
+                    get: { selectedClassicSizes[group.key] ?? 2000 },
+                    set: { selectedClassicSizes[group.key] = $0 })
                 if group.isMain {
                     // Lock time comes from the tournament's OWN lock (which
                     // honors its window scope), not the earliest game on the
@@ -233,7 +292,7 @@ struct DFSLobbyView: View {
                         subtitle: subtitle,
                         icon: "sportscourt.fill",
                         tournaments: group.tournaments,
-                        selectedSize: $selectedMainSize
+                        selectedSize: size
                     )
                 } else {
                     let label = group.label
@@ -245,7 +304,7 @@ struct DFSLobbyView: View {
                             : "\(startVerb) \(startTimeLabel(group.lock))",
                         icon: night ? "moon.stars.fill" : (label == "Early Only Slate" ? "sunrise.fill" : "sun.max.fill"),
                         tournaments: group.tournaments,
-                        selectedSize: $selectedEveningSize
+                        selectedSize: size
                     )
                 }
             }
@@ -260,8 +319,7 @@ struct DFSLobbyView: View {
 
     // MARK: - Single Game Section
 
-    private var singleGameSection: some View {
-        let sgTournaments = viewModel.availableTournaments.filter { $0.tournamentType == .singleGame }
+    private func singleGameSection(_ sgTournaments: [DFSTournament]) -> some View {
         // Group by gameID to show one card per matchup with size picker.
         // Sort by start time, then by gameID for a stable tiebreak. Times
         // come from `sgKnownStartTimes` — a sticky cache that survives the
@@ -280,8 +338,6 @@ struct DFSLobbyView: View {
         return Group {
             if !gameIDs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    DuelSectionHeading(title: "Single game", subtitle: "One matchup. One MVP. Your lineup.")
-
                     ForEach(gameIDs, id: \.self) { gameID in
                         let gameTournaments = sgTournaments.filter { $0.gameID == gameID }
                         if let first = gameTournaments.first {
@@ -574,8 +630,6 @@ struct DFSLobbyView: View {
         .tint(brandPurple)
     }
 
-    // MARK: - Payout Tiers
-
     // MARK: - Scoring System
 
     private var scoringSection: some View {
@@ -808,47 +862,6 @@ struct DFSLobbyView: View {
             Text(value)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(value.contains("-") ? .red : brandPurple)
-        }
-    }
-
-    // MARK: - Payout Tiers
-
-    private var payoutTiersSection: some View {
-        let gold = Color(red: 0.95, green: 0.78, blue: 0.20)
-        // Always show 2K payouts — the most detailed payout structure
-        let tiers = DFSEngine.payoutTiers(forEntryCount: 2000)
-        return DisclosureGroup {
-            VStack(spacing: 6) {
-                ForEach(Array(tiers.enumerated()), id: \.offset) { _, tier in
-                    let valueStr = tier.rrDelta >= 0 ? "+\(tier.rrDelta) RR" : "\(tier.rrDelta) RR"
-                    let color: Color = tier.rrDelta >= 100 ? gold : (tier.rrDelta > 0 ? .green : .red)
-                    payoutRow(label: tier.rankLabel, value: valueStr, color: color)
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "trophy.fill")
-                    .foregroundStyle(gold)
-                Text("Payouts — 2K")
-                    .font(.subheadline.weight(.semibold))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .foregroundStyle(.primary)
-        .tint(brandPurple)
-    }
-
-    private func payoutRow(label: String, value: String, color: Color) -> some View {
-        HStack {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(color)
         }
     }
 

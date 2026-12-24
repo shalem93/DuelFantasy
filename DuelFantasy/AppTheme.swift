@@ -11,15 +11,10 @@ extension Color {
         })
     }
 
-    /// Card and row surface: white in light mode, the grouped-card gray in dark.
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
-
-    /// Unselected buttons, chips and pills on a card. Light: systemGray6, as
-    /// before. Dark: systemGray4, because dark systemGray6 is the card's own
-    /// color and the Pick'em buttons vanished into it.
-    static let chip = Color(uiColor: UIColor { traits in
-        (traits.userInterfaceStyle == .dark ? UIColor.systemGray4 : UIColor.systemGray6).resolvedColor(with: traits)
-    })
+    /// Cool, layered surfaces shared by feeds, dialogs and secondary controls.
+    static let card = Color(light: .white, dark: Color(red: 0.096, green: 0.098, blue: 0.15))
+    static let chip = Color(light: Color(red: 0.943, green: 0.944, blue: 0.971),
+                            dark: Color(red: 0.155, green: 0.157, blue: 0.222))
 
     /// A pale page tint in light mode; in dark mode the same hue just above
     /// black, so the page gradients stay gradients behind light text.

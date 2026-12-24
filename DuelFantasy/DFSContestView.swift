@@ -237,94 +237,44 @@ struct DFSContestView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Tab selector
                 HStack(spacing: 0) {
                     ForEach(DFSTab.allCases, id: \.self) { tab in
                         Button {
                             Haptics.light()
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                selectedTab = tab
-                            }
+                            selectedTab = tab
                         } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: tab == .today ? "square.grid.2x2.fill" : "ticket.fill")
-                                Text(tab.rawValue)
-                            }
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(selectedTab == tab ? DuelStyle.purple : .secondary)
-                            .background(selectedTab == tab ? Color.card : .clear, in: RoundedRectangle(cornerRadius: 12))
+                            DuelTabLabel(title: tab.rawValue, icon: tab == .today ? "square.grid.2x2.fill" : "ticket.fill",
+                                         selected: selectedTab == tab)
                         }
                         .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
+                        .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
                     }
                 }
-                .padding(4)
-                .background(Color.chip.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
 
-                // Sport selector (only shown on Today tab)
                 if selectedTab == .today {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            let eligible = DFSSport.allCases.filter { $0 != .wc || soccerCompetitions.contains(.wc) }
-                            let shown = visibleSports.filter { eligible.contains($0) }
-                            let hiddenCount = eligible.count - shown.count
-                            ForEach(shown, id: \.self) { sport in
-                                Button {
-                                    Haptics.light()
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        selectedSport = sport
-                                    }
-                                } label: {
-                                    Text(displaySportLabel(sport.rawValue))
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 8)
-                                        .background(selectedSport == sport ? DuelStyle.ink : Color.card)
-                                        .foregroundStyle(selectedSport == sport ? DuelStyle.lime : .secondary)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            // Sports with nothing on today collapse behind a
-                            // "+N" pill (past results for them still live
-                            // under My Contests); tap to reveal, tap to fold.
-                            if hiddenCount > 0 || showAllSports {
-                                Button {
-                                    Haptics.light()
-                                    withAnimation(.easeInOut(duration: 0.15)) { showAllSports.toggle() }
-                                } label: {
-                                    Text(showAllSports ? "Less" : "+\(hiddenCount)")
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(Color.chip)
-                                        .foregroundStyle(.secondary)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
+                    let eligible = DFSSport.allCases.filter { $0 != .wc || soccerCompetitions.contains(.wc) }
+                    DFSSportRail(sports: visibleSports.filter { eligible.contains($0) },
+                                 eligibleCount: eligible.count, selected: $selectedSport, expanded: $showAllSports)
 
                     if !postedUpcomingSlates.isEmpty {
                         NavigationLink {
                             DFSUpcomingContestsView(source: selectedSportViewModel, catalog: upcomingCatalog)
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "calendar.badge.plus")
-                                Text("Upcoming contests").fontWeight(.semibold)
-                                Spacer()
+                                Image(systemName: "calendar")
+                                Text("Upcoming contests").fontWeight(.bold)
+                                Spacer(minLength: 0)
+                                if let next = postedUpcomingSlates.map(\.day).min() {
+                                    Text(DFSSlateDateScope.label(next, template: "EEE MMM d"))
+                                        .font(.caption.bold()).foregroundStyle(.secondary)
+                                }
                                 Image(systemName: "chevron.right").font(.caption.weight(.bold))
                             }
                             .font(.subheadline)
                             .foregroundStyle(DuelStyle.purple)
-                            .padding(.horizontal, 14).padding(.vertical, 12)
-                            .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(DuelStyle.border))
+                            .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44)
+                            .background(DuelStyle.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 16)
@@ -372,6 +322,7 @@ struct DFSContestView: View {
                     }
                 }
             }
+            .background(DuelStyle.page.ignoresSafeArea())
             .navigationTitle("DFS Arena")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: DFSResult.self) { result in
@@ -389,6 +340,7 @@ struct DFSContestView: View {
                 Text(upcomingEditError ?? "Please try again.")
             }
             .toolbar {
+                ToolbarItem(placement: .principal) { DuelMasthead(title: "DFS Arena") }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Haptics.light()
@@ -2242,8 +2194,7 @@ struct DFSContestView: View {
                 // MARK: Available tournaments section
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Available Contests")
-                            .font(.headline)
+                        DuelSectionHeading(title: "Available contests")
                         if let league = DFSSport(rawValue: vm.sport), league.isSoccer,
                            let nextLock = vm.availableTournaments.map({ vm.lockTimeForTournament($0) })
                             .filter({ $0 != .distantFuture }).min() {
@@ -2255,7 +2206,7 @@ struct DFSContestView: View {
                     .padding(.horizontal, 16)
 
                     // Re-use the lobby but it will only show available (unlocked) tournaments
-                    DFSLobbyView(viewModel: vm)
+                    DFSLobbyView(viewModel: vm, embedded: true)
                 }
             }
             .padding(.top, 8)
@@ -2823,6 +2774,9 @@ struct DFSContestView: View {
 
                         // All live contests precede upcoming entries, including
                         // restored lineups from previous days and other sources.
+                        if !liveFirstEntries.isEmpty {
+                            DuelSectionHeading(title: "Your entries")
+                        }
                         ForEach(liveFirstEntries, id: \.id) { entry in
                             inProgressContestCard(entry)
                         }
@@ -2850,7 +2804,7 @@ struct DFSContestView: View {
                         if !mergedRows.isEmpty {
                             LazyVStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text("Past results").font(.title3.weight(.heavy))
+                                    Text("PAST RESULTS").font(.duelDisplay(24))
                                     Spacer()
                                     Text(mergedRows.count.formatted()).font(.caption.weight(.bold).monospacedDigit())
                                         .foregroundStyle(.secondary)

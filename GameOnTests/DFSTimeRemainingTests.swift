@@ -109,7 +109,7 @@ struct DFSTimeRemainingTests {
         #expect(DFSTimeRemaining.Total(value: .nan, unit: "PMR", capacity: 100).fractionRemaining == nil)
     }
 
-    @Test func eachLineupsClockUsesItsOwnPlayersAndUnknownPlayersHideTheBar() {
+    @Test func eachLineupsClockUsesItsOwnPlayersAndUnknownPlayersHideTheBar() throws {
         let vm = DFSViewModel(sport: "NBA")
         let t = DFSTournament(id: "nba-20990105-2000", title: "NBA", league: "NBA", entryCount: 2000,
                              lineupSize: 2, salaryCap: 50000, isSingleGame: false, tournamentType: .main)
@@ -117,9 +117,11 @@ struct DFSTimeRemainingTests {
         vm.players = [
             DFSPlayer(id: "nba-done", name: "Done", team: "A", position: "G", salary: 5000, projectedPoints: 20, gameID: "done"),
             DFSPlayer(id: "nba-next", name: "Next", team: "B", position: "F", salary: 5000, projectedPoints: 20, gameID: "next")]
+        // NBA player eligibility requires both games to belong to the tournament day.
+        let tip = try #require(DFSSlateDateScope.parseInstant("2099-01-05T18:00:00Z"))
         vm.slateGames = [
-            .init(id: "done", awayTeam: "A", homeTeam: "C", startTime: .distantPast, state: "post"),
-            .init(id: "next", awayTeam: "B", homeTeam: "D", startTime: .distantFuture, state: "pre")]
+            .init(id: "done", awayTeam: "A", homeTeam: "C", startTime: tip, state: "post"),
+            .init(id: "next", awayTeam: "B", homeTeam: "D", startTime: tip.addingTimeInterval(4 * 3600), state: "pre")]
         #expect(vm.timeRemainingSummary(playerIDs: ["nba-done"]).remaining?.fractionRemaining == 0)
         #expect(vm.timeRemainingSummary(playerIDs: ["nba-next"]).remaining?.value == 48)
         let mixed = vm.timeRemainingSummary(playerIDs: ["nba-done", "nba-next"])

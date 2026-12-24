@@ -258,48 +258,43 @@ struct DFSLineupBuilderView: View {
     // MARK: - Salary Bar
 
     private var salaryBar: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text("SALARY")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("$\(viewModel.formatSalary(viewModel.selectedSalary)) / $\(viewModel.formatSalary(viewModel.salaryCap))")
-                    .font(.callout.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(viewModel.selectedSalary > viewModel.salaryCap ? .red : .primary)
+        let count = viewModel.selectedPlayers.count
+        let spent = viewModel.selectedSalary
+        let remaining = viewModel.salaryCap - spent
+        let slots = viewModel.lineupSize - count
+        let progress = viewModel.salaryCap > 0 ? Double(spent) / Double(viewModel.salaryCap) : 0
+        let over = remaining < 0
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("$\(viewModel.formatSalary(abs(remaining)))")
+                    .font(.duelScore(.title2))
+                    .foregroundStyle(over ? Color(red: 1, green: 0.62, blue: 0.68) : DuelStyle.lime)
+                Text(over ? "over cap" : "left")
+                Spacer(minLength: 0)
+                Text("\(count)/\(viewModel.lineupSize) players").monospacedDigit()
             }
-
+            .font(.subheadline.weight(.bold))
             GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(.systemGray5))
-                        .frame(height: 8)
-
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(viewModel.selectedSalary > viewModel.salaryCap ? Color.red : brandPurple)
-                        .frame(width: min(geo.size.width, geo.size.width * viewModel.salaryProgress), height: 8)
-                        .animation(.easeInOut(duration: 0.2), value: viewModel.salaryProgress)
+                Capsule().fill(.white.opacity(0.18))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(over ? Color.red : DuelStyle.lime)
+                            .frame(width: geo.size.width * min(1, max(0, progress)))
+                    }
+            }.frame(height: 6)
+            HStack {
+                Text("$\(viewModel.formatSalary(spent)) / $\(viewModel.formatSalary(viewModel.salaryCap))")
+                Spacer(minLength: 4)
+                if slots > 0 && !over {
+                    Text("$\(viewModel.formatSalary(remaining / slots)) avg / spot")
+                        .accessibilityLabel("\(remaining / slots) dollars per open spot")
                 }
             }
-            .frame(height: 8)
-
-            HStack {
-                Text("$\(viewModel.formatSalary(viewModel.salaryRemaining)) remaining")
-                    .font(.caption)
-                    .foregroundStyle(viewModel.salaryRemaining < 0 ? .red : .secondary)
-                Spacer()
-                // Green once the lineup is full and under the cap, red until
-                // then — a single game shows 5 chips at a time for 6 spots.
-                let lineupReady = viewModel.selectedPlayers.count == viewModel.lineupSize
-                    && viewModel.selectedSalary <= viewModel.salaryCap
-                Text("\(viewModel.selectedPlayers.count)/\(viewModel.lineupSize) players")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(lineupReady ? Color.green : Color.red)
-            }
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.85))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color(.systemBackground))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(DuelHeroBackground())
     }
 
     // MARK: - Lineup Slots
@@ -401,9 +396,8 @@ struct DFSLineupBuilderView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
-        .background(Color(.systemBackground))
+        .background(Color.card)
     }
 
     /// Unique positions from the current player pool, in a logical order.
@@ -455,10 +449,13 @@ struct DFSLineupBuilderView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .background(isActive ? brandPurple : Color(.systemGray5))
-                .foregroundStyle(isActive ? .white : .primary)
+                .background(isActive ? DuelStyle.ink : Color.chip)
+                .foregroundStyle(isActive ? DuelStyle.lime : .primary)
                 .clipShape(Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 
     // MARK: - Game Filters
@@ -472,9 +469,8 @@ struct DFSLineupBuilderView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 6)
         }
-        .background(Color(.systemBackground))
+        .background(Color.card)
     }
 
     private func gameFilterChip(label: String, gameID: String?) -> some View {
@@ -484,17 +480,20 @@ struct DFSLineupBuilderView: View {
             viewModel.selectedGameFilter = gameID
         } label: {
             Text(label)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.caption.weight(.bold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(isActive ? brandPurple.opacity(0.15) : Color.chip)
-                .foregroundStyle(isActive ? brandPurple : .secondary)
+                .foregroundStyle(isActive ? DuelStyle.purple : .secondary)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(isActive ? brandPurple : Color.clear, lineWidth: 1.5)
                 )
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 
     // MARK: - Player List
@@ -629,11 +628,11 @@ struct DFSLineupBuilderView: View {
                     // Stats
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("$\(viewModel.formatSalary(player.salary))")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
+                            .font(.duelScore(.subheadline))
                             .foregroundStyle(.primary)
                         Text("\(viewModel.averagePlayerPoints[player.id].map { String(format: "%.1f", $0) } ?? "—") \(DFSBasketballSeason.sports.contains(viewModel.sport) ? "SZN AVG" : "AVG")")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(brandPurple)
+                            .foregroundStyle(DuelStyle.purple)
                             .accessibilityLabel(viewModel.averagePlayerPoints[player.id].map {
                                 String(format: DFSBasketballSeason.sports.contains(viewModel.sport)
                                     ? "This season average %.1f fantasy points per game" : "Average %.1f fantasy points per game", $0)
@@ -768,11 +767,11 @@ struct DFSLineupBuilderView: View {
                 }())
                     .font(.headline)
                     .opacity(isSubmitting ? 0 : 1)
-                    .overlay { if isSubmitting { ProgressView().tint(.white) } }
+                    .overlay { if isSubmitting { ProgressView().tint(DuelStyle.ink) } }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(viewModel.canSubmitLineup ? brandPurple : Color(.systemGray4))
-                    .foregroundStyle(.white)
+                    .background(viewModel.canSubmitLineup ? DuelStyle.lime : Color.chip)
+                    .foregroundStyle(viewModel.canSubmitLineup ? DuelStyle.ink : .secondary)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .disabled(!viewModel.canSubmitLineup || isSubmitting)

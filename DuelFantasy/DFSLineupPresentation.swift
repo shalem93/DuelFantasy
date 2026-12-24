@@ -136,7 +136,7 @@ struct DFSScoreMetric: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title.uppercased()).font(.caption2.weight(.bold)).tracking(1).foregroundStyle(.white.opacity(0.65))
                 .lineLimit(1).minimumScaleFactor(0.7)
-            Text(value).font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(color)
+            Text(value).font(.duelScore(.title2)).foregroundStyle(color)
                 .lineLimit(1).minimumScaleFactor(0.65)
             Text(detail).font(.caption2).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
         }.frame(maxWidth: .infinity, alignment: .leading)

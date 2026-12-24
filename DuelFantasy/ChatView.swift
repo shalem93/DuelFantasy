@@ -322,10 +322,10 @@ struct ChatListView: View {
                             title: "All Chat",
                             subtitle: "Everyone in DuelFantasy",
                             showUnreadDot: hasUnread(leagueId: nil),
-                            leagueId: nil
+                            leagueId: .some(nil)
                         )
                     }
-                    .listRowBackground(DuelStyle.purple.opacity(0.08))
+                    .listRowBackground(DuelHeroBackground())
                 }
 
                 // Direct Messages
@@ -353,8 +353,8 @@ struct ChatListView: View {
                             }
                         }
                     } header: {
-                        Text("Direct Messages")
-                            .font(.caption.weight(.bold))
+                        Text("DIRECT MESSAGES")
+                            .font(.duelDisplay(20, relativeTo: .headline))
                             .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
@@ -376,8 +376,8 @@ struct ChatListView: View {
                             }
                         }
                     } header: {
-                        Text("League Chats")
-                            .font(.caption.weight(.bold))
+                        Text("LEAGUE CHATS")
+                            .font(.duelDisplay(20, relativeTo: .headline))
                             .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
@@ -404,8 +404,8 @@ struct ChatListView: View {
                             }
                         }
                     } header: {
-                        Text("Group Chats")
-                            .font(.caption.weight(.bold))
+                        Text("GROUP CHATS")
+                            .font(.duelDisplay(20, relativeTo: .headline))
                             .foregroundStyle(DuelStyle.purple)
                             .textCase(nil)
                     }
@@ -416,6 +416,7 @@ struct ChatListView: View {
             .scrollContentBackground(.hidden)
             .background(DuelStyle.page)
             .navigationTitle("Messages")
+            .toolbar { ToolbarItem(placement: .principal) { DuelMasthead(title: "Messages") } }
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Find a friend or league")
             .overlay {
@@ -679,31 +680,36 @@ struct ChatListView: View {
             let sender = mine ? "You" : latest.username
             return "\(sender): \(body)"
         }()
+        let featured = leagueId.map { $0 == nil } ?? false
         return HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: 44, height: 44)
-                .background(iconColor.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+            if icon == "person.fill" {
+                DuelAvatar(name: title)
+            } else {
+                Image(systemName: icon)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(featured ? DuelStyle.ink : iconColor)
+                    .frame(width: 44, height: 44)
+                    .background(featured ? DuelStyle.lime : iconColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
-                        .font(.subheadline.weight(.bold))
+                        .font(.headline.weight(.heavy)).fontWidth(.condensed)
+                        .foregroundStyle(featured ? Color.white : .primary)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if let latest {
                         Text(previewTime(latest.createdAt))
                             .font(.caption2)
-                            .foregroundStyle(showUnreadDot ? brandPurple : .secondary)
+                            .foregroundStyle(featured ? DuelStyle.lime : (showUnreadDot ? DuelStyle.purple : .secondary))
                     }
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Text(preview)
                         .font(.subheadline)
-                        .foregroundStyle(showUnreadDot ? .primary : .secondary)
-                        .lineLimit(1)
+                        .foregroundStyle(featured ? Color.white.opacity(0.83) : (showUnreadDot ? .primary : .secondary))
+                        .lineLimit(showUnreadDot ? 2 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let count = unreadCount, count > 0 {
                         Text(count > 99 ? "99+" : "\(count)")
@@ -723,7 +729,7 @@ struct ChatListView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, featured ? 14 : 8)
     }
 
     private func sportIcon(_ sport: String) -> String {

@@ -324,7 +324,7 @@ struct DFSPastStandingsView: View {
                 Text(result.loggedAt.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption2).foregroundStyle(.white.opacity(0.7))
             }
-            Text(correctedTitle).font(.title3.weight(.heavy)).foregroundStyle(.white)
+            Text(correctedTitle).font(.duelDisplay(26)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             let metricLayout = textSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))

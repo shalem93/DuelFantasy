@@ -19,15 +19,15 @@ struct DFSUpcomingContestsView: View {
                     let posted = slates.filter { $0.day == day }
                     VStack(alignment: .leading, spacing: 10) {
                         Text(DFSSlateDateScope.label(day, template: "EEEE MMM d"))
-                            .font(.headline).foregroundStyle(.secondary)
+                            .font(.duelDisplay(23)).foregroundStyle(.primary)
                         if let prepared = catalog.slate(sport: source.sport, day: day, now: clock) {
                             NavigationLink {
                                 DFSUpcomingSlateView(source: source, day: day, prepared: prepared, catalog: catalog)
                             } label: {
                                 VStack(alignment: .leading, spacing: 14) {
                                     HStack(spacing: 12) {
-                                        Image(systemName: "sportscourt.fill")
-                                            .font(.title3).foregroundStyle(DuelStyle.purple)
+                                        DuelSportIcon(sport: source.sport)
+                                            .font(.title2)
                                             .frame(width: 46, height: 46)
                                             .background(DuelStyle.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                                         VStack(alignment: .leading, spacing: 4) {

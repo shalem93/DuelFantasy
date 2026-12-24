@@ -30,8 +30,8 @@ struct DFSPrivateContestsSection: View {
                     Image(systemName: "person.2.fill").font(.title3).foregroundStyle(DuelStyle.purple)
                         .frame(width: 42, height: 42).background(DuelStyle.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Private contests").font(.subheadline.weight(.bold))
-                        Text("A field of your own. Friends only.").font(.caption).foregroundStyle(.secondary)
+                        Text("Private contests").font(.headline.weight(.heavy)).fontWidth(.condensed)
+                        Text("Invite friends or join with a code.").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }

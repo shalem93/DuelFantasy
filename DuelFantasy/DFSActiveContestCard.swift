@@ -45,17 +45,17 @@ struct DFSActiveContestCard: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
-                        Circle().fill(snapshot.isLive ? Color.red : DuelStyle.purple).frame(width: 5, height: 5)
-                        Text(snapshot.status).font(.system(size: 9, weight: .heavy)).tracking(0.6)
+                        Circle().fill(snapshot.isLive ? DuelStyle.live : DuelStyle.purple).frame(width: 7, height: 7)
+                        Text(snapshot.status).font(.caption2.weight(.black)).foregroundStyle(snapshot.isLive ? DuelStyle.live : DuelStyle.purple)
                         Text("· \(snapshot.format) · #\(snapshot.lineupNumber)")
                             .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     }.lineLimit(1).minimumScaleFactor(0.8)
-                    Text(snapshot.title).font(.subheadline.weight(.bold)).lineLimit(2)
+                    Text(snapshot.title).font(.headline.weight(.heavy)).fontWidth(.condensed).lineLimit(2)
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(snapshot.score.map { String(format: "%.1f", $0) } ?? "—")
-                        .font(.title2.weight(.heavy).monospacedDigit())
+                        .font(.duelScore(.title2))
                     Text("FPTS").font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(.secondary)
                 }
                 Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary).padding(.top, 13)

@@ -12,7 +12,7 @@ struct DFSRemainingTimeMetric: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(total.unit == "holes" ? "HOLES LEFT" : "TIME LEFT").font(.caption2.weight(.bold)).tracking(1)
                 .foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(total.label).font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
+            Text(total.label).font(.duelScore(.title2)).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.65)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {

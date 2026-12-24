@@ -7,32 +7,15 @@ enum DuelStyle {
     static let purple = Color(light: Color(red: 0.43, green: 0.18, blue: 0.88),
                               dark: Color(red: 0.70, green: 0.54, blue: 1))
     static let violet = Color(red: 0.49, green: 0.25, blue: 0.96)
-    static let lime = Color(red: 0.81, green: 0.97, blue: 0.38)
-    static let ink = Color(red: 0.075, green: 0.065, blue: 0.14)
-    static let page = Color(light: Color(red: 0.96, green: 0.96, blue: 0.985),
-                            dark: Color(red: 0.055, green: 0.05, blue: 0.08))
-    static let border = Color.primary.opacity(0.08)
-}
-
-struct DuelHeroBackground: View {
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                LinearGradient(colors: [DuelStyle.ink, Color(red: 0.19, green: 0.11, blue: 0.34)],
-                               startPoint: .leading, endPoint: .trailing)
-                Path { path in
-                    for offset in stride(from: -100.0, through: Double(geometry.size.width) + 200, by: 48) {
-                        path.move(to: CGPoint(x: offset, y: 0))
-                        path.addLine(to: CGPoint(x: offset - 100, y: geometry.size.height))
-                    }
-                }.stroke(.white.opacity(0.035), lineWidth: 1)
-                Circle().stroke(DuelStyle.violet.opacity(0.35), lineWidth: 36)
-                    .frame(width: 180, height: 180)
-                    .position(x: geometry.size.width + 20, y: 16)
-            }
-        }
-        .accessibilityHidden(true)
-    }
+    static let lime = Color(red: 0.81, green: 1, blue: 0.27)
+    static let ink = Color(red: 0.061, green: 0.052, blue: 0.145)
+    static let page = Color(light: Color(red: 0.948, green: 0.951, blue: 0.977),
+                            dark: Color(red: 0.043, green: 0.043, blue: 0.078))
+    static let border = Color.primary.opacity(0.10)
+    static let live = Color(light: Color(red: 0.77, green: 0.08, blue: 0.20),
+                            dark: Color(red: 1, green: 0.40, blue: 0.44))
+    static let gain = Color(light: Color(red: 0.00, green: 0.43, blue: 0.29),
+                            dark: Color(red: 0.25, green: 0.86, blue: 0.61))
 }
 
 struct DuelEyebrow: View {
@@ -48,7 +31,7 @@ struct DuelSectionHeading: View {
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.title3.weight(.heavy))
+            Text(title.uppercased()).font(.duelDisplay(24)).accessibilityAddTraits(.isHeader)
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,56 +104,19 @@ struct PlayerFormCard: View {
     }
 }
 
-struct DuelPickemHero: View {
-    let name: String
-    let rr: Int
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                DuelEyebrow(text: "DuelFantasy / Pick’em", color: DuelStyle.lime)
-                Spacer(minLength: 4)
-                Image(systemName: "bolt.shield.fill").foregroundStyle(DuelStyle.lime)
-            }
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                : AnyLayout(HStackLayout(alignment: .bottom, spacing: 16))
-            layout {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Back your picks.")
-                        .font(.title.weight(.black)).fontWidth(.condensed)
-                    Text(name.isEmpty ? "Your next win starts here." : "Make your move, \(name).")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(2)
-                }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                    Text(rr.formatted()).font(.title.weight(.heavy).monospacedDigit()).foregroundStyle(DuelStyle.lime)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    Text("TOTAL RR").font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.7))
-                }.layoutPriority(1)
-            }
-            Text("Pick winners. Climb the rankings. No real money.")
-                .font(.caption).foregroundStyle(.white.opacity(0.7))
-        }
-        .foregroundStyle(.white).padding(20)
-        .background(DuelHeroBackground()).clipShape(RoundedRectangle(cornerRadius: 24))
-    }
-}
-
 struct DuelProfileHero<Avatar: View>: View {
     let name: String
-    var subtitle: String = "Your competitive identity"
+    var subtitle: String = "Player profile"
     let rr: Int
     let breakdown: [(String, Int)]
     @ViewBuilder var avatar: () -> Avatar
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            DuelEyebrow(text: "DuelFantasy / Player card", color: DuelStyle.lime)
+            DuelEyebrow(text: "Player card", color: DuelStyle.lime)
             HStack(spacing: 16) {
                 avatar()
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(name).font(.title2.weight(.heavy)).foregroundStyle(.white)
+                    Text(name).font(.title.weight(.black)).fontWidth(.condensed).foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.72))
                         .lineLimit(2)
@@ -178,7 +124,7 @@ struct DuelProfileHero<Avatar: View>: View {
                 Spacer(minLength: 0)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(rr.formatted()).font(.system(.largeTitle, design: .rounded, weight: .black).monospacedDigit())
+                Text(rr.formatted()).font(.duelScore(.largeTitle))
                     .foregroundStyle(DuelStyle.lime)
                 Text("TOTAL RR").font(.caption2.weight(.heavy)).tracking(1).foregroundStyle(.white.opacity(0.7))
                 Spacer(minLength: 0)
@@ -214,10 +160,10 @@ struct DuelSegmentedControl<Selection: Hashable>: View {
                     selection = option
                 } label: {
                     Text(title(option))
-                        .font(.caption.weight(.bold))
+                        .font(.subheadline.weight(.bold)).fontWidth(.condensed)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(selection == option ? DuelStyle.lime : Color.secondary)
-                        .background(selection == option ? DuelStyle.ink : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .foregroundStyle(selection == option ? Color.white : Color.secondary)
+                        .background(selection == option ? DuelStyle.logoPurple : .clear, in: RoundedRectangle(cornerRadius: 10))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

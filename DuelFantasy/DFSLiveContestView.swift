@@ -328,7 +328,7 @@ struct DFSLiveContestView: View {
 
             }
             Text(viewModel.tournament?.title ?? "")
-                .font(.title3.weight(.heavy)).foregroundStyle(.white)
+                .font(.duelDisplay(26)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if let tournament = viewModel.tournament, let game = viewModel.gameSummary(for: tournament) {

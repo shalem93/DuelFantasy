@@ -1,5 +1,13 @@
 import Foundation
 
+/// Optional display metadata from the same scoreboard as the scores.
+/// Pick identity and settlement still use the original team strings.
+struct PickemTeamIdentity {
+    let abbreviation: String?
+    let logo: String?
+    let color: String?
+}
+
 struct Match: Identifiable {
     let id: String
     let league: String
@@ -14,6 +22,8 @@ struct Match: Identifiable {
     /// Season records ("2-0"), shown under the team names on the pick card.
     var awayRecord: String? = nil
     var homeRecord: String? = nil
+    var awayIdentity: PickemTeamIdentity? = nil
+    var homeIdentity: PickemTeamIdentity? = nil
 
     var isLive: Bool { state == "in" }
     var isFinal: Bool { state == "post" }
@@ -44,6 +54,8 @@ struct GameFixture {
     let homeMoneyline: Double?
     var awayRecord: String? = nil
     var homeRecord: String? = nil
+    var awayIdentity: PickemTeamIdentity? = nil
+    var homeIdentity: PickemTeamIdentity? = nil
     /// Soccer 3-way draw price, when the odds source provides one.
     var drawMoneyline: Double? = nil
     /// Home-team point spread (e.g. -1.5) from ESPN's odds block.
@@ -339,7 +351,8 @@ struct CompositeMatchProvider: MatchProvider {
                         PickOption(team: quote.team, gainRR: quote.gainRR, lossRR: quote.lossRR)
                     },
                     awayRecord: fixture.awayRecord,
-                    homeRecord: fixture.homeRecord
+                    homeRecord: fixture.homeRecord,
+                    awayIdentity: fixture.awayIdentity, homeIdentity: fixture.homeIdentity
                 )
             }
 
@@ -552,6 +565,8 @@ struct ESPNTodayGameProvider: GameProvider {
                                 homeMoneyline: homeMoneyline,
                                 awayRecord: overallRecord(awayCompetitor.records),
                                 homeRecord: overallRecord(homeCompetitor.records),
+                                awayIdentity: awayCompetitor.team.identity,
+                                homeIdentity: homeCompetitor.team.identity,
                                 drawMoneyline: drawMoneyline,
                                 spreadHome: spreadHome,
                                 overUnder: overUnder
@@ -617,7 +632,8 @@ struct ESPNTodayGameProvider: GameProvider {
                     awayScore: fixture.awayScore, homeScore: fixture.homeScore,
                     awayWinPct: fixture.awayWinPct, homeWinPct: fixture.homeWinPct,
                     awayMoneyline: cached.away, homeMoneyline: cached.home,
-                    awayRecord: fixture.awayRecord, homeRecord: fixture.homeRecord
+                    awayRecord: fixture.awayRecord, homeRecord: fixture.homeRecord,
+                    awayIdentity: fixture.awayIdentity, homeIdentity: fixture.homeIdentity
                 )
             } else {
                 stillNeedsOdds.append((index, fixture))
@@ -727,6 +743,7 @@ struct ESPNTodayGameProvider: GameProvider {
                 awayMoneyline: f.awayMoneyline ?? fetch.awayML,
                 homeMoneyline: f.homeMoneyline ?? fetch.homeML,
                 awayRecord: f.awayRecord, homeRecord: f.homeRecord,
+                awayIdentity: f.awayIdentity, homeIdentity: f.homeIdentity,
                 drawMoneyline: f.drawMoneyline ?? fetch.drawML,
                 spreadHome: f.spreadHome ?? fetch.spreadHome,
                 overUnder: f.overUnder ?? fetch.overUnder,
@@ -3161,6 +3178,12 @@ private struct ESPNRecord: Codable {
 }
 
 private struct ESPNCompetitorTeam: Codable {
+    let abbreviation: String?
+    let logo: String?
+    let color: String?
+    var identity: PickemTeamIdentity {
+        PickemTeamIdentity(abbreviation: abbreviation, logo: logo, color: color)
+    }
     let displayName: String
     /// ESPN team id — needed to grade team-total derived markets whose
     /// ids embed the team id ("...|ttot|22|17.5").
