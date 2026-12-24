@@ -26,7 +26,7 @@ struct PickemBoard {
 
 struct DuelPickemHero: View {
     let name: String
-    let rr: Int
+    let rr: Int?
     let record: String
     let winRate: String
     let streak: String
@@ -53,7 +53,7 @@ struct DuelPickemHero: View {
                     }
                     if textSize < .xxLarge { Spacer(minLength: 0) }
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(rr.formatted()).font(.duelScore(.title)).foregroundStyle(DuelStyle.lime)
+                        Text(rr?.formatted() ?? "—").font(.duelScore(.title)).foregroundStyle(DuelStyle.lime)
                         Text("RR").font(.caption.weight(.black))
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.caption2.weight(.black))

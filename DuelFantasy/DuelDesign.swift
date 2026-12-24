@@ -107,7 +107,7 @@ struct PlayerFormCard: View {
 struct DuelProfileHero<Avatar: View>: View {
     let name: String
     var subtitle: String = "Player profile"
-    let rr: Int
+    let rr: Int?
     let breakdown: [(String, Int)]
     @ViewBuilder var avatar: () -> Avatar
     var body: some View {
@@ -124,7 +124,7 @@ struct DuelProfileHero<Avatar: View>: View {
                 Spacer(minLength: 0)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(rr.formatted()).font(.duelScore(.largeTitle))
+                Text(rr?.formatted() ?? "—").font(.duelScore(.largeTitle))
                     .foregroundStyle(DuelStyle.lime)
                 Text("TOTAL RR").font(.caption2.weight(.heavy)).tracking(1).foregroundStyle(.white.opacity(0.7))
                 Spacer(minLength: 0)

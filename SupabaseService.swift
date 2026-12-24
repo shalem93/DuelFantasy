@@ -1922,6 +1922,7 @@ nonisolated final class SupabaseService {
             let chunk = Array(payloads[startIndex..<endIndex])
             try await requestNoResponse(url: url, method: "POST", body: chunk, bearerToken: accessToken, preferUpsert: true)
         }
+        NotificationCenter.default.post(name: .accountResultsChanged, object: nil)
     }
 
     /// Deletes all tournament result records for a given tournament ID.
@@ -1973,6 +1974,7 @@ nonisolated final class SupabaseService {
             }
         }
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(isSettled: true, totalEntries: totalEntries), bearerToken: accessToken)
+        NotificationCenter.default.post(name: .accountResultsChanged, object: nil)
     }
 
     /// Saves the bot field lineups to the tournament record so post-match settlement
@@ -2531,20 +2533,20 @@ nonisolated final class SupabaseService {
         return try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
     }
 
-    func syncProfileStats(userID: String, rrScore: Int, wins: Int, losses: Int, accessToken: String) async throws {
+    /// The database resolves the account from the bearer token, never an ID
+    /// supplied by a view. Results and all three totals share one snapshot.
+    func fetchAccountRR(accessToken: String) async throws -> AccountRRResponse {
+        try await request(url: SupabaseConfig.url.appending(path: "/rest/v1/rpc/my_rr_breakdown"),
+                          method: "POST", body: ["p_sync_profile": true, "p_include_history": true],
+                          bearerToken: accessToken)
+    }
+
+    // A partial client history must never overwrite the public RR mirror.
+    func syncProfileRecord(userID: String, wins: Int, losses: Int, accessToken: String) async throws {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/profiles"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "id", value: "eq.\(userID)")]
         guard let url = components?.url else { throw URLError(.badURL) }
-        struct Payload: Codable {
-            let rrScore: Int
-            let wins: Int
-            let losses: Int
-            enum CodingKeys: String, CodingKey {
-                case rrScore = "rr_score"
-                case wins, losses
-            }
-        }
-        try await requestNoResponse(url: url, method: "PATCH", body: Payload(rrScore: rrScore, wins: wins, losses: losses), bearerToken: accessToken)
+        try await requestNoResponse(url: url, method: "PATCH", body: ["wins": wins, "losses": losses], bearerToken: accessToken)
     }
 
     /// Permanently delete the calling user's account and all associated data.
@@ -2785,6 +2787,7 @@ nonisolated final class SupabaseService {
             url: url, method: "POST", body: [row], bearerToken: accessToken,
             preferHeader: "resolution=ignore-duplicates"
         )
+        NotificationCenter.default.post(name: .accountResultsChanged, object: nil)
     }
 
     /// Cross-user fantasy ledger rows for the leaderboard's Fantasy
@@ -3817,6 +3820,9 @@ nonisolated final class SupabaseService {
             bearerToken: accessToken,
             preferReturn: "representation"
         )
+        if !rows.isEmpty {
+            NotificationCenter.default.post(name: .accountResultsChanged, object: userID)
+        }
         return !rows.isEmpty
     }
 

@@ -4,6 +4,7 @@ struct AnalyticsView: View {
     let userID: String
     let accessToken: String
     var initialTab: Int = 0
+    var accountRR: AccountRRStore? = nil
 
     @State private var selectedTab: Int = 0
     @State private var selectedPickemSport: String = "All"
@@ -141,7 +142,13 @@ struct AnalyticsView: View {
     }
 
     private var dfsOnlyResults: [DFSTournamentResultRecord] {
-        dfsResults.filter { !isFantasyResult($0) }
+        let ids = accountRR?.completeResultIDs(for: userID)
+        return dfsResults.filter { result in
+            guard !isFantasyResult(result), !result.isBot, !result.tournamentID.contains("#group-") else { return false }
+            if let ids { return ids.contains(result.id.lowercased()) }
+            let tournament = dfsTournaments[result.tournamentID]
+            return tournament?.isSettled != false && (tournament?.lockTime ?? .distantPast) <= Date()
+        }
     }
 
     private var dfsBySport: [String: [DFSTournamentResultRecord]] {
@@ -277,8 +284,9 @@ struct AnalyticsView: View {
 
     private var dfsSummaryCard: some View {
         let results = filteredDFS
-        let contests = results.count
-        let rrDelta = results.reduce(0) { $0 + recalculatedDFSRR($1) }
+        let summary = selectedDFSSport == "All" ? accountRR?.snapshot(for: userID) : nil
+        let contests = summary?.dfs_count ?? results.count
+        let rrDelta = summary?.dfs ?? results.reduce(0) { $0 + recalculatedDFSRR($1) }
         let avgFinish: String = {
             guard !results.isEmpty else { return "-" }
             let avgRank = Double(results.reduce(0) { $0 + $1.rank }) / Double(results.count)

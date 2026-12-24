@@ -126,6 +126,7 @@ struct DFSContestView: View {
     @Bindable var ncaamViewModel: DFSViewModel
     @Bindable var wnbaViewModel: DFSViewModel
     @Bindable var nascarViewModel: DFSViewModel
+    var refreshResults: (Bool) async -> Void
     /// ADMIN ONLY. Permanently delete a past contest and claw back its RR.
     var onDeletePastContest: (String) -> Void
     /// ADMIN ONLY. Re-grade a past contest (regen bots + re-score) instead of deleting.
@@ -510,27 +511,7 @@ struct DFSContestView: View {
                 vm.loadCachedPrivateContests()
             }
 
-            // Shared cross-sport history fetch: ONE call to Postgres for
-            // user_history + ONE for tournament metadata, dispatched into
-            // each VM's `applyServerHistory`. Previously this did an NBA-
-            // only sync and then `propagateHistory(from: viewModel)` —
-            // which overwrote each VM's `dfsHistoryData` with NBA's blob,
-            // wiping any UCL/UFC rows that the launch shared sync had just
-            // ingested. By the time the user got to My Contests, UCL was
-            // gone and only reappeared after the next sync cycle re-pulled
-            // it from the server. The shared fetch keeps every sport's
-            // rows intact in their respective VMs.
-            let allVMs: [DFSViewModel] = [
-                viewModel, nhlViewModel, mlbViewModel, pgaViewModel,
-                eplViewModel, uclViewModel, wcViewModel,
-                ufcViewModel, nflViewModel, cfbViewModel,
-                ncaamViewModel, wnbaViewModel, nascarViewModel
-            ]
-            if let userID = viewModel.userID, let token = viewModel.accessToken {
-                await DFSViewModel.syncAllSportsHistoryFromServer(
-                    vms: allVMs, userID: userID, accessToken: token
-                )
-            }
+            await refreshResults(false)
 
             // SERIAL, not parallel: concurrent pipelines all run their CPU
             // on the SAME main actor — "parallel" just interleaved every
@@ -3369,9 +3350,7 @@ struct DFSContestView: View {
                 await vm.checkAndSettleUnsettledTournaments()
             }
             guard !Task.isCancelled, auth.userID == viewer else { return }
-            if let userID = auth.userID, let token = auth.accessToken {
-                await DFSViewModel.syncAllSportsHistoryFromServer(vms: allVMs, userID: userID, accessToken: token)
-            }
+            await refreshResults(true)
             await loadPreviousInProgressEntries()
         }
     }

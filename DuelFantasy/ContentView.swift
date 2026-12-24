@@ -251,7 +251,7 @@ private struct SettledSyncModifier: ViewModifier {
 /// Settled-set write-back for the DFS view models that SettledSyncModifier
 /// doesn't cover (epl, ucl, wc, ufc, nfl, cfb, ncaam, wnba). ONLY the settled
 /// set — NOT history. History write-back from these VMs caused a clobber storm
-/// (syncHistoryData is a plain overwrite and applyServerHistory prunes), so
+/// (syncHistoryData is a plain overwrite and the account refresh replaces history), so
 /// history persists via the cross-sport merge instead. But the settled set is
 /// tiny and effectively append-only, and it's the durable half of
 /// `isTournamentFinished`. Without this, a self-healed WNBA/NCAAM contest's
@@ -287,7 +287,7 @@ private struct ExtraSettledSyncModifier: ViewModifier {
 /// so fantasy entry fees (up to 250 RR per pool) don't dominate a fresh
 /// bankroll. Server-side: profiles.rr_score default must match, and
 /// existing rows were bumped +2000 in the same migration.
-let rrBaselineScore = 3000
+nonisolated let rrBaselineScore = 3000
 
 struct ContentView: View {
     @EnvironmentObject private var auth: AuthViewModel
@@ -297,21 +297,7 @@ struct ContentView: View {
     private var avatarStore: ProfileAvatarStore { auth.profileAvatars }
     @AppStorage("odds_api_key") private var oddsAPIKey: String = AppSecrets.defaultOddsAPIKey
     @AppStorage("rr_score") private var rrScore: Int = rrBaselineScore
-    // Last fully-synced total RR, shown instantly on launch so the number is
-    // stable from the first frame instead of climbing as async sources load.
-    @AppStorage("last_stable_rr") private var lastStableRR: Int = rrBaselineScore
-    @State private var rrSyncReady = false
-    // Last DFS-RR delta from AFTER the launch settle completed (the correct,
-    // fully-loaded value — e.g. with both WC lineups). Shown on the DFS pill
-    // instantly so the home screen reads the right number from the first frame
-    // instead of the under-counted live value that takes ~15s to re-derive on a
-    // flaky connection. Int.min = no snapshot yet (fall back to live).
-    @AppStorage("last_stable_dfs_rr") private var lastStableDfsRR: Int = Int.min
-    @State private var dfsSettleReady = false
-    // Fire the token-change fallback history sync at most once. The token
-    // thrashes (refreshes repeatedly), and re-spawning the cross-sport sync on
-    // every change flooded the network and starved the real sync.
-    @State private var didFireTokenHistorySync = false
+    @State private var accountRR = AccountRRStore()
     @AppStorage("wins") private var wins: Int = 0
     @AppStorage("losses") private var losses: Int = 0
     // File-backed so the encoded history blob can grow past the 4 MB
@@ -558,12 +544,6 @@ struct ContentView: View {
     @State private var isSearchingFriends: Bool = false
     @State private var lastLeaderboardLoad: Date = .distantPast
     @State private var isRunningLeaderboardLoad: Bool = false
-    @State private var hasPerformedInitialSync: Bool = false
-    @State private var needsRRRecompute: Bool = false
-    // Persisted (not @State): the home-screen "Pick'em +N" pill reads this,
-    // and it used to sit at +0 from launch until the first successful
-    // settled-picks fetch — or indefinitely during a server outage.
-    @AppStorage("serverPickemRRDelta") private var serverPickemRRDelta: Int = 0
 
     @State private var profilePage: ProfilePage = .overview
     @State private var profileHistoryCategory: ProfileHistoryCategory = .all
@@ -618,153 +598,28 @@ struct ContentView: View {
         return Int((Double(wins) / Double(total)) * 100.0)
     }
 
-    /// Pick'em RR delta: computed from server settled picks (set during loadLeaderboardAndFriends)
-    private var pickemRRDelta: Int {
-        serverPickemRRDelta
-    }
+    private var balance: AccountRR? { accountRR.snapshot(for: auth.userID) }
 
-    /// DFS RR delta: sum of stored rrDelta values from local DFS history,
-    /// merged across all sport view models and deduplicated by canonical
-    /// owner. Previously this only summed `dfsViewModel.dfsHistory` (NBA's
-    /// history), so Pick'em screen showed e.g. "+366" while the Contests
-    /// page (which already merges all sports) showed "+501". The mismatch
-    /// was the difference between NBA-only and full cross-sport totals.
-    /// Memo for `dfsRRDelta`: 13 VMs × up to `historyRowCap` rows with a regex
-    /// per row is too much to redo on every body evaluation of the pill.
-    private final class DFSRRMemo { var key: [Int] = []; var value: Int = 0; var primed = false }
-    @State private var dfsRRMemo = DFSRRMemo()
-
-    private var dfsRRDelta: Int {
-        let sources: [DFSViewModel] = [
-            dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-            eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-            ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-            ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-        ]
-        let key = sources.map(\.dfsHistoryVersion)
-        if dfsRRMemo.primed && dfsRRMemo.key == key { return dfsRRMemo.value }
-        let value = computeDFSRRDelta()
-        dfsRRMemo.key = key; dfsRRMemo.value = value; dfsRRMemo.primed = true
-        return value
-    }
-
-    private func computeDFSRRDelta() -> Int {
-        let sources: [DFSViewModel] = [
-            dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-            eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-            ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-            ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-        ]
-        func canonicalVM(for tid: String) -> DFSViewModel? {
-            if tid.hasPrefix("pga-") { return pgaDFSViewModel }
-            if tid.hasPrefix("nascar-") { return nascarDFSViewModel }
-            if tid.hasPrefix("nhl-") { return nhlDFSViewModel }
-            if tid.hasPrefix("ncaam-") { return ncaamDFSViewModel }
-            if tid.hasPrefix("wnba-") { return wnbaDFSViewModel }
-            if tid.hasPrefix("mlb-") { return mlbDFSViewModel }
-            if tid.hasPrefix("epl-") { return eplDFSViewModel }
-            if tid.hasPrefix("ucl-") { return uclDFSViewModel }
-            if tid.hasPrefix("wc-")  { return wcDFSViewModel  }
-            if tid.hasPrefix("ufc-") { return ufcDFSViewModel }
-            if tid.hasPrefix("nfl-") { return nflDFSViewModel }
-            if tid.hasPrefix("cfb-") { return cfbDFSViewModel }
-            if tid.hasPrefix("nba-") { return dfsViewModel    }
-            return nil
-        }
-        // Mirror `unifiedMyContestsContent`'s dedup key (DFSContestView.swift):
-        //   • SG tid → `<sport>-sg-<gameID>-<entryCount>#<ln>` (date stripped)
-        //   • Otherwise → full `<tid>#<ln>`
-        // Without this, home-screen DFS total drifts from My Contests because
-        // the old slate-identity collapse rolled H2H/5-Man/2000-person into
-        // one row by largest size, dropping the small-contest RR deltas
-        // (e.g. a -10 5-Man) from the home-screen accumulator.
-        var byKey: [String: DFSResult] = [:]
-        for vm in sources {
-            for result in vm.dfsHistory {
-                let tid = result.tournamentId ?? result.id.uuidString
-                if let owner = canonicalVM(for: tid), owner !== vm {
-                    continue
-                }
-                let ln = result.lineupNumber ?? 1
-                let key: String = {
-                    var stripped = tid
-                    if let range = stripped.range(of: #"-i\d+$"#, options: .regularExpression) {
-                        stripped.removeSubrange(range)
-                    }
-                    if let sgRange = stripped.range(of: "-sg-"),
-                       let firstDash = stripped.firstIndex(of: "-") {
-                        let sport = String(stripped[..<firstDash])
-                        let afterSG = String(stripped[sgRange.upperBound...])
-                        return "\(sport)-sg-\(afterSG)#\(ln)"
-                    }
-                    return "\(stripped)#\(ln)"
-                }()
-                if byKey[key] == nil {
-                    byKey[key] = result
-                }
+    /// Both headers and the public profile are derived on the server. The
+    /// history is published once, after all entries have been validated.
+    private func refreshResults(_ force: Bool = false) async {
+        guard let owner = auth.userID, let token = auth.accessToken else { return }
+        await accountRR.refresh(owner: owner, token: token, force: force, activeUser: { auth.userID }) { rows, summary in
+            let finalIDs = Set(rows.compactMap(\.tournamentId))
+            let removed = DFSViewModel.adminDeletedTournamentIDs
+            for tid in finalIDs.intersection(DFSViewModel.excludedTournamentIDs).subtracting(removed) {
+                DFSViewModel.unexcludeTournament(tid)
             }
+            let history = rows.filter { !removed.contains($0.tournamentId ?? "") }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(history) else { return }
+            syncHistoryData(data)
+            let settled = allDFSViewModels.reduce(into: finalIDs) { $0.formUnion($1.settledTournaments) }
+            if let flags = try? encoder.encode(settled.sorted()) { syncSettledData(flags) }
+            for vm in allDFSViewModels { vm.restoreLatestResult() }
+            syncRRScore(summary.total)
         }
-        return byKey.values.reduce(0) { $0 + $1.rrDelta }
-    }
-
-    /// Displayed total RR — always derived from components so the pills add up.
-    /// This avoids drift from incremental rrScore += delta between syncs.
-    private var displayedRR: Int {
-        rrBaselineScore + pickemRRDelta + dfsRRDelta + fantasyRRDelta
-    }
-
-    /// DFS-RR delta shown on the home pill. Before the launch settle finishes
-    /// (which re-derives slow-to-load rows like a 2nd WC lineup over a flaky
-    /// connection), show the post-settle snapshot from last session so the
-    /// number is correct from the first frame; switch to live once settled.
-    private var shownDfsRR: Int {
-        // Live, always. Every VM gets the on-disk history blob synchronously in
-        // syncAuthToViewModel, so this is right from the first frame — the same
-        // derivation My Contests shows. The old "disk snapshot until the launch
-        // settle sweep finishes" gate showed last session's number for minutes
-        // and never picked up a re-grade done before the sweep completed.
-        dfsRRDelta
-    }
-
-    /// Diagnostic: dump the per-sport row breakdown + the WC/PGA rows in detail
-    /// so we can DIFF the home vs My Contests state and see exactly which rows
-    /// only appear on one screen.
-    func logRRBreakdown(_ context: String) {
-        let vms: [(String, DFSViewModel)] = [
-            ("nba", dfsViewModel), ("nhl", nhlDFSViewModel), ("mlb", mlbDFSViewModel),
-            ("pga", pgaDFSViewModel), ("epl", eplDFSViewModel), ("ucl", uclDFSViewModel),
-            ("wc", wcDFSViewModel), ("ufc", ufcDFSViewModel), ("nfl", nflDFSViewModel),
-            ("cfb", cfbDFSViewModel), ("ncaam", ncaamDFSViewModel), ("wnba", wnbaDFSViewModel),
-            ("nascar", nascarDFSViewModel)
-        ]
-        print("=== [RR-DEBUG \(context)] dfsRRDelta=\(dfsRRDelta) pickem=\(pickemRRDelta) displayed=\(displayedRR) ===")
-        for (name, vm) in vms {
-            let rows = vm.dfsHistory.filter { ($0.tournamentId ?? "").hasPrefix(name + "-") }
-            guard !rows.isEmpty else { continue }
-            let sum = rows.reduce(0) { $0 + $1.rrDelta }
-            print("  [\(name)] \(rows.count) rows, rrSum=\(sum)")
-            if name == "wc" || name == "pga" {
-                for r in rows {
-                    print("    tid=\(r.tournamentId ?? "?") ln=\(r.lineupNumber.map(String.init) ?? "nil") rr=\(r.rrDelta) pts=\(r.lineupPoints)")
-                }
-            }
-        }
-    }
-
-    /// The RR actually shown in the UI. `displayedRR` is recomputed live from
-    /// history that loads ASYNCHRONOUSLY on launch (pickem picks + 12 DFS VMs),
-    /// so before the first full sync completes it reads LOW (a sport's rows
-    /// aren't loaded yet) and visibly climbs as each source lands — the
-    /// "374 → 399 on entering My Contests" the user kept seeing. To present a
-    /// stable number from the first frame, we show the persisted last-stable RR
-    /// until `rrSyncReady`, then switch to the live value (and keep persisting
-    /// it). The persisted value is last session's fully-synced total, so the
-    /// home screen and My Contests agree immediately.
-    private var shownRR: Int {
-        // Total pill, consistent with the DFS pill: uses the post-settle DFS-RR
-        // snapshot until the live settle catches up. Server pushes still use the
-        // live `displayedRR`, so persistence stays accurate.
-        rrBaselineScore + pickemRRDelta + shownDfsRR + fantasyRRDelta
     }
 
     private var brandPurple: Color {
@@ -825,7 +680,7 @@ struct ContentView: View {
             }
     }
 
-    private var mainTabView: some View {
+    private var tabsWithInbox: some View {
         TabView(selection: $selectedTab) {
             pickemTab
                 .tabItem {
@@ -833,7 +688,7 @@ struct ContentView: View {
                 }
                 .tag(0)
 
-            DFSContestView(viewModel: dfsViewModel, nhlViewModel: nhlDFSViewModel, mlbViewModel: mlbDFSViewModel, pgaViewModel: pgaDFSViewModel, eplViewModel: eplDFSViewModel, uclViewModel: uclDFSViewModel, wcViewModel: wcDFSViewModel, ufcViewModel: ufcDFSViewModel, nflViewModel: nflDFSViewModel, cfbViewModel: cfbDFSViewModel, ncaamViewModel: ncaamDFSViewModel, wnbaViewModel: wnbaDFSViewModel, nascarViewModel: nascarDFSViewModel, onDeletePastContest: { tid in deletePastDFSContest(tournamentID: tid) }, onRegradePastContest: { tid in regradePastDFSContest(tournamentID: tid) }, onRescorePastContest: { tid in regradePastDFSContest(tournamentID: tid, keepField: true) })
+            DFSContestView(viewModel: dfsViewModel, nhlViewModel: nhlDFSViewModel, mlbViewModel: mlbDFSViewModel, pgaViewModel: pgaDFSViewModel, eplViewModel: eplDFSViewModel, uclViewModel: uclDFSViewModel, wcViewModel: wcDFSViewModel, ufcViewModel: ufcDFSViewModel, nflViewModel: nflDFSViewModel, cfbViewModel: cfbDFSViewModel, ncaamViewModel: ncaamDFSViewModel, wnbaViewModel: wnbaDFSViewModel, nascarViewModel: nascarDFSViewModel, refreshResults: refreshResults, onDeletePastContest: { tid in deletePastDFSContest(tournamentID: tid) }, onRegradePastContest: { tid in regradePastDFSContest(tournamentID: tid) }, onRescorePastContest: { tid in regradePastDFSContest(tournamentID: tid, keepField: true) })
                 .tabItem {
                     Label("DFS", systemImage: "trophy")
                 }
@@ -923,49 +778,29 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .socialInboxChanged).receive(on: DispatchQueue.main)) { _ in
             Task { await refreshInbox() }
         }
-        // Dedicated cross-sport history sync that fires whenever the access
-        // token resolves (including the initial mount when it's already
-        // loaded from keychain). The launch `.task` below can fire BEFORE
-        // auth is ready, and `.onChange(of: auth.accessToken)` doesn't fire
-        // if the token was already set at first render — so without this,
-        // UCL/UFC/etc. only loaded when the user navigated to DFS, which is
-        // exactly the symptom the user kept hitting.
-        // Keyed on the STABLE userID, NOT accessToken. The token thrashes
-        // (refreshes repeatedly), and keying on it cancelled the in-flight
-        // history sync before it could finish — so on the home screen the
-        // golf/past rows never loaded and the DFS RR read low until the DFS tab
-        // ran its own sync. userID is stable per session, so this fires once and
-        // runs to completion; the token is read at call time and 401s retry
-        // inside SupabaseService.
-        .task(id: auth.userID) {
-            guard let userID = auth.userID, let token = auth.accessToken else { return }
-            print("[DFS-SharedSync] task(id: userID) fired — userID=\(userID.prefix(8))…")
-            let allVMs: [DFSViewModel] = [
-                dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-                eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-                ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-                ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-            ]
-            await DFSViewModel.syncAllSportsHistoryFromServer(
-                vms: allVMs, userID: userID, accessToken: token,
-                onMergedHistory: { blob in
-                    syncHistoryData(blob)
-                }
-            )
-            // Full history is now loaded — switch the pill to the live value and
-            // snapshot it so the next launch shows the correct total immediately.
-            await MainActor.run {
-                rrSyncReady = true
-                lastStableRR = displayedRR
-                logRRBreakdown("HOME/shared-sync-done")
+    }
+
+    private var tabsWithAccount: some View {
+        tabsWithInbox
+        // Use a stable session key so a rotating token cannot restart the
+        // launch sync. Offline attempts leave the last good snapshot intact.
+        .task(id: inboxSession) {
+            guard inboxSession.canRefresh else { return }
+            await refreshResults()
+            if balance == nil && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                await refreshResults()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .accountResultsChanged)
+            .receive(on: DispatchQueue.main)
+            .filter { $0.object == nil || ($0.object as? String) == self.auth.userID }
+            .debounce(for: .milliseconds(750), scheduler: DispatchQueue.main)) { _ in
+                Task { await refreshResults(true) }
+            }
         .task {
             syncAuthToViewModel()
-            // Restore the Fantasy RR bucket at LAUNCH. The reconcile only
-            // ran from the Fantasy hub / Profile sync, so a clobbered
-            // fantasy_rr_delta stayed wrong on the home pill until the user
-            // happened to visit one of those tabs.
+            // Reconcile pending Fantasy payouts even if the user stays on Home.
             Task { @MainActor in
                 if bestBallViewModel.myLeagues.isEmpty {
                     await bestBallViewModel.loadMyLeagues()
@@ -993,45 +828,6 @@ struct ContentView: View {
                     }
                 }
             }
-            // Push corrected RR to server if v18 migration just fired.
-            if needsRRRecompute, let uid = auth.userID, let token = auth.accessToken {
-                needsRRRecompute = false
-                await pushCorrectedStats(userID: uid, accessToken: token)
-            }
-            // Cross-sport DFS history sync at LAUNCH so the Pick'em home
-            // "DFS +X" breakdown isn't missing UCL/UFC/WC/NFL/CFB until
-            // the user wanders into My Contests. All 10 fetches run in
-            // parallel and write to their OWN VM's `dfsHistoryData` — we
-            // deliberately skip the per-iteration `syncHistoryData` fan-out
-            // that was causing the "20-second ratcheting number" effect
-            // (each iteration broadcast a blob that overwrote others
-            // mid-sync, forcing N intermediate UI updates). The unified
-            // RR delta + Contests page already use a canonical-owner
-            // merge across all VMs, so each one keeping its own results
-            // is sufficient.
-            Task { @MainActor in
-                // MUST include ncaam + wnba. The merged blob this produces is
-                // written back as the source of truth (syncHistoryData), and the
-                // merge only contributes rows from the VMs passed here. Omitting
-                // the WNBA/NCAAM VMs meant a freshly self-healed WNBA Past Result
-                // (which lives only on the WNBA VM until it propagates) was
-                // dropped from the merged blob and overwritten — flipping the
-                // settled contest back to a LIVE 0.0 card.
-                let allVMs: [DFSViewModel] = [
-                    dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-                    eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-                    ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-                    ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-                ]
-                if let userID = auth.userID, let token = auth.accessToken {
-                    await DFSViewModel.syncAllSportsHistoryFromServer(
-                        vms: allVMs, userID: userID, accessToken: token,
-                        onMergedHistory: { blob in
-                            syncHistoryData(blob)
-                        }
-                    )
-                }
-            }
         }
         .onAppear {
             if draftName.isEmpty {
@@ -1044,17 +840,6 @@ struct ContentView: View {
                 dfsHistoryData = Data()
                 rrScore = rrBaselineScore
             }
-            if dfsSettlementVersion < 18 {
-                // v18: Hard correction — previous recompute counted pre-v14 settled
-                // picks from the server, inflating the score. Set the known-correct
-                // value and push to server. Double-counting bug is fixed, so
-                // incremental settlement will keep it accurate going forward.
-                dfsSettlementVersion = 18
-                rrScore = 1284
-                wins = 211
-                losses = 230
-                needsRRRecompute = true  // triggers server push
-            }
             if dfsSettlementVersion < 19 {
                 // v19: recovery from the "empty fetch wrote 0-0 to server"
                 // bug. Don't hard-code values — just clear the throttle so
@@ -1064,31 +849,14 @@ struct ContentView: View {
                 // it doesn't, the local 0-0 stays put (no further damage).
                 dfsSettlementVersion = 19
                 lastLeaderboardLoad = .distantPast
-                hasPerformedInitialSync = false
             }
             initDFSViewModels()
             restorePersistedPicks()
 
-            // Self-heal wins/losses AND Pick'em RR delta from local
-            // prediction history. If the server-overwrite bug zeroed the
-            // counters but `history_data` is still populated (i.e., Recent
-            // Results renders just fine but the stat tiles show 0-0 and
-            // the RR breakdown shows Pick'em +0), reconstruct everything
-            // from the local rrDelta column. Positive delta = win,
-            // negative = loss, sum = total Pick'em RR contribution.
-            if wins == 0 && losses == 0 && serverPickemRRDelta == 0 {
+            if wins == 0 && losses == 0 && lastUserID == auth.userID {
                 let restored = Self.deduplicatedHistory(from: historyData)
-                if !restored.isEmpty {
-                    let derivedWins = restored.filter { $0.rrDelta > 0 }.count
-                    let derivedLosses = restored.filter { $0.rrDelta < 0 }.count
-                    let derivedDelta = restored.reduce(0) { $0 + $1.rrDelta }
-                    if derivedWins + derivedLosses > 0 {
-                        print("[Pick'em] Self-heal: rebuilt from history — W=\(derivedWins), L=\(derivedLosses), RR delta=\(derivedDelta), from \(restored.count) records")
-                        wins = derivedWins
-                        losses = derivedLosses
-                        serverPickemRRDelta = derivedDelta
-                    }
-                }
+                wins = restored.filter { $0.rrDelta > 0 }.count
+                losses = restored.filter { $0.rrDelta < 0 }.count
             }
         }
         .onOpenURL { url in DeepLinkRouter.shared.handle(url) }
@@ -1117,6 +885,10 @@ struct ContentView: View {
                 Task { await reconcileCompletedPicks() }
             }
         }
+    }
+
+    private var mainTabView: some View {
+        tabsWithAccount
         // Pick'em settlement — loop runs every 60s in the foreground.
         // Previously 30s, but picks don't grade fast enough to matter and
         // every cycle hits Supabase for unresolved/active picks. Skipped
@@ -1166,6 +938,7 @@ struct ContentView: View {
             // as the user starts scrolling Pick'em, and thirteen sports'
             // settlement chunks saturated the main actor.
             try? await Task.sleep(nanoseconds: 8_000_000_000)
+            await pgaDFSViewModel.healPrematurePGASettlements()
             while !Task.isCancelled {
                 // Every sport's slate loads CONCURRENTLY, in parallel with the
                 // settle sweep below. Serial loads meant UFC/WNBA/NASCAR (last
@@ -1194,7 +967,7 @@ struct ContentView: View {
                 // handed the frame to ANOTHER settle instead of to SwiftUI
                 // (the unusable-at-launch scrolling). Serial with a small gap
                 // gives the UI real frames; total CPU is identical and the
-                // RR pill still snapshots after the full sweep either way.
+                // account refresh can run independently of this work.
                 for vm in [dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
                            eplDFSViewModel, uclDFSViewModel, wcDFSViewModel, ufcDFSViewModel,
                            nflDFSViewModel, cfbDFSViewModel, ncaamDFSViewModel, wnbaDFSViewModel,
@@ -1202,13 +975,9 @@ struct ContentView: View {
                     await vm.checkAndSettleUnsettledTournaments()
                     try? await Task.sleep(nanoseconds: 250_000_000)
                 }
-                await dfsViewModel.syncHistoryFromServer()
-                logRRBreakdown("HOME/launch-settle-done")
-                // Settle finished — this dfsRRDelta is the fully-loaded value.
-                // Snapshot it and switch the pill to live; next launch shows it
-                // instantly instead of the slow re-derive.
-                dfsSettleReady = true
-                lastStableDfsRR = dfsRRDelta
+                // Catch settlements made on other devices. The UI stays on
+                // its complete snapshot throughout the sport-by-sport sweep.
+                if scenePhase == .active { await refreshResults() }
 
                 await slateLoads
                 if dfsViewModel.tournament != nil && (!dfsViewModel.fieldEntries.isEmpty || !dfsViewModel.enteredTournamentIDs.isEmpty) {
@@ -1259,36 +1028,6 @@ struct ContentView: View {
                 Task {
                     await loadLeaderboardAndFriends(force: true)
                     syncAuthToViewModel()
-                }
-                // Auth just became available — fire the cross-sport DFS
-                // history sync now in case the launch `.task` ran before
-                // the token was set. Without this, UCL/UFC/etc. only loaded
-                // when the user navigated to My Contests (which triggered
-                // its own per-VM sync). The shared fetch hits Postgres
-                // exactly twice across all 10 sports, so re-firing is cheap.
-                Task { @MainActor in
-                    // Only ONCE — token churn must not re-spawn this (the
-                    // primary sync is the .task(id: userID) above).
-                    guard !didFireTokenHistorySync else { return }
-                    // Include ncaam + wnba (see the launch sync above) — the
-                    // merged blob overwrites the source of truth, so a VM left
-                    // out here has its rows erased.
-                    let allVMs: [DFSViewModel] = [
-                        dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-                        eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-                        ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-                        ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-                    ]
-                    if let userID = auth.userID, let token = auth.accessToken {
-                        didFireTokenHistorySync = true
-                        print("[DFS-SharedSync] auth.accessToken changed — firing shared sync (once)")
-                        await DFSViewModel.syncAllSportsHistoryFromServer(
-                            vms: allVMs, userID: userID, accessToken: token,
-                            onMergedHistory: { blob in
-                                syncHistoryData(blob)
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -1430,12 +1169,8 @@ struct ContentView: View {
     }
 
     private func initDFSViewModels() {
-        // One-time cleanup: deduplicate history data that may contain stale duplicates
-        // from previous settlement/sync bugs.
-        if !dfsHistoryData.isEmpty {
-            dfsHistoryData = dfsViewModel.encodedDFSHistoryFromRaw(dfsHistoryData)
-        }
-
+        // The getter deduplicates legacy rows. Leave a verified blob intact
+        // across launches so a matching response causes no view updates.
         dfsViewModel.dfsHistoryData = dfsHistoryData
         dfsViewModel.settledTournamentData = settledTournamentData
         dfsViewModel.rrScore = rrScore
@@ -1538,17 +1273,8 @@ struct ContentView: View {
         if soccerTiersViewModel.rrScore != value { soccerTiersViewModel.rrScore = value }
     }
 
-    /// Write-back path for the per-VM history observers. Each observed VM
-    /// holds a PARTIAL view of history (its own sport's rows after
-    /// applyServerHistory prunes), so broadcasting its blob verbatim as the
-    /// shared source of truth clobbered every other sport's rows — the
-    /// "Played climbs 136 → 277 one sport at a time, then snaps back"
-    /// oscillation: an MLB settle pass broadcast MLB's ~135-row blob, then
-    /// each sport's next sync re-contributed its rows incrementally until
-    /// the next partial broadcast. Absorb instead: union-by-key with the
-    /// incoming rows winning (they carry fresh settles), stable encoding,
-    /// no-op at the fixed point. Deliberate row REMOVAL still flows through
-    /// the direct syncHistoryData overwrite (canonical merge, admin delete).
+    /// A local settlement can carry a partial copy of history. Merge it by
+    /// entry. Only an account refresh or an admin action can remove rows.
     private func absorbHistoryBlob(_ value: Data) {
         guard value != dfsHistoryData else { return }
         func decode(_ data: Data) -> [DFSResult] {
@@ -1634,29 +1360,6 @@ struct ContentView: View {
         if soccerTiersViewModel.settledTournamentData != value { soccerTiersViewModel.settledTournamentData = value }
     }
 
-    /// Checks whether the current user has ANY server DFS results.
-    /// If the server returns zero results but local history has entries,
-    /// those entries are stale (from a previous account on the same device)
-    /// and are wiped. This avoids fetching with a large limit — a single
-    /// small request with limit=1 is enough to distinguish "new account" from
-    /// "returning account".
-    private func cleanStaleLocalDFSHistory() async {
-        guard let token = auth.accessToken, let userID = auth.userID else { return }
-        let localHistory = dfsViewModel.dfsHistory
-        guard !localHistory.isEmpty else { return }  // nothing to clean
-        do {
-            // Fetch just 1 result to check if this user has ANY server DFS history
-            let probe = try await SupabaseService.shared.fetchUserDFSHistory(userID: userID, limit: 1, accessToken: token)
-            if probe.isEmpty {
-                // Server has zero results for this user — wipe all local DFS data
-                syncHistoryData(Data())
-                syncSettledData(Data())
-            }
-        } catch {
-            print("[DFS] cleanStaleLocalDFSHistory failed: \(error.localizedDescription)")
-        }
-    }
-
     // MARK: - Pick'em Tab
 
     private var pickemTab: some View {
@@ -1665,9 +1368,9 @@ struct ContentView: View {
                 ScrollView {
                     let board = PickemBoard(matches: matches, pickIDs: picksByMatch.keys)
                     LazyVStack(spacing: 12, pinnedViews: [.sectionHeaders]) {
-                        DuelPickemHero(name: profileName, rr: shownRR, record: "\(wins)–\(losses)",
+                        DuelPickemHero(name: profileName, rr: balance?.total, record: "\(wins)–\(losses)",
                                        winRate: "\(winRate)%", streak: streakText,
-                                       breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)])
+                                       breakdown: balance?.breakdown ?? [])
                             .padding(.horizontal, 16)
                         Section {
                             matchesSection(board.games(for: selectedLeagueFilter))
@@ -1812,47 +1515,14 @@ struct ContentView: View {
                         }
                     }
                     await loadLeaderboardAndFriends()
-                    // This .task refires on EVERY Profile tab visit; the heavy
-                    // work below (stale-probe + full 13-sport history fetch +
-                    // settlement) was re-running each time — server load plus
-                    // minutes of visible RR/history churn after tab-hopping.
-                    // In-memory state is already current between passes, so
-                    // once per 3 minutes is plenty.
+                    // Avoid repeating reconciliation on every Profile tab visit.
                     guard Date().timeIntervalSince(lastProfileHeavySync) >= 180 else { return }
                     lastProfileHeavySync = Date()
-                    // Quick check: if this user has zero server DFS results but local
-                    // history has entries, wipe the stale data (from a previous account).
-                    await cleanStaleLocalDFSHistory()
+                    await refreshResults()
                     // Refresh the fantasy ledger + Tiers/Bracket result rows so
                     // the Fantasy Results card and the Fantasy RR bucket are
                     // current even if the user never opened the Fantasy tab.
                     await bestBallViewModel.loadMyLeagues()
-                    // Sync DFS history from server for EVERY sport. Run in
-                    // parallel so the user sees one update instead of the RR
-                    // number ratcheting through 10 intermediate states. Each
-                    // VM only fetches results matching its own sport prefix
-                    // and writes to its own `dfsHistoryData` — the unified
-                    // RR + Contests page already merge across VMs via the
-                    // canonical-owner filter, so we don't need to fan the
-                    // updated blob back to every other VM during the sync.
-                    // Include ncaam + wnba: this merge writes the FileBlob via
-                    // syncHistoryData, so it must carry the WNBA/NCAAM VMs or it
-                    // can never capture their freshly-settled rows into the shared
-                    // blob (and the contest cards keep flashing in/out).
-                    let allDFSVMs: [DFSViewModel] = [
-                        dfsViewModel, nhlDFSViewModel, mlbDFSViewModel, pgaDFSViewModel,
-                        eplDFSViewModel, uclDFSViewModel, wcDFSViewModel,
-                        ufcDFSViewModel, nflDFSViewModel, cfbDFSViewModel,
-                        ncaamDFSViewModel, wnbaDFSViewModel, nascarDFSViewModel
-                    ]
-                    if let userID = auth.userID, let token = auth.accessToken {
-                        await DFSViewModel.syncAllSportsHistoryFromServer(
-                            vms: allDFSVMs, userID: userID, accessToken: token,
-                            onMergedHistory: { blob in
-                                syncHistoryData(blob)
-                            }
-                        )
-                    }
                     // Also run settlement so stale active picks get resolved
                     if Date().timeIntervalSince(lastGlobalSettlement) >= 60 {
                         await reconcileAllPicks()
@@ -1871,8 +1541,8 @@ struct ContentView: View {
     private var profileOverview: some View {
         VStack(spacing: 16) {
             DuelProfileHero(name: profileName.isEmpty ? "Player" : profileName,
-                            subtitle: auth.userEmail, rr: shownRR,
-                            breakdown: [("Pick’em", pickemRRDelta), ("DFS", shownDfsRR), ("Fantasy", fantasyRRDelta)]) {
+                            subtitle: auth.userEmail, rr: balance?.total,
+                            breakdown: balance?.breakdown ?? []) {
                 PhotosPicker(selection: $avatarPickerItem, matching: .images) {
                     ZStack {
                         if let url = avatarStore.url(for: auth.userID) {
@@ -1955,7 +1625,7 @@ struct ContentView: View {
 
             // Analytics
             NavigationLink {
-                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
+                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", accountRR: accountRR)
             } label: {
                 HStack {
                     Image(systemName: "chart.line.uptrend.xyaxis")
@@ -2080,7 +1750,7 @@ struct ContentView: View {
 
                         if predictionHistory.count > 3 {
                             NavigationLink {
-                                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "")
+                                AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", accountRR: accountRR)
                             } label: {
                                 ProfileMoreLabel(title: "View all picks")
                             }
@@ -2141,7 +1811,7 @@ struct ContentView: View {
 
                     if dfsViewModel.dfsHistory.count > 3 {
                         NavigationLink {
-                            AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 1)
+                            AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 1, accountRR: accountRR)
                         } label: {
                             ProfileMoreLabel(title: "View all DFS results")
                         }
@@ -2190,7 +1860,7 @@ struct ContentView: View {
                 }
                 if !myBestBallRows.isEmpty || !mySurvivorRows.isEmpty || !bestBallViewModel.fantasyPastRows.isEmpty {
                     NavigationLink {
-                        AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 2)
+                        AnalyticsView(userID: auth.userID ?? "", accessToken: auth.accessToken ?? "", initialTab: 2, accountRR: accountRR)
                     } label: { ProfileMoreLabel(title: "View all fantasy results") }
                 }
             }
@@ -3254,7 +2924,6 @@ struct ContentView: View {
         let delta = isPush ? 0 : (didWin ? gainRR : -lossRR)
 
         rrScore += delta
-        serverPickemRRDelta += delta
         if !isPush {
             if didWin {
                 wins += 1
@@ -3307,15 +2976,14 @@ struct ContentView: View {
 
         // Sync updated stats and settled pick to Supabase with retry
         if let uid = auth.userID, let token = auth.accessToken {
-            let currentRR = displayedRR
             let currentWins = wins
             let currentLosses = losses
             let result = isPush ? "expired" : (didWin ? "win" : "loss")
             Task {
                 for attempt in 1...3 {
                     do {
-                        async let statsSync: () = SupabaseService.shared.syncProfileStats(
-                            userID: uid, rrScore: currentRR, wins: currentWins, losses: currentLosses, accessToken: token
+                        async let statsSync: () = SupabaseService.shared.syncProfileRecord(
+                            userID: uid, wins: currentWins, losses: currentLosses, accessToken: token
                         )
                         async let pickSettle: Bool = SupabaseService.shared.settlePick(
                             userID: uid, matchID: matchID,
@@ -3527,7 +3195,6 @@ struct ContentView: View {
 
             if job.userID == auth.userID, !resolvedMatches.contains(job.matchID) {
                 rrScore += job.rrDelta
-                serverPickemRRDelta += job.rrDelta
                 if !isPush {
                     if job.didWin { wins += 1 } else { losses += 1 }
                 }
@@ -3564,8 +3231,8 @@ struct ContentView: View {
                 for (userID, deltas) in userDeltas {
                     if userID == auth.userID {
                         group.addTask { @Sendable in
-                            try? await SupabaseService.shared.syncProfileStats(
-                                userID: userID, rrScore: self.displayedRR, wins: self.wins, losses: self.losses,
+                            try? await SupabaseService.shared.syncProfileRecord(
+                                userID: userID, wins: self.wins, losses: self.losses,
                                 accessToken: token
                             )
                         }
@@ -3656,7 +3323,6 @@ struct ContentView: View {
                 userDeltas[job.userID] = current
                 if job.userID == auth.userID, !resolvedMatches.contains(job.matchID) {
                     rrScore += job.rrDelta
-                    serverPickemRRDelta += job.rrDelta
                     if job.didWin { wins += 1 } else { losses += 1 }
                     resolvedMatches.insert(job.matchID)
                     pickDetails[job.matchID] = nil
@@ -3665,8 +3331,8 @@ struct ContentView: View {
             }
             // Update profile stats for users affected by the ESPN cross-reference
             if userDeltas.contains(where: { $0.key == auth.userID }) {
-                try? await SupabaseService.shared.syncProfileStats(
-                    userID: auth.userID!, rrScore: displayedRR, wins: wins, losses: losses,
+                try? await SupabaseService.shared.syncProfileRecord(
+                    userID: auth.userID!, wins: wins, losses: losses,
                     accessToken: token
                 )
             }
@@ -3836,21 +3502,6 @@ struct ContentView: View {
         return resolved
     }
 
-    /// Push the locally-corrected RR/wins/losses to the server profile.
-    /// Used by v18 migration after setting the known-correct values in .onAppear.
-    private func pushCorrectedStats(userID: String, accessToken: String) async {
-        print("[RR Fix] Pushing corrected stats to server: RR=\(displayedRR), W=\(wins), L=\(losses)")
-        hasPerformedInitialSync = true  // prevent server sync from overwriting corrected values
-        do {
-            try await SupabaseService.shared.syncProfileStats(
-                userID: userID, rrScore: displayedRR, wins: wins, losses: losses, accessToken: accessToken
-            )
-            print("[RR Fix] Successfully pushed corrected stats to server")
-        } catch {
-            print("[RR Fix] Failed to push corrected stats: \(error)")
-        }
-    }
-
     private func persistPickDetails() {
         pickDetailsData = (try? JSONEncoder().encode(pickDetails)) ?? Data()
     }
@@ -3897,16 +3548,10 @@ struct ContentView: View {
         settled.insert(tournamentID)
         syncSettledData((try? JSONEncoder().encode(settled)) ?? settledTournamentData)
 
-        // 4. Reconcile the incremental RR mirror to the corrected derived total.
-        syncRRScore(displayedRR)
-
-        // 5. Server: delete the result rows and push corrected profile stats.
-        if let token = auth.accessToken, let userID = auth.userID {
-            let correctedRR = displayedRR
-            let w = wins, l = losses
+        if let token = auth.accessToken {
             Task {
                 try? await SupabaseService.shared.deleteTournamentResults(tournamentID: tournamentID, accessToken: token)
-                try? await SupabaseService.shared.syncProfileStats(userID: userID, rrScore: correctedRR, wins: w, losses: l, accessToken: token)
+                await refreshResults(true)
             }
         }
     }
@@ -4325,7 +3970,7 @@ struct ContentView: View {
             // Track whether the walk finished cleanly: a page failure mid-way
             // yields a PARTIAL list that passes the "not empty" guard below —
             // adopting it used to shrink RR/W-L on the home screen and then
-            // syncProfileStats cemented the truncated numbers on the server.
+            // syncProfileRecord cemented the truncated numbers on the server.
             var allSettledPicks: [SettledPickRecord] = []
             var settledFetchComplete = true
             var offset = 0
@@ -4343,50 +3988,13 @@ struct ContentView: View {
                 print("[Pick'em] Sync: settled-picks pagination failed after \(allSettledPicks.count) rows — skipping RR/record adoption this pass")
             }
 
-            // Update Pick'em RR delta from server settled picks (used by home
-            // screen breakdown). NEVER on an empty or partial fetch: a
-            // timeout/outage used to zero or shrink the pill ("Pick'em +0").
-            if !allSettledPicks.isEmpty && settledFetchComplete {
-                serverPickemRRDelta = allSettledPicks.reduce(0) { $0 + $1.rrDelta }
-            }
-
-            // Recompute rrScore from Pick'em server data + local DFS history.
-            // Server Pick'em records are authoritative for picks.
-            // Local DFS history is authoritative for DFS (server records can have
-            // duplicates from re-settlement, making server-side sums unreliable).
-            if !needsRRRecompute {
-                hasPerformedInitialSync = true
-                let settledWins = allSettledPicks.filter { $0.result == "win" }.count
-                let settledLosses = allSettledPicks.filter { $0.result == "loss" }.count
-                let pickemDelta = allSettledPicks.reduce(0) { $0 + $1.rrDelta }
-                // Canonical cross-sport DFS delta — summing only the NBA
-                // VM's copy of the shared blob read LOW/HIGH mid-sync and
-                // pushed whipsawing RR values to the server (logs showed
-                // dfs=1514 vs the real 2451 during a settle pass).
-                let localDFSDelta = dfsRRDelta
-                let fullRR = rrBaselineScore + pickemDelta + localDFSDelta + fantasyRRDelta
-
-                // Safety guard: if the server fetch came back EMPTY or
-                // PARTIAL but we have a non-zero local record, treat it as
-                // a transient failure and DON'T overwrite. Without this, a
-                // single bad fetch (RLS hiccup, paging error, etc.) used to
-                // wipe or shrink the user's record and then syncProfileStats
-                // cemented it on the server, requiring manual recovery.
-                let serverReturnedNothing = allSettledPicks.isEmpty
-                let haveLocalRecord = wins > 0 || losses > 0
-                if !settledFetchComplete || (serverReturnedNothing && haveLocalRecord) {
-                    print("[Pick'em] Sync: settled-picks fetch \(settledFetchComplete ? "empty" : "incomplete") (local W=\(wins)/L=\(losses)) — keeping local record (likely transient fetch issue)")
-                } else {
-                    if rrScore != fullRR || wins != settledWins || losses != settledLosses {
-                        print("[Pick'em] Sync: adopting RR=\(fullRR) (pickem=\(pickemDelta), dfs=\(localDFSDelta)) was \(rrScore). W=\(settledWins) (was \(wins)), L=\(settledLosses) (was \(losses))")
-                    }
-                    rrScore = fullRR
-                    wins = settledWins
-                    losses = settledLosses
-                    try? await SupabaseService.shared.syncProfileStats(
-                        userID: userID, rrScore: fullRR, wins: settledWins, losses: settledLosses, accessToken: token
-                    )
-                }
+            // Record sync must not publish any client-calculated balance.
+            if settledFetchComplete, !allSettledPicks.isEmpty || (wins == 0 && losses == 0) {
+                wins = allSettledPicks.filter { $0.result == "win" }.count
+                losses = allSettledPicks.filter { $0.result == "loss" }.count
+                try? await SupabaseService.shared.syncProfileRecord(
+                    userID: userID, wins: wins, losses: losses, accessToken: token
+                )
             }
 
             // Merge server settled picks into resolvedMatches and history.
@@ -4626,7 +4234,6 @@ struct ContentView: View {
             lastUserID = userID
             dfsHistoryData = Data()
             settledTournamentData = Data()
-            serverPickemRRDelta = 0
             picksByMatch = [:]
             resolvedMatches = []
             pickDetails = [:]
@@ -4648,7 +4255,7 @@ struct ContentView: View {
 
             if let serverProfile = try? await SupabaseService.shared.fetchProfiles(userIDs: [userID], accessToken: token).first,
                let serverRR = serverProfile.rrScore, let serverW = serverProfile.wins, let serverL = serverProfile.losses {
-                rrScore = serverRR
+                rrScore = balance?.total ?? serverRR
                 wins = serverW
                 losses = serverL
                 if !serverProfile.username.isEmpty, serverProfile.username != "Player" {
@@ -4657,15 +4264,7 @@ struct ContentView: View {
                 }
             }
 
-            // Restore prediction history and resolved matches from settled picks.
-            // Paginate so we get every settled pick — the breakdown pill on
-            // the home screen reads `serverPickemRRDelta`, which has to sum
-            // ALL picks. The previous single-page (limit: 200) fetch also
-            // only set `historyData` and `resolvedMatches`, leaving
-            // `serverPickemRRDelta` at 0 — that's why fresh-install +
-            // first-login showed "Pick'em +0" until you relaunched (the
-            // relaunch took the same-user branch which paginates AND sets
-            // the delta).
+            // Restore all pages of settled picks for the new account.
             var firstLoginSettledPicks: [SettledPickRecord] = []
             var firstLoginOffset = 0
             let firstLoginPageSize = 200
@@ -4693,7 +4292,6 @@ struct ContentView: View {
                 for pick in firstLoginSettledPicks {
                     resolvedMatches.insert(pick.matchId)
                 }
-                serverPickemRRDelta = firstLoginSettledPicks.reduce(0) { $0 + $1.rrDelta }
             }
 
             // Restore active picks from server
