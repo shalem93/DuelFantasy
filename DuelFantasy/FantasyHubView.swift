@@ -350,300 +350,207 @@ struct FantasyHubView: View {
         let hasActiveBBT = bbtViewModel.hasEntered && !bbtViewModel.isSettled
         let hasActiveNBABBT = nbaBBTViewModel.hasEntered && !nbaBBTViewModel.isSettled
 
-        if hasActiveBestBall || hasActivePlayoffTiers || hasActiveCFBTiers || hasActiveMLBTiers || hasActiveTennisBracket || hasActiveGolfTiers || hasActiveSoccerTiers || hasActiveBBT || hasActiveNBABBT {
+        FantasyTournamentList {
+            if hasActiveNBABBT {
+                bbtActiveContestRow(nbaBBTViewModel)
+            }
+            if hasActiveBBT {
+                bbtActiveContestRow(bbtViewModel)
+            }
+
+            if hasActivePlayoffTiers {
+                NavigationLink {
+                    PlayoffTiersLobbyView(viewModel: playoffTiersViewModel)
+                } label: {
+                    FantasyTournamentRow(
+                        title: playoffTiersViewModel.tournament?.title ?? "NBA Playoff Tiers", sport: "NBA",
+                        isLive: playoffTiersViewModel.isLive,
+                        status: playoffTiersViewModel.isLive ? "" : (playoffTiersViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: playoffTiersViewModel.userRank,
+                                       field: playoffTiersViewModel.leaderboardEntries.count,
+                                       points: playoffTiersViewModel.userTotalPoints)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            if hasActiveCFBTiers {
+                NavigationLink {
+                    PlayoffTiersLobbyView(viewModel: cfbPlayoffTiersViewModel)
+                } label: {
+                    FantasyTournamentRow(
+                        title: CFBPlayoffTiers.title, sport: "CFB",
+                        isLive: cfbPlayoffTiersViewModel.isLive,
+                        status: cfbPlayoffTiersViewModel.isLive ? "" : (cfbPlayoffTiersViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: cfbPlayoffTiersViewModel.userRank,
+                                       field: cfbPlayoffTiersViewModel.leaderboardEntries.count,
+                                       points: cfbPlayoffTiersViewModel.userTotalPoints)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            if hasActiveMLBTiers {
+                NavigationLink {
+                    PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
+                } label: {
+                    FantasyTournamentRow(
+                        title: mlbPostseasonTiersViewModel.tournament?.title ?? MLBPostseasonTiers.title, sport: "MLB",
+                        isLive: mlbPostseasonTiersViewModel.isLive,
+                        status: mlbPostseasonTiersViewModel.isLive ? "" : (mlbPostseasonTiersViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: mlbPostseasonTiersViewModel.userRank,
+                                       field: mlbPostseasonTiersViewModel.leaderboardEntries.count,
+                                       points: mlbPostseasonTiersViewModel.userTotalPoints)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Show ATP and WTA brackets as separate cards when the user has
+            // submitted both AND the slam isn't settled yet. Without the
+            // `!isSettled` gate, navigating into a past-result French
+            // Open row leaves the VM pointed at the settled slam, and
+            // the Fantasy tab then re-renders showing it as if it were
+            // still active.
+            if tennisBracketViewModel.hasSubmittedATP && !tennisBracketViewModel.isSettled {
+                NavigationLink {
+                    if tennisBracketViewModel.isLocked {
+                        TennisBracketLiveView(viewModel: tennisBracketViewModel)
+                    } else {
+                        TennisBracketLobbyView(viewModel: tennisBracketViewModel)
+                    }
+                } label: {
+                    let isAtpLoaded = tennisBracketViewModel.selectedDrawType == .atp
+                    let live = isAtpLoaded ? tennisBracketViewModel.isLive : tennisBracketViewModel.atpIsLive
+                    let rank = isAtpLoaded ? tennisBracketViewModel.userRank : tennisBracketViewModel.atpUserRank
+                    FantasyTournamentRow(
+                        title: "\(Calendar.current.component(.year, from: Date())) \(tennisBracketViewModel.selectedGrandSlam.displayName) — ATP",
+                        sport: "TENNIS", isLive: live, status: live ? "" : "Picks submitted",
+                        summary: .init(rank: rank,
+                                       field: isAtpLoaded ? tennisBracketViewModel.leaderboardEntries.count : nil,
+                                       points: isAtpLoaded ? tennisBracketViewModel.userTotalPoints : nil)
+                    )
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded {
+                    if tennisBracketViewModel.selectedDrawType != .atp {
+                        tennisBracketViewModel.selectedDrawType = .atp
+                        tennisBracketViewModel.hasAttemptedLoad = false
+                        Task { await tennisBracketViewModel.loadTournament() }
+                    }
+                })
+            }
+            if tennisBracketViewModel.hasSubmittedWTA && !tennisBracketViewModel.isSettled {
+                NavigationLink {
+                    if tennisBracketViewModel.isLocked {
+                        TennisBracketLiveView(viewModel: tennisBracketViewModel)
+                    } else {
+                        TennisBracketLobbyView(viewModel: tennisBracketViewModel)
+                    }
+                } label: {
+                    let isWtaLoaded = tennisBracketViewModel.selectedDrawType == .wta
+                    let live = isWtaLoaded ? tennisBracketViewModel.isLive : tennisBracketViewModel.wtaIsLive
+                    let rank = isWtaLoaded ? tennisBracketViewModel.userRank : tennisBracketViewModel.wtaUserRank
+                    FantasyTournamentRow(
+                        title: "\(Calendar.current.component(.year, from: Date())) \(tennisBracketViewModel.selectedGrandSlam.displayName) — WTA",
+                        sport: "TENNIS", isLive: live, status: live ? "" : "Picks submitted",
+                        summary: .init(rank: rank,
+                                       field: isWtaLoaded ? tennisBracketViewModel.leaderboardEntries.count : nil,
+                                       points: isWtaLoaded ? tennisBracketViewModel.userTotalPoints : nil)
+                    )
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded {
+                    if tennisBracketViewModel.selectedDrawType != .wta {
+                        tennisBracketViewModel.selectedDrawType = .wta
+                        tennisBracketViewModel.hasAttemptedLoad = false
+                        Task { await tennisBracketViewModel.loadTournament() }
+                    }
+                })
+            }
+            // Fallback: if neither dual flag is set but the active flag says yes, show one card.
+            if !tennisBracketViewModel.hasSubmittedATP && !tennisBracketViewModel.hasSubmittedWTA && hasActiveTennisBracket {
+                NavigationLink {
+                    if tennisBracketViewModel.isLocked {
+                        TennisBracketLiveView(viewModel: tennisBracketViewModel)
+                    } else {
+                        TennisBracketLobbyView(viewModel: tennisBracketViewModel)
+                    }
+                } label: {
+                    FantasyTournamentRow(
+                        title: tennisBracketViewModel.tournament?.title ?? "Tennis Grand Slam Brackets", sport: "TENNIS",
+                        isLive: tennisBracketViewModel.isLive,
+                        status: tennisBracketViewModel.isLive ? "" : (tennisBracketViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: tennisBracketViewModel.userRank,
+                                       field: tennisBracketViewModel.leaderboardEntries.count,
+                                       points: tennisBracketViewModel.userTotalPoints)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            if hasActiveGolfTiers {
+                NavigationLink {
+                    GolfTiersLobbyView(viewModel: golfTiersViewModel)
+                } label: {
+                    FantasyTournamentRow(
+                        title: golfTiersViewModel.tournament?.title ?? "Golf Major Tiers", sport: "PGA",
+                        isLive: golfTiersViewModel.isLive,
+                        status: golfTiersViewModel.isLive ? "" : (golfTiersViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: golfTiersViewModel.userRank,
+                                       field: golfTiersViewModel.leaderboardEntries.count,
+                                       score: golfTiersViewModel.userTotalScore.map { GolfTiersEngine.scoreToParDisplay($0) })
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            if hasActiveSoccerTiers {
+                NavigationLink {
+                    SoccerTiersLobbyView(viewModel: soccerTiersViewModel)
+                } label: {
+                    FantasyTournamentRow(
+                        title: soccerTiersViewModel.tournament?.title ?? "World Cup Tiers", sport: "WC",
+                        isLive: soccerTiersViewModel.isLive,
+                        status: soccerTiersViewModel.isLive ? "" : (soccerTiersViewModel.isLocked ? "Locked" : "Picks submitted"),
+                        summary: .init(rank: soccerTiersViewModel.userRank,
+                                       field: soccerTiersViewModel.leaderboardEntries.count,
+                                       points: soccerTiersViewModel.userTotalPoints)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        if hasActiveBestBall {
             VStack(alignment: .leading, spacing: 12) {
-                DuelSectionHeading(title: "In play", subtitle: "Your leagues, matchups and tournament entries")
-
-                if hasActiveNBABBT {
-                    bbtActiveContestRow(nbaBBTViewModel)
+                HStack {
+                    DuelSectionHeading(title: "My leagues")
+                    Text(inPlayBestBallLeagues.count.formatted())
+                        .font(.subheadline.bold().monospacedDigit()).foregroundStyle(.secondary)
                 }
-                if hasActiveBBT {
-                    bbtActiveContestRow(bbtViewModel)
-                }
-
-                if hasActivePlayoffTiers {
+                ForEach(inPlayBestBallLeagues, id: \.id) { league in
                     NavigationLink {
-                        PlayoffTiersLobbyView(viewModel: playoffTiersViewModel)
+                        BestBallLeagueDetailView(viewModel: bestBallViewModel, leagueID: league.id)
                     } label: {
-                        activeContestCard(
-                            title: playoffTiersViewModel.tournament?.title ?? "NBA Playoff Tiers",
-                            subtitle: playoffTiersViewModel.isLive ? "LIVE" : (playoffTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "basketball.fill",
-                            isLive: playoffTiersViewModel.isLive,
-                            detail: playoffTiersViewModel.userRank.map { "Rank #\($0)" }
-                        )
+                        FantasyLeagueScorecard(league: league, preview: bestBallViewModel.leagueMatchupPreviews[league.id])
                     }
                     .buttonStyle(.plain)
-                }
-
-                if hasActiveCFBTiers {
-                    NavigationLink {
-                        PlayoffTiersLobbyView(viewModel: cfbPlayoffTiersViewModel)
-                    } label: {
-                        activeContestCard(
-                            title: CFBPlayoffTiers.title,
-                            subtitle: cfbPlayoffTiersViewModel.isLive ? "LIVE" : (cfbPlayoffTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "football.fill",
-                            isLive: cfbPlayoffTiersViewModel.isLive,
-                            detail: cfbPlayoffTiersViewModel.userRank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if hasActiveMLBTiers {
-                    NavigationLink {
-                        PlayoffTiersLobbyView(viewModel: mlbPostseasonTiersViewModel)
-                    } label: {
-                        activeContestCard(
-                            title: mlbPostseasonTiersViewModel.tournament?.title ?? MLBPostseasonTiers.title,
-                            subtitle: mlbPostseasonTiersViewModel.isLive ? "LIVE" : (mlbPostseasonTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "figure.baseball",
-                            isLive: mlbPostseasonTiersViewModel.isLive,
-                            detail: mlbPostseasonTiersViewModel.userRank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                // Show ATP and WTA brackets as separate cards when the user has
-                // submitted both AND the slam isn't settled yet. Without the
-                // `!isSettled` gate, navigating into a past-result French
-                // Open row leaves the VM pointed at the settled slam, and
-                // the Fantasy tab then re-renders showing it as if it were
-                // still active.
-                if tennisBracketViewModel.hasSubmittedATP && !tennisBracketViewModel.isSettled {
-                    NavigationLink {
-                        if tennisBracketViewModel.isLocked {
-                            TennisBracketLiveView(viewModel: tennisBracketViewModel)
-                        } else {
-                            TennisBracketLobbyView(viewModel: tennisBracketViewModel)
-                        }
-                    } label: {
-                        let isAtpLoaded = tennisBracketViewModel.selectedDrawType == .atp
-                        let live = isAtpLoaded ? tennisBracketViewModel.isLive : tennisBracketViewModel.atpIsLive
-                        let rank = isAtpLoaded ? tennisBracketViewModel.userRank : tennisBracketViewModel.atpUserRank
-                        activeContestCard(
-                            title: "\(Calendar.current.component(.year, from: Date())) \(tennisBracketViewModel.selectedGrandSlam.displayName) — ATP",
-                            subtitle: live ? "LIVE" : "PICKS SUBMITTED",
-                            icon: "tennisball.fill",
-                            isLive: live,
-                            detail: rank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if tennisBracketViewModel.selectedDrawType != .atp {
-                            tennisBracketViewModel.selectedDrawType = .atp
-                            tennisBracketViewModel.hasAttemptedLoad = false
-                            Task { await tennisBracketViewModel.loadTournament() }
-                        }
-                    })
-                }
-                if tennisBracketViewModel.hasSubmittedWTA && !tennisBracketViewModel.isSettled {
-                    NavigationLink {
-                        if tennisBracketViewModel.isLocked {
-                            TennisBracketLiveView(viewModel: tennisBracketViewModel)
-                        } else {
-                            TennisBracketLobbyView(viewModel: tennisBracketViewModel)
-                        }
-                    } label: {
-                        let isWtaLoaded = tennisBracketViewModel.selectedDrawType == .wta
-                        let live = isWtaLoaded ? tennisBracketViewModel.isLive : tennisBracketViewModel.wtaIsLive
-                        let rank = isWtaLoaded ? tennisBracketViewModel.userRank : tennisBracketViewModel.wtaUserRank
-                        activeContestCard(
-                            title: "\(Calendar.current.component(.year, from: Date())) \(tennisBracketViewModel.selectedGrandSlam.displayName) — WTA",
-                            subtitle: live ? "LIVE" : "PICKS SUBMITTED",
-                            icon: "tennisball.fill",
-                            isLive: live,
-                            detail: rank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if tennisBracketViewModel.selectedDrawType != .wta {
-                            tennisBracketViewModel.selectedDrawType = .wta
-                            tennisBracketViewModel.hasAttemptedLoad = false
-                            Task { await tennisBracketViewModel.loadTournament() }
-                        }
-                    })
-                }
-                // Fallback: if neither dual flag is set but the active flag says yes, show one card.
-                if !tennisBracketViewModel.hasSubmittedATP && !tennisBracketViewModel.hasSubmittedWTA && hasActiveTennisBracket {
-                    NavigationLink {
-                        if tennisBracketViewModel.isLocked {
-                            TennisBracketLiveView(viewModel: tennisBracketViewModel)
-                        } else {
-                            TennisBracketLobbyView(viewModel: tennisBracketViewModel)
-                        }
-                    } label: {
-                        activeContestCard(
-                            title: tennisBracketViewModel.tournament?.title ?? "Tennis Grand Slam Brackets",
-                            subtitle: tennisBracketViewModel.isLive ? "LIVE" : (tennisBracketViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "tennisball.fill",
-                            isLive: tennisBracketViewModel.isLive,
-                            detail: tennisBracketViewModel.userRank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if hasActiveGolfTiers {
-                    NavigationLink {
-                        GolfTiersLobbyView(viewModel: golfTiersViewModel)
-                    } label: {
-                        activeContestCard(
-                            title: golfTiersViewModel.tournament?.title ?? "Golf Major Tiers",
-                            subtitle: golfTiersViewModel.isLive ? "LIVE" : (golfTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "figure.golf",
-                            isLive: golfTiersViewModel.isLive,
-                            detail: golfTiersViewModel.userRank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if hasActiveSoccerTiers {
-                    NavigationLink {
-                        SoccerTiersLobbyView(viewModel: soccerTiersViewModel)
-                    } label: {
-                        activeContestCard(
-                            title: soccerTiersViewModel.tournament?.title ?? "World Cup Tiers",
-                            subtitle: soccerTiersViewModel.isLive ? "LIVE" : (soccerTiersViewModel.isLocked ? "LOCKED" : "PICKS SUBMITTED"),
-                            icon: "soccerball",
-                            isLive: soccerTiersViewModel.isLive,
-                            detail: soccerTiersViewModel.userRank.map { "Rank #\($0)" }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if hasActiveBestBall {
-                    // One card per league, Yahoo-style: live matchup
-                    // scoreboard for active H2H leagues, a compact status
-                    // card otherwise. Tapping goes straight into the league.
-                    ForEach(inPlayBestBallLeagues, id: \.id) { league in
-                        NavigationLink {
-                            BestBallLeagueDetailView(viewModel: bestBallViewModel, leagueID: league.id)
-                        } label: {
-                            bestBallLeagueContestCard(league)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            if isAdmin {
-                                Button(role: .destructive) {
-                                    Task { _ = await bestBallViewModel.adminDeleteLeague(league) }
-                                } label: {
-                                    Label(league.createdBy == bestBallViewModel.userID
-                                          ? "Delete League (admin)"
-                                          : "Leave League (admin)",
-                                          systemImage: "trash")
-                                }
+                    .contextMenu {
+                        if isAdmin {
+                            Button(role: .destructive) {
+                                Task { _ = await bestBallViewModel.adminDeleteLeague(league) }
+                            } label: {
+                                Label(league.createdBy == bestBallViewModel.userID
+                                      ? "Delete League (admin)"
+                                      : "Leave League (admin)",
+                                      systemImage: "trash")
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    /// Yahoo-style Best Ball league card for ACTIVE CONTESTS: header with
-    /// title/sport/week, plus a live matchup scoreboard when the league is
-    /// active and its weekly preview has loaded.
-    private func bestBallLeagueContestCard(_ league: BestBallLeague) -> some View {
-        let preview = bestBallViewModel.leagueMatchupPreviews[league.id]
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                DuelSportIcon(sport: league.sport)
-                    .font(.title3)
-                    .frame(width: 38, height: 38)
-                    .background(brandPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(league.title).font(.headline.weight(.heavy)).fontWidth(.condensed).foregroundStyle(.primary).lineLimit(2)
-                    HStack(spacing: 6) {
-                        Text(displaySportLabel(league.sport)).fontWeight(.bold).foregroundStyle(brandPurple)
-                        Text("·")
-                        Text(league.entryFee > 0 ? "\(league.entryFee) RR" : "Free")
-                        Text("·")
-                        Text(league.status == "active" ? "Week \(preview?.week ?? league.currentWeek)" : league.status.capitalized)
-                    }.font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-            }
-
-            if let preview, league.status == "active" {
-                VStack(spacing: 8) {
-                    matchupLine(preview.myName, score: preview.myScore, leading: preview.myScore > preview.opponentScore,
-                                record: preview.myRecord, standing: preview.myStanding)
-                    Divider()
-                    matchupLine(preview.opponentName, score: preview.opponentScore, leading: preview.opponentScore > preview.myScore,
-                                record: preview.opponentRecord, standing: preview.opponentStanding)
-                }
-                .padding(12).background(DuelStyle.page, in: RoundedRectangle(cornerRadius: 12))
-            }
-        }
-        .padding(14)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border, lineWidth: 1))
-    }
-
-    private func matchupLine(_ name: String, score: Double, leading: Bool, record: String?, standing: String?) -> some View {
-        HStack(spacing: 8) {
-            DuelAvatar(name: name, size: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.subheadline.weight(.bold)).foregroundStyle(.primary).lineLimit(2)
-                if let record {
-                    Text(standing.map { "\(record) · \($0)" } ?? record)
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            if leading {
-                Image(systemName: "arrowtriangle.right.fill").font(.caption2).foregroundStyle(DuelStyle.gain)
-                    .accessibilityLabel("Leading")
-            }
-            Text(String(format: "%.1f", score)).font(.duelScore(.title2))
-                .foregroundStyle(leading ? DuelStyle.gain : .primary).fixedSize()
-        }.accessibilityElement(children: .combine)
-    }
-
-    private func activeContestCard(title: String, subtitle: String, icon: String, isLive: Bool, detail: String?) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(brandPurple)
-                .frame(width: 44, height: 44)
-                .background(brandPurple.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.primary)
-                HStack(spacing: 6) {
-                    if isLive {
-                        Circle()
-                            .fill(.red)
-                            .frame(width: 6, height: 6)
-                    }
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(isLive ? .red : .secondary)
-                }
-                if let detail {
-                    Text(detail).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(brandPurple)
-                }
-            }
-
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(14)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DuelStyle.border, lineWidth: 1))
     }
 
     // MARK: - Game Type Cards
@@ -971,12 +878,10 @@ struct FantasyHubView: View {
         NavigationLink {
             BBTLobbyView(viewModel: vm)
         } label: {
-            activeContestCard(
-                title: vm.config.title,
-                subtitle: vm.isLive ? "LIVE · Week \(vm.currentWeek)" : "\(vm.myEntries.count) ENTR\(vm.myEntries.count == 1 ? "Y" : "IES") · LOCKS \(vm.lockTime.formatted(.dateTime.month(.abbreviated).day()))",
-                icon: "dollarsign.circle.fill",
-                isLive: vm.isLive,
-                detail: vm.bestRank.map { "Rank #\($0.formatted())" }
+            FantasyTournamentRow(
+                title: "\(vm.config.sport) Best Ball", sport: vm.config.sport, isLive: vm.isLive,
+                status: vm.isLive ? "Week \(vm.currentWeek)" : "Locks \(vm.lockTime.formatted(.dateTime.month(.abbreviated).day()))",
+                summary: .init(tournament: vm), entries: vm.myEntries.count
             )
         }
         .buttonStyle(.plain)

@@ -86,8 +86,8 @@ struct BestBallLeagueDetailView: View {
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Color.green.opacity(0.12))
-                            .foregroundStyle(Color(red: 0.1, green: 0.55, blue: 0.25))
+                            .background(DuelStyle.gain.opacity(0.12))
+                            .foregroundStyle(DuelStyle.gain)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -201,15 +201,15 @@ struct BestBallLeagueDetailView: View {
                         selectedTab = tab
                     } label: {
                         Text(tab.rawValue)
-                            .font(.caption.weight(.bold))
+                            .font(.subheadline.weight(selectedTab == tab ? .heavy : .semibold))
+                            .fontWidth(.condensed)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.77)
                             .foregroundStyle(selectedTab == tab ? DuelStyle.purple : .secondary)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(alignment: .bottom) {
-                                if selectedTab == tab {
-                                    Capsule().fill(DuelStyle.purple).frame(height: 3).padding(.horizontal, 12)
-                                }
+                                Rectangle().fill(selectedTab == tab ? DuelStyle.purple : DuelStyle.border)
+                                    .frame(height: selectedTab == tab ? 3 : 1)
                             }
                             .contentShape(Rectangle())
                     }

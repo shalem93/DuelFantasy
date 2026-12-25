@@ -5,7 +5,31 @@ struct BestBallMemberNavID: Hashable {
     let memberID: String
 }
 
+/// Presentation order never changes league ranks or playoff seeds.
+enum BestBallStandingsDisplay {
+    static func byPoints(_ standings: [BestBallStanding]) -> [BestBallStanding] {
+        standings.sorted {
+            $0.totalPoints == $1.totalPoints ? $0.rank < $1.rank : $0.totalPoints > $1.totalPoints
+        }
+    }
+
+    static func cutoff(league: BestBallLeague?, members: Int, rows: [BestBallStanding],
+                       isFinal: Bool, byPoints: Bool) -> Int? {
+        guard let league, league.hasPlayoffs, !isFinal, !byPoints, members >= 4,
+              rows.count == members, rows.enumerated().allSatisfy({ $0.element.rank == $0.offset + 1 })
+        else { return nil }
+        return BestBallPlayoffFormat(teams: members).qualifiers
+    }
+
+    static func lastBrowsableWeek(_ league: BestBallLeague, current: Int) -> Int {
+        // Keep the existing one-week preview, including after a season rollover.
+        max(1, min(max(league.currentWeek, current) + 1, league.totalWeeks))
+    }
+}
+
 struct BestBallStandingsView: View {
+    @State private var sortByPoints = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @Bindable var viewModel: BestBallViewModel
     let leagueID: String
     var onSelectMatchup: ((BestBallMatchup) -> Void)? = nil
@@ -30,7 +54,7 @@ struct BestBallStandingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
                 // Week navigation (hidden for dingers-only since there are no weekly matchups)
                 if let league = viewModel.currentLeague, !league.isDingersOnly {
                     weekNavigator(league)
@@ -87,9 +111,10 @@ struct BestBallStandingsView: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 24)
         }
         .background(DuelStyle.page)
+        .onChange(of: leagueID) { _, _ in sortByPoints = false }
         .sheet(item: $previewedUser) { target in
             PlayerProfilePreviewSheet(target: target).environmentObject(auth)
         }
@@ -114,57 +139,110 @@ struct BestBallStandingsView: View {
         }
     }
 
-    // MARK: - Week Navigator
+    // MARK: - Weekly scoreboard
 
     private func weekNavigator(_ league: BestBallLeague) -> some View {
-        HStack {
-            Button {
-                if viewModel.selectedWeek > 1 {
-                    viewModel.selectedWeek -= 1
-                    viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
+        let week = viewModel.selectedWeek
+        let current = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
+        let upper = BestBallStandingsDisplay.lastBrowsableWeek(league, current: current)
+        let matchup = viewModel.myMatchup
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                weekArrow("chevron.left", label: "Previous week", enabled: week > 1) {
+                    selectWeek(week - 1, league)
                 }
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.headline)
-                    .foregroundStyle(viewModel.selectedWeek > 1 ? brandPurple : .secondary)
-                    .frame(width: 44, height: 44)
-            }
-            .disabled(viewModel.selectedWeek <= 1)
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text("Week \(viewModel.selectedWeek) of \(league.totalWeeks)")
-                    .font(.headline)
-                Label(league.sport, systemImage: sportIcon(league.sport))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button {
-                let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
-                // One week past the current one is browsable so next week's
-                // matchups are visible before they start.
-                let maxWeek = min(max(league.currentWeek, realWeek) + 1, league.totalWeeks)
-                if viewModel.selectedWeek < maxWeek {
-                    viewModel.selectedWeek += 1
-                    viewModel.loadMatchupsForWeek(week: viewModel.selectedWeek, league: league)
+                Spacer(minLength: 0)
+                Menu {
+                    Picker("Matchup week", selection: Binding(get: { week }, set: { selectWeek($0, league) })) {
+                        ForEach(1...upper, id: \.self) { number in
+                            Text("Week \(number)").tag(number)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        DuelSportIcon(sport: league.sport, selected: true)
+                        Text("\(displaySportLabel(league.sport)) · Week \(week) of \(league.totalWeeks)")
+                            .font(.subheadline.weight(.bold)).fontWidth(.condensed)
+                        Image(systemName: "chevron.down").font(.caption2.bold())
+                    }
+                    .foregroundStyle(.white).frame(minHeight: 44).contentShape(Rectangle())
                 }
-            } label: {
-                let realWeek = BestBallSeasonHelper.currentWeekNumber(for: league.sport)
-                let maxWeek = min(max(league.currentWeek, realWeek) + 1, league.totalWeeks)
-                Image(systemName: "chevron.right")
-                    .font(.headline)
-                    .foregroundStyle(viewModel.selectedWeek < maxWeek ? brandPurple : .secondary)
-                    .frame(width: 44, height: 44)
+                .accessibilityHint("Choose a matchup week")
+                Spacer(minLength: 0)
+                weekArrow("chevron.right", label: "Next week", enabled: week < upper) {
+                    selectWeek(week + 1, league)
+                }
             }
-            .disabled(viewModel.selectedWeek >= min(max(league.currentWeek, BestBallSeasonHelper.currentWeekNumber(for: league.sport)) + 1, league.totalWeeks))
+
+            if let matchup, let me = viewModel.myMemberID, matchup.week == week,
+               matchup.member1ID == me || matchup.member2ID == me, let onSelectMatchup {
+                Rectangle().fill(.white.opacity(0.16)).frame(height: 1).padding(.horizontal, 14)
+                Button {
+                    Haptics.light()
+                    onSelectMatchup(matchup)
+                } label: {
+                    matchupSummary(matchup, me: me)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open your matchup")
+                .accessibilityIdentifier("standings-week-matchup")
+            }
         }
-        .padding(.horizontal, 6).padding(.vertical, 4)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DuelStyle.border, lineWidth: 1))
+        .background { DuelHeroBackground() }
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func selectWeek(_ week: Int, _ league: BestBallLeague) {
+        guard week != viewModel.selectedWeek else { return }
+        Haptics.light()
+        viewModel.selectedWeek = week
+        viewModel.loadMatchupsForWeek(week: week, league: league)
+    }
+
+    private func weekArrow(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.subheadline.bold())
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.35))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled).accessibilityLabel(label)
+    }
+
+    private func matchupSummary(_ matchup: BestBallMatchup, me: String) -> some View {
+        let first = matchup.member1ID == me
+        let opponent = first ? matchup.member2ID : matchup.member1ID
+        let mine = first ? matchup.member1Score : matchup.member2Score
+        let theirs = first ? matchup.member2Score : matchup.member1Score
+        let weeks = matchup.scoringWeeks ?? matchup.week...matchup.week
+        let hasScore = mine != 0 || theirs != 0 || viewModel.weeklyScores.contains {
+            $0.leagueID == leagueID && weeks.contains($0.week) && ($0.memberID == me || $0.memberID == opponent)
+        }
+        let stacked = textSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        func column(_ id: String, points: Double, ahead: Bool) -> some View {
+            VStack(spacing: 1) {
+                Text(viewModel.memberName(for: id)).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                Text(hasScore ? points.formatted(.number.precision(.fractionLength(1))) : "—")
+                    .font(.duelScore(.title)).foregroundStyle(ahead ? DuelStyle.lime : .white)
+                    .lineLimit(1).minimumScaleFactor(0.72)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        return layout {
+            column(me, points: mine, ahead: mine > theirs)
+            Text("VS").font(.duelDisplay(16, relativeTo: .caption)).foregroundStyle(.white.opacity(0.72))
+                .accessibilityLabel("versus")
+            column(opponent, points: theirs, ahead: theirs > mine)
+        }
+        .padding(.horizontal, 22).padding(.vertical, 10)
+        .overlay(alignment: .trailing) {
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white.opacity(0.7))
+                .padding(.trailing, 12).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Standings Table
@@ -208,9 +286,10 @@ struct BestBallStandingsView: View {
             [Color(red: 0.20, green: 0.45, blue: 0.85), Color(red: 0.30, green: 0.25, blue: 0.75)],
             [Color(red: 0.60, green: 0.20, blue: 0.65), Color(red: 0.40, green: 0.15, blue: 0.70)]
         ]
+        let seed = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % palettes.count }
         let palette = isMe
             ? [brandPurple, Color(red: 0.35, green: 0.18, blue: 0.80)]
-            : palettes[abs(name.hashValue) % palettes.count]
+            : palettes[seed]
         return Text(initials)
             .font(.system(size: 11, weight: .heavy))
             .foregroundStyle(.white)
@@ -230,152 +309,198 @@ struct BestBallStandingsView: View {
     }
 
     private var standingsTable: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(viewModel.standings.isEmpty ? "Teams" : viewModel.playoffSnapshot?.isComplete == true ? "Final standings" : viewModel.currentLeague?.hasPlayoffs == true ? "Regular season" : "Standings").font(.title3.weight(.heavy))
-                Spacer()
-                Text("\(viewModel.currentMembers.count) teams").font(.caption).foregroundStyle(.secondary)
-            }.padding(.bottom, 4)
+        let league = viewModel.currentLeague
+        let dingers = league?.isDingersOnly == true
+        let liveHR = usesLiveDingersStandings && !viewModel.liveHRByMember.isEmpty
+        let members = Dictionary(viewModel.currentMembers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let rows = viewModel.standings.filter { members[$0.memberID] != nil && $0.leagueID == leagueID }
+        let final = league?.status == "completed" || viewModel.playoffSnapshot?.isComplete == true
+        let title = rows.isEmpty && !liveHR ? "Teams" : final ? "Final standings" :
+            league?.hasPlayoffs == true ? "Regular season" : "Standings"
+        let canSort = !dingers && rows.count > 1
+        let ordered = sortByPoints && canSort ? BestBallStandingsDisplay.byPoints(rows) : rows
+        let cut = BestBallStandingsDisplay.cutoff(league: league, members: members.count, rows: ordered,
+                                                 isFinal: final, byPoints: sortByPoints)
 
-            if usesLiveDingersStandings && !viewModel.liveHRByMember.isEmpty {
-                // Dingers-only: always prefer live HR counts when available
-                let liveStandings = viewModel.currentMembers.map { member -> (member: BestBallMember, hr: Int) in
-                    let hr = viewModel.liveHRByMember[member.id]?.values.reduce(0, +) ?? 0
-                    return (member, Int(hr))
-                }.sorted { $0.hr > $1.hr }
-
-                // Header
-                HStack {
-                    Text("#")
-                        .frame(width: 24, alignment: .leading)
-                    Text("TEAM")
-                    Spacer()
-                    Text("HR")
-                        .frame(width: 56, alignment: .trailing)
-                }
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-
-                ForEach(Array(liveStandings.enumerated()), id: \.element.member.id) { idx, entry in
-                    standingMemberRow(entry.member, rank: idx + 1) {
-                        Text("\(entry.hr)").font(.subheadline.weight(.semibold).monospacedDigit())
-                            .frame(width: 56, alignment: .trailing)
-                    }
-                }
-            } else if !viewModel.standings.isEmpty {
-                // Normal (non-dingers) standings from DB
-                // Filter to only members that exist in this league
-                let validMemberIDs = Set(viewModel.currentMembers.map(\.id))
-                let filteredStandings = viewModel.standings.filter { validMemberIDs.contains($0.memberID) }
-
-                // Header
-                HStack {
-                    Text("#")
-                        .frame(width: 24, alignment: .leading)
-                    Text("TEAM")
-                    Spacer()
-                    if viewModel.currentLeague?.isDingersOnly != true {
-                        Text("W-L").frame(width: 42, alignment: .trailing)
-                    }
-                    Text(viewModel.currentLeague?.isDingersOnly == true ? "HR" : "PTS")
-                        .frame(width: 60, alignment: .trailing)
-                }
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-
-                ForEach(filteredStandings) { standing in
-                    // Keep the score visible while member details are loading.
-                    let member = viewModel.currentMembers.first(where: { $0.id == standing.memberID })
-                        ?? BestBallMember(id: standing.memberID, leagueID: standing.leagueID, userID: nil,
-                                          slotIndex: 0, displayName: viewModel.memberName(for: standing.memberID), isBot: false)
-                    standingMemberRow(member, rank: standing.rank) {
-                        if viewModel.currentLeague?.isDingersOnly != true {
-                            Text("\(standing.wins)-\(standing.losses)")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.primary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 42, alignment: .trailing)
+        return VStack(spacing: 0) {
+            let heading = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                                       : AnyLayout(HStackLayout(spacing: 8))
+            heading {
+                Text(title.uppercased()).font(.duelDisplay(21, relativeTo: .headline))
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if canSort {
+                    Button {
+                        Haptics.light()
+                        sortByPoints.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.arrow.down").font(.caption2.bold())
+                            Text(sortByPoints ? "By points" : "By rank").font(.caption.bold())
                         }
-                        Text(String(format: viewModel.currentLeague?.isDingersOnly == true ? "%.0f" : "%.1f", standing.totalPoints))
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                            .frame(width: 60, alignment: .trailing)
+                        .foregroundStyle(DuelStyle.purple)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(DuelStyle.purple.opacity(0.11), in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(sortByPoints ? "Sorted by points" : "Sorted by rank")
+                    .accessibilityHint(sortByPoints ? "Restore league order" : "Show highest point totals first")
                 }
-            } else if viewModel.currentLeague?.isDingersOnly == true && viewModel.liveHRByMember.isEmpty {
-                // Loading state for dingers-only before any data arrives
-                VStack(spacing: 12) {
-                    if viewModel.isLoadingDingersHR {
-                        ProgressView()
-                            .tint(brandPurple)
-                        Text("Loading HR counts…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Tap \"Refresh HR Counts\" to load standings")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
-            } else {
-                // No standings yet — show members with tap to view roster
-                Text("No weekly scores yet — tap a team to view their roster")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 4)
+            }
+            .frame(minHeight: 44)
+            .padding(.top, 4)
 
+            if liveHR {
+                let scores = viewModel.currentMembers.map { member in
+                    (member: member, hr: viewModel.liveHRByMember[member.id]?.values.reduce(0, +) ?? 0)
+                }.sorted { $0.hr > $1.hr }
+                columnHeadings(hr: true, teams: members.count)
+                ForEach(Array(scores.enumerated()), id: \.element.member.id) { idx, entry in
+                    standingMemberRow(entry.member, rank: idx + 1) {
+                        pointsText(Double(entry.hr), hr: true)
+                    }
+                }
+            } else if !ordered.isEmpty {
+                columnHeadings(hr: dingers, teams: members.count)
+                ForEach(ordered) { standing in
+                    if let member = members[standing.memberID] {
+                        let record = "\(standing.wins)–\(standing.losses)"
+                        standingMemberRow(member, rank: standing.rank,
+                                          record: dingers ? nil : record) {
+                            pointsText(standing.totalPoints, hr: dingers)
+                        }
+                        if standing.rank == cut {
+                            HStack(spacing: 8) {
+                                Rectangle().frame(height: 1)
+                                Text("TOP \(standing.rank) ADVANCE").font(.caption2.weight(.heavy)).tracking(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Rectangle().frame(height: 1)
+                            }
+                            .foregroundStyle(DuelStyle.purple).padding(.vertical, 5)
+                            .accessibilityLabel("Top \(standing.rank) teams advance to the playoffs")
+                        }
+                    }
+                }
+            } else if dingers {
+                if viewModel.isLoadingDingersHR {
+                    ProgressView("Loading HR counts…").padding(.vertical, 28)
+                } else {
+                    Text("Refresh HR counts to load standings").font(.subheadline)
+                        .foregroundStyle(.secondary).padding(.vertical, 28)
+                }
+            } else {
+                Text("Tap a team to view its roster before scoring starts.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
                 ForEach(viewModel.currentMembers) { member in
                     standingMemberRow(member) {
                         let count = viewModel.draftState?.roster(for: member.id).count ?? 0
                         Text("\(count) players").font(.caption).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Color.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
+        .padding(.horizontal, 12).padding(.bottom, 6)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DuelStyle.border))
     }
 
-    /// Avatar opens the social card; the name/score still opens the roster.
-    /// Keep these separate controls so a profile tap cannot also navigate away.
+    private var stackedScores: Bool { textSize >= .xxLarge }
+
+    private func columnHeadings(hr: Bool, teams: Int) -> some View {
+        HStack(spacing: 6) {
+            Text("#").frame(width: 24)
+            Text("TEAM (\(teams))")
+            Spacer(minLength: 0)
+            if !hr && !stackedScores { Text("W–L").frame(width: 44, alignment: .trailing) }
+            if !textSize.isAccessibilitySize { Text(hr ? "HR" : "PTS").frame(width: 74, alignment: .trailing) }
+        }
+        .font(.caption2.weight(.heavy)).tracking(0.6).foregroundStyle(.secondary)
+        .padding(.bottom, 7)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func pointsText(_ value: Double, hr: Bool) -> some View {
+        let unit = hr ? "HR" : "pts"
+        let number = value.formatted(.number.precision(.fractionLength(hr ? 0 : 1)))
+        return Text(textSize.isAccessibilitySize ? "\(number) \(unit)" : number)
+            .font(.duelScore(.body))
+            .lineLimit(1).minimumScaleFactor(0.70)
+            .frame(width: textSize.isAccessibilitySize ? nil : 74, alignment: .trailing)
+            .accessibilityLabel("\(value.formatted()) \(hr ? "home runs" : "points")")
+    }
+
+    private var youLabel: some View {
+        Text("YOU").font(.system(size: 9, weight: .black)).tracking(0.4)
+            .foregroundStyle(DuelStyle.ink).padding(.horizontal, 5).padding(.vertical, 2)
+            .background(DuelStyle.lime, in: RoundedRectangle(cornerRadius: 4)).fixedSize()
+    }
+
+    /// Avatar and roster have separate tap targets, including on the highlighted row.
     private func standingMemberRow<Score: View>(_ member: BestBallMember, rank: Int? = nil,
-                                                 @ViewBuilder score: () -> Score) -> some View {
+                                                record: String? = nil,
+                                                @ViewBuilder score: () -> Score) -> some View {
         let isMe = member.id == viewModel.myMemberID
         let avatarURL = member.userID.flatMap { memberAvatars[$0.lowercased()] } ?? ""
-        return HStack(spacing: 6) {
-            if let rank { rankBadge(rank) }
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                  : AnyLayout(HStackLayout(spacing: 6))
+        return HStack(spacing: 3) {
+            if let rank { rankBadge(rank).accessibilityLabel("Rank \(rank)") }
             if let target = PlayerProfileTarget.member(member, viewerID: auth.userID ?? viewModel.userID, avatarURL: avatarURL) {
                 Button {
                     Haptics.light()
                     previewedUser = target
                 } label: {
                     memberAvatar(member, url: avatarURL, isMe: isMe)
-                        .frame(width: 40, height: 44).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel("View \(member.displayName)’s player card")
                     .accessibilityIdentifier("standingsProfile-\(member.id)")
             } else {
                 NavigationLink { BestBallRosterView(viewModel: viewModel, memberID: member.id) } label: {
-                    memberAvatar(member, url: avatarURL, isMe: isMe).frame(width: 40, height: 44)
+                    memberAvatar(member, url: avatarURL, isMe: isMe)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("View \(member.displayName)’s roster")
             }
             NavigationLink { BestBallRosterView(viewModel: viewModel, memberID: member.id) } label: {
-                HStack(spacing: 8) {
-                    Text(member.displayName).font(.subheadline.weight(isMe ? .bold : .medium)).lineLimit(1)
-                    Spacer(minLength: 0)
+                layout {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(member.displayName).font(.subheadline.weight(isMe ? .heavy : .semibold))
+                                .lineLimit(2).minimumScaleFactor(0.85)
+                            if isMe && (!stackedScores || record == nil) { youLabel }
+                        }
+                        if let record, stackedScores {
+                            HStack(spacing: 4) {
+                                if isMe { youLabel }
+                                Text("W–L \(record)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let record, !stackedScores {
+                        Text(record).font(.subheadline.weight(.semibold).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(width: 44, alignment: .trailing)
+                    }
                     score()
-                }.foregroundStyle(isMe ? brandPurple : .primary)
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(isMe ? DuelStyle.purple : .primary)
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 4).frame(minHeight: 46).contentShape(Rectangle())
             }.buttonStyle(.plain)
+                .accessibilityHint("View roster")
                 .accessibilityIdentifier("standingsRoster-\(member.id)")
         }
-        .padding(.horizontal, 6)
-        .background(isMe ? brandPurple.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, -6)
+        .padding(.horizontal, 7)
+        .background {
+            if isMe {
+                RoundedRectangle(cornerRadius: 10).fill(DuelStyle.purple.opacity(0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DuelStyle.purple.opacity(0.32)))
+            }
+        }
+        .padding(.horizontal, -7)
     }
 
     @ViewBuilder private func memberAvatar(_ member: BestBallMember, url: String, isMe: Bool) -> some View {
@@ -473,16 +598,5 @@ struct BestBallStandingsView: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(isMyMatchup ? brandPurple.opacity(0.25) : Color.clear, lineWidth: 1.5)
         )
-    }
-
-    private func sportIcon(_ sport: String) -> String {
-        switch sport {
-        case "NBA", "NCAAB": return "basketball"
-        case "NHL": return "hockey.puck"
-        case "MLB": return "baseball"
-        case "NFL", "CFB": return "football"
-        case "EPL": return "soccerball"
-        default: return "sportscourt"
-        }
     }
 }
