@@ -195,9 +195,9 @@ export function newsRoleFacts(payload: any, scope: Scope, game: Game, now: Date)
   return result;
 }
 
-// Mirror NFLDFSBotPolicy on the frozen classic board. ESPN can remove
+// Mirror NFLDFSBotPolicy for classic and showdown. ESPN can remove
 // inactive players from its ranks before the board is registered.
-function classicLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<string, Fact>) {
+function nflLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<string, Fact>) {
   const groups = new Map<string, Player[]>();
   // August preseason rotations use a separate draft policy.
   const games = new Set(scope.games.filter(g => etDay(g.start).slice(5, 7) !== '08').map(g => g.id));
@@ -231,7 +231,8 @@ function classicLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Rec
         && absent.salary > lead.salary && absent.projection >= 10 && absent.projection > lead.projection;
       const promoted = lead.nfl_depth_rank! > 1 && absent.nfl_depth_rank === 1;
       if (!compressed && !promoted) continue;
-      floor = Math.max(floor, 12, Math.min(16, absent.projection * 0.8));
+      const minimum = scope.is_single_game ? starterFloor('NFL', 'RB') : 12;
+      floor = Math.max(floor, minimum, Math.min(16, absent.projection * 0.8));
       // Preserve the pregame scratch for clients opening after kickoff,
       // when the unfiltered depth chart can list the starter again.
       if (!facts[absent.id]?.out) result[absent.id] = { ...facts[absent.id], out: true, source: 'pregame-inactive' };
@@ -244,10 +245,10 @@ function classicLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Rec
 export function footballOpportunity(scope: Scope, facts: Record<string, Fact>): Record<string, Fact> {
   if (scope.sport !== 'NFL' && scope.sport !== 'CFB') return facts;
   const result = { ...facts };
-  const classicNFL = scope.sport === 'NFL' && !scope.is_single_game;
-  if (classicNFL) classicLeadBacks(scope, facts, result);
+  if (scope.sport === 'NFL') nflLeadBacks(scope, facts, result);
   for (const p of scope.players) {
-    if (classicNFL && p.position === 'RB') continue;
+    // A scratch creates at most one new lead back, not two starters.
+    if (scope.sport === 'NFL' && p.position === 'RB') continue;
     if (!p.nfl_depth_rank || facts[p.id]?.out) continue;
     const depth = scope.players.filter(q => q.game_id === p.game_id && q.team === p.team && q.position === p.position && (q.nfl_depth_rank ?? 0) > 0)
       .sort((a, b) => a.nfl_depth_rank! - b.nfl_depth_rank!);
@@ -351,6 +352,24 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
   const projectionOf = (p: Player) => projections.get(p.id) ?? 0;
   const pool = scope.players.filter(p => unlocked(p) && projectionOf(p) > 0
     && (validatedSignal(p, signals, scope.games) ? !signals[p.id]?.out : !/^(O|D|IR|IL)/.test(p.injury ?? '')));
+  // A showdown has no positional barriers. Greedily re-optimizing all
+  // six healthy slots on every update collapses the field onto the same
+  // few lineups. Revisit healthy picks only for new pregame upside.
+  const nflShowdown = scope.sport === 'NFL' && scope.is_single_game
+    && scope.games.some(g => etDay(g.start).slice(5, 7) !== '08');
+  const interest = new Map<string, number>();
+  if (nflShowdown && bots.length) {
+    const drafted = new Map<string, number>();
+    for (const bot of bots) for (const id of bot.player_ids) drafted.set(id, (drafted.get(id) ?? 0) + 1);
+    for (const p of pool) {
+      const gain = projectionOf(p) - effectiveProjection(p, scope.signals ?? {}, scope.games);
+      if (gain <= 1) continue;
+      // The fraction of the estimate attributable to new information,
+      // discounted for bots that already recognized the opportunity.
+      const share = (drafted.get(p.id) ?? 0) / bots.length;
+      interest.set(p.id, Math.max(0, gain / projectionOf(p) - share));
+    }
+  }
   const charge = (p: Player, slot: number) => scope.is_single_game && slot === 0 ? Math.floor(p.salary * 1.5) : p.salary;
   // Position compatibility is invariant across the whole 2,000-entry field.
   // Compute it once rather than allocating a Set for every bot/candidate pair.
@@ -376,6 +395,9 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
           if (ids.includes(p.id)) continue;
           if ((scope.sport === 'NFL' || scope.sport === 'CFB') && p.position === 'QB'
             && ids.some((id, index) => index !== i && byID.get(id)?.position === 'QB' && byID.get(id)?.team === p.team)) continue;
+          // Stable across polls. A scratched pick always gets a replacement
+          // search, regardless of how popular the substitute already is.
+          if (nflShowdown && currentProj > 0 && hash(`${bot.name}|${p.id}`) / 2 ** 32 >= (interest.get(p.id) ?? 0)) continue;
           const nextCost = cost - charge(current, i) + charge(p, i); if (nextCost > scope.salary_cap) continue;
           // Stable per-entry preferences preserve field diversity. Only a genuine
           // projected gain can win; salary spent by itself is never a benefit.

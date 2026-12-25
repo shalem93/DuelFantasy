@@ -190,7 +190,7 @@ test('NFL Main promotes only the healthy lead back after the chart already omitt
   assert.deepEqual(footballOpportunity(s, { irving: { available: true, source: 'board' } }).tucker, undefined);
   assert.equal(footballOpportunity(s, { tucker: { out: true, source: 'board' } }).tucker.lead_back_floor, undefined);
   assert.equal(footballOpportunity(s, { tucker: { questionable: true, source: 'board' } }).tucker.lead_back_floor, undefined);
-  assert.equal(footballOpportunity({ ...s, is_single_game: true }, {}).tucker, undefined);
+  assert.equal(footballOpportunity({ ...s, is_single_game: true }, {}).tucker.lead_back_floor, facts.tucker.lead_back_floor);
   assert.equal(footballOpportunity(scope([{ ...irving, salary: 4000 }, tucker], 'NFL'), {}).tucker, undefined);
   assert.equal(footballOpportunity(scope([{ ...irving, game_id: 'other' }, tucker], 'NFL'), {}).tucker, undefined);
   assert.equal(footballOpportunity(scope([{ ...irving, team: 'NO' }, tucker], 'NFL'), {}).tucker, undefined);
@@ -242,4 +242,70 @@ test('Dec 20 NFL pregame replay recognizes the price discount without a projecti
   assert.equal(sig[lead.id].projection, 14.9);
   assert.equal(tb.filter(p => sig[p.id]?.projection > 0).length, 1);
   assert.ok(tb.filter(p => p.injury).every(p => !sig[p.id] || sig[p.id].out));
+});
+
+test('NFL showdown uses the new RB1 workload over a low season average and only repairs before kickoff', () => {
+  const rows = readFileSync(new URL('../../../GameOnTests/Fixtures/nfl-showdown-20261224.csv', import.meta.url), 'utf8').trim().split('\n').slice(1);
+  const board: Record<string, { source: string; average: number; out: boolean }> = {};
+  const players = rows.map((line, i) => {
+    const [team, position, salary, projection, depth, injury, average, out] = line.split(',');
+    const id = 'p' + i;
+    if (average) board[id] = { source: 'board', average: Number(average), out: out === '1' };
+    return { ...player(id, Number(projection), Number(salary), position, team), injury, nfl_depth_rank: Number(depth) };
+  });
+  const s = { ...scope(players, 'NFL'), is_single_game: true };
+  const lead = players.find(p => p.team === 'PHI' && p.position === 'RB' && p.nfl_depth_rank === 1)!;
+  assert.equal(lead.salary, 7600);
+  assert.equal(board[lead.id].average, 3.3);
+  const facts = footballOpportunity(s, board);
+  const signals = signalsFor(s, facts, now);
+  assert.equal(signals[lead.id].projection, 10);
+  assert.equal(signals[lead.id].starter, false);
+  assert.equal(Object.values(facts).filter(f => f.lead_back_floor).length, 1);
+  assert.equal(signalsFor(s, footballOpportunity(s, { ...board, [lead.id]: { source: 'board', average: 19 } }), now)[lead.id].projection, 19);
+  // Both flex and MVP can replace the now-inactive starter within budget.
+  for (const prices of [[10400, 10000, 8600, 8200, 5400, 2000], [8600, 10400, 10000, 8200, 5400, 2000]]) {
+    const ids = prices.map(price => players.find(p => p.salary === price)!.id);
+    const bots = [{ name: 'bot', player_ids: ids }];
+    const repaired = repairBots(s, bots, signals, now)[0].player_ids;
+    assert.ok(repaired.includes(lead.id));
+    assert.ok(repaired.every(id => !signals[id]?.out));
+    assert.equal(new Set(repaired).size, 6);
+    assert.ok(repaired.reduce((sum, id, i) => sum + players.find(p => p.id === id)!.salary * (i ? 1 : 1.5), 0) <= s.salary_cap);
+    assert.deepEqual(repairBots(s, bots, signals, new Date(start)), bots);
+  }
+});
+
+test('NFL showdown scratch on an unchanged chart promotes one healthy replacement and respects clearance', () => {
+  const first = { ...player('first', 17, 9000, 'RB'), nfl_depth_rank: 1 };
+  const second = { ...player('second', 3, 6500, 'RB'), nfl_depth_rank: 2 };
+  const third = { ...player('third', 2, 1800, 'RB'), nfl_depth_rank: 3 };
+  const s = { ...scope([first, second, third], 'NFL'), is_single_game: true };
+  const scratch = { first: { out: true, source: 'board' } };
+  const sig = signalsFor(s, footballOpportunity(s, scratch), now);
+  assert.equal(sig.second.projection, 13.6);
+  assert.equal(sig.third, undefined);
+  const cleared = { ...s, signals: sig };
+  const update = footballOpportunity(cleared, { first: { source: 'board', available: true } });
+  assert.equal(signalsFor(cleared, update, now).second.projection, 3);
+  assert.equal(footballOpportunity({ ...s, games: [{ ...s.games[0], start: '2026-08-15T20:00:00Z' }] }, scratch).second, undefined);
+});
+
+test('NFL showdown reacts to a promotion without repeatedly replacing healthy picks on each poll', () => {
+  const starter = { ...player('out', 11.3, 8600, 'RB'), injury: 'IR', nfl_depth_rank: 0 };
+  const next = { ...player('next', 5.9, 7600, 'RB'), nfl_depth_rank: 1 };
+  const lineup = Array.from({ length: 6 }, (_, i) => player('wr' + i, i === 0 ? 15 : 8, 7000, 'WR'));
+  const s = { ...scope([starter, next, ...lineup], 'NFL'), is_single_game: true };
+  const bots = Array.from({ length: 2000 }, (_, i) => ({ name: 'team' + i, player_ids: lineup.map(p => p.id) }));
+  const sig = signalsFor(s, footballOpportunity(s, {}), now);
+  const changed = repairBots(s, bots, sig, now);
+  const count = changed.filter(b => b.player_ids.includes(next.id)).length;
+  assert.ok(count > 500 && count < 1400);
+  assert.deepEqual(repairBots(s, bots, sig, now), changed);
+  assert.deepEqual(repairBots({ ...s, signals: sig }, changed, sig, now), changed);
+  // A real scratch is always replaceable even when the new back is popular.
+  const injury = signalsFor({ ...s, signals: sig }, { wr1: { source: 'board', out: true } }, now);
+  const replacements = repairBots({ ...s, signals: sig }, changed, injury, now);
+  assert.ok(replacements.filter((_, i) => changed[i].player_ids.includes('wr1') && !changed[i].player_ids.includes(next.id))
+    .every(b => b.player_ids.includes(next.id) && !b.player_ids.includes('wr1')));
 });

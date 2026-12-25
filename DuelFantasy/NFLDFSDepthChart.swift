@@ -110,12 +110,13 @@ nonisolated enum NFLDFSBotPolicy {
         return out
     }
 
-    /// A classic salary can predate the scratch. Use the missing lead back's
+    /// A frozen salary or season average can predate the scratch. In both
+    /// classic and single-game contests use the missing lead back's
     /// pregame workload as a bounded estimate for his replacement, never his
     /// live production. The original estimate survives an OUT signal's zero.
-    static func classicLeadBackFloors(original: [DFSPlayer], adjusted: [DFSPlayer], games: [DFSSlateGame],
-                                      startedGameIDs: Set<String>, signals: [String: DFSPregameSignal],
-                                      now: Date = Date()) -> [String: Double] {
+    static func leadBackFloors(original: [DFSPlayer], adjusted: [DFSPlayer], games: [DFSSlateGame],
+                               startedGameIDs: Set<String>, signals: [String: DFSPregameSignal],
+                               isSingleGame: Bool = false, now: Date = Date()) -> [String: Double] {
         let backs = adjusted.indices.filter { adjusted[$0].position == "RB" && adjusted[$0].gameID != nil && !adjusted[$0].team.isEmpty }
         let groups = Dictionary(grouping: backs) { "\(adjusted[$0].gameID ?? "")|\(adjusted[$0].team)" }
         var floors: [String: Double] = [:]
@@ -143,7 +144,9 @@ nonisolated enum NFLDFSBotPolicy {
                 guard compressed || promoted else { continue }
                 // Discount the missing workload for committee usage. Cap the
                 // inferred floor, never a better independent projection.
-                let estimate = min(16, max(12, absent.projectedPoints * 0.8))
+                // In showdown a lead back competes with every position for
+                // FLEX. Start at the worker's normal RB starter estimate.
+                let estimate = min(16, max(isSingleGame ? 10 : 12, absent.projectedPoints * 0.8))
                 floors[lead.id] = max(floors[lead.id] ?? 0, estimate)
             }
         }

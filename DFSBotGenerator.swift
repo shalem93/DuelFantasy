@@ -722,9 +722,11 @@ nonisolated struct DFSBotGenerator: Sendable {
         let now = Date()
         var pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport, now: now)
         var leadBackFloors: [String: Double] = [:]
-        if enforceNFLDepth && !isSingleGame {
-            leadBackFloors = NFLDFSBotPolicy.classicLeadBackFloors(original: sourcePlayers, adjusted: pregamePlayers,
-                games: slateGames, startedGameIDs: startedGameIDs, signals: pregameSignals, now: now)
+        // Apply the role before the six-point pool trim. Showdown's salary
+        // weighting cannot recover a starter who never reached the draft.
+        if enforceNFLDepth {
+            leadBackFloors = NFLDFSBotPolicy.leadBackFloors(original: sourcePlayers, adjusted: pregamePlayers,
+                games: slateGames, startedGameIDs: startedGameIDs, signals: pregameSignals, isSingleGame: isSingleGame, now: now)
             for i in pregamePlayers.indices where pregamePlayers[i].position == "RB" {
                 let p = pregamePlayers[i]
                 guard let floor = leadBackFloors[p.id], p.projectedPoints < floor else { continue }
@@ -813,8 +815,7 @@ nonisolated struct DFSBotGenerator: Sendable {
             : []
         // August NFL = preseason (CFB has no preseason; its regular season
         // starts late Aug and shouldn't be veteran-faded).
-        let isFootballPreseason = effectiveSport == "NFL"
-            && Calendar.current.component(.month, from: Date()) == 8
+        let isFootballPreseason = effectiveSport == "NFL" && !enforceNFLDepth
         // CFB showdown: put game-log production on the salary scale so the
         // two can be blended (mean $K per mean projected point of the pool).
         let cfbStatScale: Double = {
@@ -841,10 +842,9 @@ nonisolated struct DFSBotGenerator: Sendable {
             // August the 10+ GP veterans) — burning the ladder on players
             // the weights already buried left the real chalk uncapped.
             let recencyTeams: Set<String> = Set(botPool.filter { $0.playedRecently }.map(\.team))
-            let isAugustNFL = effectiveSport == "NFL" && Calendar.current.component(.month, from: Date()) == 8
             let ladderPool = botPool.filter { p in
                 if recencyTeams.contains(p.team) { return p.playedRecently }
-                if isAugustNFL { return (p.gamesPlayed ?? 0) < 10 }
+                if isFootballPreseason { return (p.gamesPlayed ?? 0) < 10 }
                 return true
             }
             let topBySalary = (ladderPool.isEmpty ? botPool : ladderPool).sorted { $0.salary > $1.salary }
@@ -867,10 +867,12 @@ nonisolated struct DFSBotGenerator: Sendable {
             if ProcessInfo.processInfo.environment["DF_DEBUG_BOTSIM"] == "1", Int.random(in: 0..<1500) == 0 {
                 print("[BOTSIM] ladder(\(effectiveSport)) pool \(botPool.count) ladderPool \(ladderPool.count): \(topBySalary.prefix(8).map { "\($0.name) $\($0.salary)" }.joined(separator: ", "))")
             }
-            for (index, probability) in dropProbabilities.enumerated() where index < topBySalary.count {
-                if Double.random(in: 0...1) < probability {
-                    sgExcludedIDs.insert(topBySalary[index].id)
-                }
+            for (index, player) in topBySalary.enumerated() {
+                // A promoted RB can still be priced as a reserve. Give him
+                // the last starter's diversity rule even below the top six.
+                guard index < dropProbabilities.count || leadBackFloors[player.id] != nil else { continue }
+                let probability = dropProbabilities[min(index, dropProbabilities.count - 1)]
+                if Double.random(in: 0...1) < probability { sgExcludedIDs.insert(player.id) }
             }
         }
         // MLB showdown: both starting pitchers were landing at 100% ownership —
@@ -1408,7 +1410,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         w *= 0.08  // Didn't appear in any recent match — likely reserve/unavailable
                     }
                     if enforceNFLDepth { w *= NFLDFSBotPolicy.weight(p) }
-                    if let floor = leadBackFloors[p.id], p.nflDepthRank == 1 {
+                    if !isSingleGame, let floor = leadBackFloors[p.id], p.nflDepthRank == 1 {
                         // Increase demand only when the new workload is a
                         // bargain at the frozen price. No ownership quotas.
                         let value = floor / max(1, Double(p.salary) / 1000)

@@ -15,7 +15,7 @@ struct NFLClassicOpportunityTests {
         let games = [DFSSlateGame(id: "game", awayTeam: "NO", homeTeam: "TB", startTime: kickoff)]
         let now = kickoff.addingTimeInterval(locked ? 60 : -60)
         let adjusted = DFSPregameProjection.applying(to: players, signals: signals, games: games, sport: "NFL", now: now)
-        return NFLDFSBotPolicy.classicLeadBackFloors(original: players, adjusted: adjusted, games: games,
+        return NFLDFSBotPolicy.leadBackFloors(original: players, adjusted: adjusted, games: games,
             startedGameIDs: locked ? ["game"] : [], signals: signals, now: now)
     }
 
