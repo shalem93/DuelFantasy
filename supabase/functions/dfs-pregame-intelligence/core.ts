@@ -2,8 +2,8 @@
 import { seasonEstimate, validSeasonForm, missedRecentGames, type SeasonForm } from './ncaam-season.ts';
 export type Game = { id: string; start: string; away: string; home: string };
 export type Player = { id: string; name: string; team: string; position: string; salary: number; projection: number; game_id: string; injury?: string; batting_order?: number; starting_goalie?: boolean; nfl_depth_rank?: number };
-export type Fact = { starter?: boolean; expected_starter?: boolean; lead_back_floor?: number; available?: boolean; out?: boolean; questionable?: boolean; average?: number; season_form?: SeasonForm; batting_order?: number; source: string };
-export type Signal = { projection: number; out: boolean; starter: boolean; role_known?: boolean; rotation_absent?: boolean; season_rotation?: boolean; season_form?: SeasonForm; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
+export type Fact = { nfl_depth_rank?: number; starter?: boolean; expected_starter?: boolean; lead_back_floor?: number; available?: boolean; out?: boolean; questionable?: boolean; average?: number; season_form?: SeasonForm; batting_order?: number; source: string };
+export type Signal = { board_average?: number; nfl_depth_rank?: number; questionable?: boolean; projection: number; out: boolean; starter: boolean; role_known?: boolean; rotation_absent?: boolean; season_rotation?: boolean; season_form?: SeasonForm; batting_order?: number; observed_at: string; game_id: string; sources: string[] };
 export type Bot = { name: string; player_ids: string[]; player_salaries?: Record<string, number> };
 export type Scope = { tournament_id: string; sport: string; games: Game[]; players: Player[]; slots: string[] | null; salary_cap: number; is_single_game: boolean; signals?: Record<string, Signal>; revision?: number; bot_field?: Bot[] };
 export const paths: Record<string, string> = { NBA: 'basketball/nba', WNBA: 'basketball/wnba', NCAAM: 'basketball/mens-college-basketball', NFL: 'football/nfl', CFB: 'football/college-football', NHL: 'hockey/nhl', MLB: 'baseball/mlb', EPL: 'soccer/eng.1', UCL: 'soccer/uefa.champions', WC: 'soccer/fifa.world', PGA: 'golf/pga', UFC: 'mma/ufc', NASCAR: 'racing/nascar-premier' };
@@ -186,13 +186,69 @@ export function newsRoleFacts(payload: any, scope: Scope, game: Game, now: Date)
     for (const [name, p] of byName) {
       if (!p) continue;
       const after = compact.split(name)[1]; if (!after) continue;
-      if (/^(willstart|hasbeennamedthestarter|willmoveintothestarting|willjointhefirst|willreturntothestarting|isstarting)/.test(after))
+      const named = scope.sport === 'NFL' && (/^(willgetthestart|hasbeennamedthestarting(quarterback|runningback|tightend|widereceiver))/.test(after)
+        || (p.position === 'RB' && /^willleadthebackfield/.test(after)));
+      if (named || /^(willstart|hasbeennamedthestarter|willmoveintothestarting|willjointhefirst|willreturntothestarting|isstarting)/.test(after))
         result[p.id] = { starter: true, source: 'espn-role-announcement' };
       else if (/^(isexpectedtostart|isprojectedtostart|islikelytostart)/.test(after))
         result[p.id] = { expected_starter: true, source: 'espn-expected-role' };
     }
   }
   return result;
+}
+
+const nflOut = /^(O|OUT|IR|D|DOUBTFUL|INACTIVE|PUP|SUSP|SUSPENDED|SUSPENSION|NFI|NA|INJURED RESERVE|PHYSICALLY UNABLE TO PERFORM)$/i;
+const nflLimits: Record<string, number> = { QB: 1, RB: 2, WR: 3, TE: 2 };
+
+// Like NFLDFSDepthChart, rank the entire formation before looking up prices.
+// A missing price cannot turn the second string into the starter.
+export function nflDepthFacts(payload: any, scope: Scope, game: Game, team: string, now: Date): Record<string, Fact> {
+  if (scope.sport !== 'NFL' || !team || !eligibleGames([game], now).length || !Array.isArray(payload?.depthchart)
+      || ![game.home, game.away].some(t => teamKey(t) === teamKey(team))) return {};
+  const day = etDay(game.start), month = Number(day.slice(5, 7));
+  if (month === 8 || (payload.season?.year && Number(payload.season.year) !== Number(day.slice(0, 4)) - Number(month <= 2))) return {};
+  const formation = payload.depthchart.find((c: any) =>
+    Object.values(c?.positions ?? {}).some((row: any) => row?.position?.abbreviation === 'QB'));
+  if (!formation) return {};
+  const players = new Map(scope.players.filter(p => p.game_id === game.id && teamKey(p.team) === teamKey(team)).map(p => [p.id, p]));
+  const result: Record<string, Fact> = {};
+  for (const pos of Object.keys(nflLimits)) {
+    const rows: string[][] = [];
+    for (const key of Object.keys(formation.positions).sort()) {
+      const row = formation.positions[key];
+      if (row?.position?.abbreviation !== pos) continue;
+      if (!Array.isArray(row.athletes) || !row.athletes.length) return {};
+      const active: string[] = [];
+      for (const athlete of row.athletes) {
+        if (!/^\d+$/.test(athlete?.id ?? '')) return {};
+        const id = 'nfl-' + athlete.id;
+        if (Array.isArray(athlete.injuries) && athlete.injuries.some((i: any) => nflOut.test(i?.status ?? ''))) {
+          if (players.get(id)?.position === pos) result[id] = { nfl_depth_rank: 0, out: true, source: 'espn-depth' };
+        } else active.push(id);
+      }
+      rows.push(active);
+    }
+    if (!rows.length) return {};
+    const seen = new Set<string>();
+    for (let level = 0; level < Math.max(...rows.map(r => r.length)); level++) {
+      for (const row of rows) {
+        const id = row[level];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        if (players.get(id)?.position === pos && !result[id]?.out) result[id] = { nfl_depth_rank: seen.size, source: 'espn-depth' };
+      }
+    }
+  }
+  return result;
+}
+
+function nflRoleFloor(p: Player, rank: number | undefined, showdown: boolean): number {
+  if (!rank || rank < 1 || p.salary <= 0) return 0;
+  if (rank === 1 && (p.position === 'QB' || p.position === 'RB')) return starterFloor('NFL', p.position);
+  if ((p.position === 'TE' && rank === 1) || (p.position === 'WR' && rank <= 2)) {
+    return Math.min(starterFloor('NFL', p.position), showdown ? Math.max(3, p.salary / 1000 * 1.35) : Math.max(6, p.salary / 1000 * 2));
+  }
+  return 0;
 }
 
 // Mirror NFLDFSBotPolicy for classic and showdown. ESPN can remove
@@ -209,7 +265,7 @@ function nflLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<
     groups.set(key, group);
   }
   const unavailable = (p: Player) => facts[p.id]?.out || (!facts[p.id]?.available && !facts[p.id]?.starter
-    && (validatedSignal(p, scope.signals ?? {}, scope.games)?.out ?? /^(O|OUT|IR|D|DOUBTFUL|INACTIVE|PUP|SUSP)$/i.test(p.injury ?? '')));
+    && (validatedSignal(p, scope.signals ?? {}, scope.games)?.out ?? nflOut.test(p.injury ?? '')));
   for (const backs of groups.values()) {
     // Revoke a previous opportunity when the starter is cleared even if
     // the feed did not also include a fresh average for his replacement.
@@ -225,6 +281,8 @@ function nflLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<
     const lead = ranked[0];
     if (!lead || ranked[1]?.nfl_depth_rank === lead.nfl_depth_rank || facts[lead.id]?.questionable
         || (!facts[lead.id]?.available && !facts[lead.id]?.starter && /^(Q|GTD|QUESTIONABLE)$/i.test(lead.injury ?? ''))) continue;
+    const ahead = new Set(backs.map(p => p.nfl_depth_rank ?? 0).filter(r => r > 0 && r < lead.nfl_depth_rank!));
+    if (ahead.size !== lead.nfl_depth_rank! - 1) continue;
     let floor = 0;
     for (const absent of backs.filter(unavailable)) {
       const compressed = lead.nfl_depth_rank === 1 && absent.nfl_depth_rank === 0
@@ -245,14 +303,23 @@ function nflLeadBacks(scope: Scope, facts: Record<string, Fact>, result: Record<
 export function footballOpportunity(scope: Scope, facts: Record<string, Fact>): Record<string, Fact> {
   if (scope.sport !== 'NFL' && scope.sport !== 'CFB') return facts;
   const result = { ...facts };
-  if (scope.sport === 'NFL') nflLeadBacks(scope, facts, result);
+  if (scope.sport === 'NFL') {
+    scope = { ...scope, players: scope.players.map(p => ({ ...p, nfl_depth_rank:
+      facts[p.id]?.nfl_depth_rank ?? validatedSignal(p, scope.signals ?? {}, scope.games)?.nfl_depth_rank ?? p.nfl_depth_rank })) };
+    nflLeadBacks(scope, facts, result);
+  }
   for (const p of scope.players) {
     // A scratch creates at most one new lead back, not two starters.
     if (scope.sport === 'NFL' && p.position === 'RB') continue;
     if (!p.nfl_depth_rank || facts[p.id]?.out) continue;
     const depth = scope.players.filter(q => q.game_id === p.game_id && q.team === p.team && q.position === p.position && (q.nfl_depth_rank ?? 0) > 0)
       .sort((a, b) => a.nfl_depth_rank! - b.nfl_depth_rank!);
-    if (!depth.some(q => facts[q.id]?.out)) continue;
+    const missing = depth.filter(q => facts[q.id]?.out);
+    if (!missing.length) continue;
+    if (scope.sport === 'NFL') {
+      const ahead = missing.filter(q => q.nfl_depth_rank! < p.nfl_depth_rank!).length;
+      if (!ahead || p.nfl_depth_rank - ahead > (p.position === 'WR' ? 3 : 1)) continue;
+    }
     const healthy = depth.filter(q => !facts[q.id]?.out && (facts[q.id]?.available || !/^(O|IR|D)$/.test(q.injury ?? '')));
     const starters = p.position === 'QB' ? 1 : p.position === 'WR' ? 3 : 2;
     if (healthy.slice(0, starters).some(q => q.id === p.id)) result[p.id] = {
@@ -275,14 +342,18 @@ function starterFloor(sport: string, position: string): number {
 export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date): Record<string, Signal> {
   const games = new Map(scope.games.map(g => [g.id, g]));
   const result: Record<string, Signal> = { ...scope.signals };
+  const regularGames = new Set(scope.games.filter(g => scope.sport === 'NFL' && etDay(g.start).slice(5, 7) !== '08').map(g => g.id));
   for (const p of scope.players) {
     const game = games.get(p.game_id), fact = facts[p.id];
     if (!game || Date.parse(game.start) <= now.getTime() || !fact) continue;
-    const prior = result[p.id];
+    const nfl = regularGames.has(game.id);
+    const prior = nfl ? validatedSignal(p, scope.signals ?? {}, scope.games) : result[p.id];
+    const rank = nfl ? fact.nfl_depth_rank ?? prior?.nfl_depth_rank : undefined;
     // A successful fresh role feed may revoke a previous starter; failed feeds retain it.
     const hasRole = fact.starter !== undefined;
-    const starter = hasRole ? fact.starter === true : prior?.starter === true;
-    let out = fact.out === true || (scope.sport === 'NHL' && p.position === 'G' && hasRole && !starter) || (prior?.out === true && prior.rotation_absent !== true && !starter && !fact.available) || /^(O|IR|IL|D)$/.test(p.injury ?? '') && !starter && !fact.available;
+    const starter = !(nfl && fact.out) && (hasRole ? fact.starter === true : prior?.starter === true);
+    const questionable = nfl ? (fact.questionable ? true : fact.available || starter ? false : prior?.questionable) : undefined;
+    let out = fact.out === true || (scope.sport === 'NHL' && p.position === 'G' && hasRole && !starter) || (prior?.out === true && prior.rotation_absent !== true && !starter && !fact.available) || (nfl ? nflOut : /^(O|IR|IL|D)$/).test(p.injury ?? '') && !starter && !fact.available;
     const priorForm = validSeasonForm(prior?.season_form, game, now) ? prior!.season_form : undefined;
     const freshForm = validSeasonForm(fact.season_form, game, now) ? fact.season_form : undefined;
     const form = scope.sport === 'NCAAM' ? freshForm
@@ -293,16 +364,22 @@ export function signalsFor(scope: Scope, facts: Record<string, Fact>, now: Date)
     out = out || rotationAbsent;
     // DK FPPG can still describe last year's roster. Current-season results
     // take precedence, with a conservative blend while the sample is small.
+    // A chart-only poll must not erase a better board estimate or reuse
+    // an old promotion bonus after the original starter returns.
+    const average = Number.isFinite(fact.average) ? fact.average : nfl && fact.nfl_depth_rank != null ? prior?.board_average : undefined;
     const baseline = form ? seasonEstimate(form, p.projection) * (missed > 0 && !starter ? 0.5 : 1)
-      : Math.max(0, Number.isFinite(fact.average) ? fact.average! : (Number.isFinite(p.projection) ? p.projection : 0));
-    const opportunity = scope.players.filter(q => q.game_id === p.game_id && teamKey(q.team) === teamKey(p.team)
-      && facts[q.id]?.out === true && q.position.split('/').some(pos => p.position.split('/').includes(pos))).length;
+      : Math.max(0, Number.isFinite(average) ? average! : (Number.isFinite(p.projection) ? p.projection : 0));
+    const opportunity = starter && basketball.has(scope.sport) ? scope.players.filter(q => q.game_id === p.game_id && teamKey(q.team) === teamKey(p.team)
+      && facts[q.id]?.out === true && q.position.split('/').some(pos => p.position.split('/').includes(pos))).length : 0;
     let projection = starter || fact.expected_starter ? Math.max(baseline, starterFloor(scope.sport, p.position)) : baseline;
+    if (nfl && !questionable && (!p.injury || questionable === false)) {
+      projection = Math.max(projection, nflRoleFloor(p, rank ?? p.nfl_depth_rank, scope.is_single_game));
+    }
     if (fact.lead_back_floor) projection = Math.max(projection, fact.lead_back_floor);
     if (starter && basketball.has(scope.sport)) projection *= 1 + Math.min(0.12, opportunity * 0.04);
-    if (fact.questionable && !starter) projection *= 0.65;
+    if ((questionable ?? fact.questionable) && !starter) projection *= 0.65;
     if (out) projection = 0;
-    result[p.id] = { projection: Math.round(projection * 10) / 10, out, starter, role_known: hasRole || prior?.role_known === true,
+    result[p.id] = { board_average: nfl ? average : undefined, nfl_depth_rank: rank, questionable, projection: Math.round(projection * 10) / 10, out, starter, role_known: hasRole || prior?.role_known === true,
       rotation_absent: rotationAbsent && !availabilityOut, season_form: form, season_rotation: form ? missed === 0 && form.games > 0 && form.minutes >= 10 && form.average >= 5 : undefined,
       batting_order: fact.batting_order, observed_at: now.toISOString(), game_id: p.game_id, sources: fact.source.split(',') };
   }
@@ -344,11 +421,47 @@ export function fits(p: Player, slot: string, sport: string): boolean {
 function hash(s: string): number {
   let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0;
 }
+// Apply the same depth limits as the initial draft to unlocked swaps. A
+// dated announcement can displace a listed starter. Never compress prices
+// into ranks or count a depth-only update as confirmed availability.
+function nflExclusions(scope: Scope, signals: Record<string, Signal>): Set<string> {
+  const excluded = new Set<string>();
+  if (scope.sport !== 'NFL') return excluded;
+  const regular = new Set(scope.games.filter(g => etDay(g.start).slice(5, 7) !== '08').map(g => g.id));
+  const groups = new Map<string, { player: Player; rank: number; announced: boolean; out: boolean }[]>();
+  for (const player of scope.players) {
+    if (!regular.has(player.game_id)) continue;
+    const sig = validatedSignal(player, signals, scope.games);
+    const out = sig?.out ?? nflOut.test(player.injury ?? '');
+    if (out) excluded.add(player.id);
+    if (!nflLimits[player.position] || !player.team) continue;
+    const key = [player.game_id, player.team, player.position].join('|');
+    const group = groups.get(key) ?? [];
+    group.push({ player, rank: sig?.nfl_depth_rank ?? player.nfl_depth_rank ?? 0, announced: !!sig?.starter && !out, out });
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    const position = group[0].player.position;
+    const named = group.filter(p => p.announced);
+    const starters = named.length <= (position === 'WR' ? 3 : 1) ? named : [];
+    // Only legacy manifests with no role data can fall back to projections.
+    if (!starters.length && group.every(p => p.player.nfl_depth_rank == null && signals[p.player.id]?.nfl_depth_rank == null)) continue;
+    for (const p of group) {
+      if (p.out || starters.includes(p)) continue;
+      const movedUp = group.filter(q => q.out && q.rank > 0 && q.rank < p.rank).length;
+      const movedDown = starters.filter(q => !q.rank || q.rank > p.rank).length;
+      if (!p.rank || p.rank - movedUp + movedDown > nflLimits[position]) excluded.add(p.player.id);
+    }
+  }
+  return excluded;
+}
+
 export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Signal>, now: Date): Bot[] {
   const byID = new Map(scope.players.map(p => [p.id, p]));
   const games = new Map(scope.games.map(g => [g.id, g]));
   const unlocked = (p: Player | undefined) => !!p && Date.parse(games.get(p.game_id)?.start ?? '') > now.getTime();
-  const projections = new Map(scope.players.map(p => [p.id, effectiveProjection(p, signals, scope.games)]));
+  const excluded = nflExclusions(scope, signals);
+  const projections = new Map(scope.players.map(p => [p.id, excluded.has(p.id) ? 0 : effectiveProjection(p, signals, scope.games)]));
   const projectionOf = (p: Player) => projections.get(p.id) ?? 0;
   const pool = scope.players.filter(p => unlocked(p) && projectionOf(p) > 0
     && (validatedSignal(p, signals, scope.games) ? !signals[p.id]?.out : !/^(O|D|IR|IL)/.test(p.injury ?? '')));
@@ -359,10 +472,11 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
     && scope.games.some(g => etDay(g.start).slice(5, 7) !== '08');
   const interest = new Map<string, number>();
   if (nflShowdown && bots.length) {
+    const previousExclusions = nflExclusions(scope, scope.signals ?? {});
     const drafted = new Map<string, number>();
     for (const bot of bots) for (const id of bot.player_ids) drafted.set(id, (drafted.get(id) ?? 0) + 1);
     for (const p of pool) {
-      const gain = projectionOf(p) - effectiveProjection(p, scope.signals ?? {}, scope.games);
+      const gain = projectionOf(p) - (previousExclusions.has(p.id) ? 0 : effectiveProjection(p, scope.signals ?? {}, scope.games));
       if (gain <= 1) continue;
       // The fraction of the estimate attributable to new information,
       // discounted for bots that already recognized the opportunity.
@@ -386,9 +500,10 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
     if (cost > scope.salary_cap) return bot;
     const unavailableCount = ids.filter(id => unlocked(byID.get(id)) && projectionOf(byID.get(id)!) === 0).length;
     for (let pass = 0; pass < unavailableCount + 2; pass++) {
-      let best: { slot: number; player: Player; gain: number; cost: number } | undefined;
+      let best: { slot: number; player: Player; gain: number; cost: number; priority: number } | undefined;
       for (let i = 0; i < ids.length; i++) {
         const current = byID.get(ids[i])!; if (!unlocked(current)) continue;
+        if (nflShowdown && ids[i] !== bot.player_ids[i]) continue; // One decision per slot per update.
         const currentProj = projectionOf(current);
         const required = scope.is_single_game ? '*' : (scope.slots?.[i] ?? '*');
         for (const p of legalPools.get(required) ?? []) {
@@ -406,7 +521,15 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
           if (rawGain <= Math.max(1, currentProj * 0.08) && currentProj > 0) continue;
           const preference = 0.8 + (hash(`${bot.name}|${p.id}`) % 401) / 1000;
           const gain = rawGain * preference + Math.max(0, cost - nextCost) / 10000;
-          if (!best || gain > best.gain) best = { slot: i, player: p, gain, cost: nextCost };
+          // Cover the actual vacancy before spending on unrelated upgrades.
+          // An announced or promoted replacement inherits the missing role.
+          const inherits = nflShowdown && currentProj === 0 && p.game_id === current.game_id
+            && p.team === current.team && p.position === current.position
+            && (signals[p.id]?.starter || signals[p.id]?.sources.includes('depth-injury-opportunity'));
+          const priority = inherits ? 2 : scope.sport === 'NFL' && currentProj === 0 ? 1 : 0;
+          if (!best || priority > best.priority || (priority === best.priority && gain > best.gain)) {
+            best = { slot: i, player: p, gain, cost: nextCost, priority };
+          }
         }
       }
       if (!best) break;
@@ -418,5 +541,5 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
 }
 // Timestamps alone do not cause field churn.
 export function materialKey(signals: Record<string, Signal>): string {
-  return JSON.stringify(Object.entries(signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, s]) => [id, s.projection, s.out, s.starter, s.role_known ?? false, s.rotation_absent ?? false, s.season_rotation ?? false, s.batting_order ?? null]));
+  return JSON.stringify(Object.entries(signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, s]) => [id, s.projection, s.out, s.starter, s.role_known ?? false, s.rotation_absent ?? false, s.season_rotation ?? false, s.batting_order ?? null, s.nfl_depth_rank ?? null, s.questionable ?? null, s.board_average ?? null]));
 }

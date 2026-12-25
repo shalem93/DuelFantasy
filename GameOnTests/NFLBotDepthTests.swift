@@ -127,6 +127,67 @@ struct NFLBotDepthTests {
         #expect(eligible == ["daniels", "prescott"])
         #expect(promoted.first { $0.id == "stick" }?.nflDepthRank == 2)
     }
+
+    @Test func announcementCanOverrideAStaleChartWithoutPromotingUnpricedPlayers() {
+        let game = generator().slateGames[0]
+        let now = game.startTime.addingTimeInterval(-60)
+        let input = [player("old", rank: 1), player("new", rank: 0), player("reserve", rank: 3),
+                     player("other", team: "SEA", rank: 1)]
+        func roles(_ signal: DFSPregameSignal) -> [DFSPlayer] {
+            DFSPregameProjection.applying(to: input, signals: ["new": signal], games: [game], sport: "NFL", now: now)
+        }
+        let starter = DFSPregameSignal(projection: 16, out: false, starter: true, battingOrder: nil,
+            observedAt: now, gameID: game.id, sources: ["espn-role-announcement"])
+        #expect(roles(starter).map(\.nflDepthRank) == [2, 1, 4, 1])
+        #expect(roles(starter).filter(NFLDFSBotPolicy.isEligible).map(\.id) == ["new", "other"])
+        let late = DFSPregameSignal(projection: 16, out: false, starter: true, battingOrder: nil,
+            observedAt: game.startTime, gameID: game.id, sources: ["late"])
+        #expect(roles(late).map(\.nflDepthRank) == [1, 0, 3, 1])
+        let out = DFSPregameSignal(projection: 0, out: true, starter: true, battingOrder: nil,
+            observedAt: now, gameID: game.id, sources: ["conflicting"])
+        #expect(roles(out).filter(NFLDFSBotPolicy.isEligible).map(\.id) == ["old", "other"])
+        #expect(NFLDFSBotPolicy.promotingPastUnavailable([player("only", rank: 2)]).filter(NFLDFSBotPolicy.isEligible).isEmpty)
+        let live = [player("hurt", rank: 1, injury: "O"), player("bench", rank: 2)]
+        #expect(NFLDFSBotPolicy.promotingPastUnavailable(live, pregameScratches: []).last?.nflDepthRank == 2)
+    }
+
+    @Test func freshDepthIsScopedToTheGameAndQuestionableIsNotHealthy() throws {
+        let game = generator().slateGames[0]
+        let now = game.startTime.addingTimeInterval(-60)
+        let input = [player("new", position: "RB", rank: 3)]
+        let json = """
+        {"projection":3.2,"starter":false,"out":false,"questionable":true,"nfl_depth_rank":1,
+         "observed_at":"2026-09-10T00:00:00Z","game_id":"game","sources":["espn-depth"]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let signal = try decoder.decode(DFSPregameSignal.self, from: Data(json.utf8))
+        let adjusted = DFSPregameProjection.applying(to: input, signals: ["new": signal], games: [game], sport: "NFL", now: now)
+        #expect(adjusted[0].nflDepthRank == 1 && adjusted[0].injuryStatus == "Q")
+        #expect(NFLDFSBotPolicy.roleFloor(adjusted[0], isSingleGame: true) == nil)
+        #expect(input[0].nflDepthRank == 3 && input[0].injuryStatus == nil)
+        #expect(DFSPregameProjection.applying(to: input, signals: ["new": signal], games: [], sport: "NFL", now: now)[0].nflDepthRank == 3)
+    }
+
+    @Test func lowAveragesCannotEraseHealthyStartersFromADeepShowdown() async {
+        // Enough premium alternatives to trigger both the confirmed pool
+        // and the six-point trim. No injured predecessor needs to be priced.
+        let prices = ["NE-rb1": 7600, "SEA-wr1": 3800, "SEA-te1": 3400]
+        let input = pool.map { p -> DFSPlayer in
+            guard let salary = prices[p.id] else { return p }
+            return DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position, salary: salary,
+                projectedPoints: 0.5, gameID: p.gameID, isConfirmedActive: false, nflDepthRank: 1)
+        }.filter { !$0.id.hasSuffix("-ir") } + [player("NE-K", position: "K"), player("SEA-K", team: "SEA", position: "K")]
+        let gen = generator()
+        let field = await Task.detached {
+            (0..<600).map { _ in gen.generateBotLineup(from: input, salaryCap: 50000, lineupSize: 6,
+                rosterSlots: ["MVP", "FLEX", "FLEX", "FLEX", "FLEX", "FLEX"], isSingleGame: true) }
+        }.value
+        #expect(field.allSatisfy { $0.count == 6 })
+        for id in prices.keys { #expect(field.contains { $0.contains(id) }) }
+        #expect(!field.joined().contains { $0.hasSuffix("-backup") || $0.hasSuffix("-rb3") })
+    }
+
 }
 
 private final class NFLDepthFixtureBundle: NSObject {

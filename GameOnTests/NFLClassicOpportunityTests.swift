@@ -27,6 +27,7 @@ struct NFLClassicOpportunityTests {
                                       observedAt: kickoff.addingTimeInterval(-300), gameID: "game", sources: ["board"])
         let pool = [first, next, third]
         #expect(floors(pool).isEmpty)
+        #expect(floors([first, third], signals: ["first": scratch]).isEmpty)
         let result = floors(pool, signals: ["first": scratch], locked: true)
         #expect(result.count == 1 && result["next"] == 18.6 * 0.8)
         #expect(floors(pool, signals: ["first": scratch, "next": scratch])["third"] != nil)

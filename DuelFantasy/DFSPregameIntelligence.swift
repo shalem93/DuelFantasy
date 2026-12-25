@@ -6,14 +6,16 @@ nonisolated struct DFSPregameSignal: Codable, Hashable, Sendable {
     let out: Bool
     let starter: Bool
     var roleKnown: Bool? = nil
+    var nflDepthRank: Int? = nil
+    var questionable: Bool? = nil
     var seasonRotation: Bool? = nil
     let battingOrder: Int?
     let observedAt: Date
     let gameID: String
     let sources: [String]
     enum CodingKeys: String, CodingKey {
-        case projection, out, starter, sources
-        case roleKnown = "role_known", seasonRotation = "season_rotation"
+        case projection, out, starter, sources, questionable
+        case nflDepthRank = "nfl_depth_rank", roleKnown = "role_known", seasonRotation = "season_rotation"
         case battingOrder = "batting_order", observedAt = "observed_at", gameID = "game_id"
     }
 }
@@ -67,7 +69,8 @@ nonisolated enum DFSPregameProjection {
     static func applying(to players: [DFSPlayer], signals: [String: DFSPregameSignal], games: [DFSSlateGame], sport: String, now: Date = Date()) -> [DFSPlayer] {
         guard !signals.isEmpty else { return players }
         let starts = Dictionary(games.map { ($0.id, $0.startTime) }, uniquingKeysWith: { a, _ in a })
-        return players.map { original in
+        var announced = Set<String>()
+        let adjusted = players.map { original in
             guard let signal = signals[original.id], let start = starts[signal.gameID],
                   valid(signal, for: original, start: start, now: now) else { return original }
             var player = original
@@ -80,7 +83,16 @@ nonisolated enum DFSPregameProjection {
             player.playedRecently = original.playedRecently || signal.starter
             player.isStartingGoalie = !signal.out && (sport == "NHL" && original.position == "G" && signal.roleKnown == true ? signal.starter : original.isStartingGoalie)
             player.nflDepthRank = original.nflDepthRank
+            if sport == "NFL", NFLDFSBotPolicy.isRegularSeason(on: start) {
+                if let rank = signal.nflDepthRank, rank >= 0 { player.nflDepthRank = rank }
+                if !signal.out {
+                    if signal.starter { announced.insert(player.id) }
+                    else if signal.questionable == true { player.injuryStatus = "Q" }
+                    else if signal.questionable == false { player.injuryStatus = nil }
+                }
+            }
             return player
         }
+        return announced.isEmpty ? adjusted : NFLDFSBotPolicy.prioritizingStarters(adjusted, announced: announced)
     }
 }

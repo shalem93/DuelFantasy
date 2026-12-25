@@ -1,4 +1,4 @@
-import { type Scope, type Fact, paths, eligibleGames, etDay, mergeFacts, rotowireNBA, espnFacts, draftKingsFacts, signalsFor, materialKey, repairBots, footballOpportunity, officialGame, newsRoleFacts } from './core.ts';
+import { type Scope, type Fact, paths, eligibleGames, etDay, mergeFacts, rotowireNBA, espnFacts, draftKingsFacts, signalsFor, materialKey, repairBots, footballOpportunity, officialGame, newsRoleFacts, nflDepthFacts } from './core.ts';
 import { ncaamSeasonFacts } from './ncaam-season.ts';
 
 const base = Deno.env.get('SUPABASE_URL')!;
@@ -76,7 +76,7 @@ Deno.serve(async request => {
         const summaries = await mapLimit(games, 4, async game => ({ game,
           payload: await load(`https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}/summary?event=${encodeURIComponent(game.id)}`) }));
         const verified = new Set<string>();
-        const teamNews: { teamID: string; game: Scope['games'][number] }[] = [];
+        const teamNews: { teamID: string; team: string; game: Scope['games'][number] }[] = [];
         let fallback: any = null;
         for (const { game, payload } of summaries) {
           let official = officialGame(payload, game.id);
@@ -96,7 +96,7 @@ Deno.serve(async request => {
             if (scope.sport === 'NFL' || scope.sport === 'CFB') {
               for (const competitor of payload.header?.competitions?.[0]?.competitors ?? []) {
                 if (!competitor.team?.id) continue;
-                teamNews.push({ teamID: String(competitor.team.id), game: actual });
+                teamNews.push({ teamID: String(competitor.team.id), team: competitor.team.abbreviation ?? '', game: actual });
               }
             }
           }
@@ -105,9 +105,14 @@ Deno.serve(async request => {
         await rest(`dfs_pregame_scopes?tournament_id=eq.${encodeURIComponent(scope.tournament_id)}`, 'PATCH', { games: scope.games });
         const dataScope = { ...scope, games: scope.games.filter(g => verified.has(g.id)) };
         // Keep slow team feeds from serializing an entire Sunday slate.
-        for (const facts of await mapLimit(teamNews, 4, async ({ teamID, game }) => {
-          const news = await load(`https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}/news?team=${encodeURIComponent(teamID)}&limit=20`);
-          return news ? newsRoleFacts(news, dataScope, game, new Date()) : {};
+        for (const facts of await mapLimit(teamNews, 4, async ({ teamID, team, game }) => {
+          const baseURL = `https://site.api.espn.com/apis/site/v2/sports/${paths[scope.sport]}`;
+          const [news, chart] = await Promise.all([
+            load(`${baseURL}/news?team=${encodeURIComponent(teamID)}&limit=20`),
+            scope.sport === 'NFL' ? load(`${baseURL}/teams/${encodeURIComponent(teamID)}/depthcharts`) : null,
+          ]);
+          const observed = new Date();
+          return mergeFacts(newsRoleFacts(news, dataScope, game, observed), nflDepthFacts(chart, dataScope, game, team, observed));
         })) factLists.push(facts);
         if (scope.sport === 'NBA') {
           const html = await load('https://www.rotowire.com/basketball/nba-lineups.php', true);

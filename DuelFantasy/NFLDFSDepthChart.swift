@@ -58,10 +58,10 @@ nonisolated struct NFLDFSDepthChart: Sendable {
 
 nonisolated enum NFLDFSBotPolicy {
     static func isUnavailable(_ status: String) -> Bool {
-        let value = status.uppercased().replacingOccurrences(of: "-", with: " ")
-        return ["O", "OUT", "D", "DOUBTFUL", "IR", "INACTIVE"].contains(value)
+        let value = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().replacingOccurrences(of: "-", with: " ")
+        return ["O", "OUT", "D", "DOUBTFUL", "IR", "INACTIVE", "NFI", "SUSP", "NA", "PHYSICALLY UNABLE TO PERFORM"].contains(value)
             || value.contains("INJURED RESERVE") || value.hasPrefix("IL")
-            || value.contains("SUSPEND") || value.contains("PUP")
+            || value.hasPrefix("SUSP") || value.contains("PUP")
     }
 
     static func isRegularSeason(on date: Date) -> Bool {
@@ -88,23 +88,70 @@ nonisolated enum NFLDFSBotPolicy {
         }
     }
 
+    /// Announcements are stronger than a stale depth chart. A salary
+    /// match (isConfirmedActive) or a projected start is not an announcement.
+    static func prioritizingStarters(_ players: [DFSPlayer], announced: Set<String>) -> [DFSPlayer] {
+        var result = players
+        let groups = Dictionary(grouping: players.indices.filter {
+            let p = players[$0]
+            return p.gameID != nil && !p.team.isEmpty && ["QB", "RB", "WR", "TE"].contains(p.position)
+                && ((p.nflDepthRank ?? 0) > 0 || announced.contains(p.id))
+        }) { "\(players[$0].gameID ?? "")|\(players[$0].team)|\(players[$0].position)" }
+        for group in groups.values {
+            let starters = group.filter { announced.contains(players[$0].id) }
+            guard let first = starters.first, starters.count <= (players[first].position == "WR" ? 3 : 1) else { continue }
+            // Move announced players to the front without closing gaps left
+            // by unpriced teammates or changing the order of other backups.
+            func prior(_ index: Int) -> Int {
+                let rank = players[index].nflDepthRank ?? 0
+                return rank > 0 ? rank : Int.max
+            }
+            let promoted = starters.sorted { prior($0) < prior($1) }
+            for (offset, i) in promoted.enumerated() { result[i].nflDepthRank = offset + 1 }
+            for i in group where !announced.contains(players[i].id) {
+                result[i].nflDepthRank = prior(i) + promoted.filter { prior($0) > prior(i) }.count
+            }
+        }
+        return result
+    }
+
+    /// Protect starting roles when the absent veteran isn't on the priced
+    /// slate. An unproven receiver or blocking TE can participate without
+    /// getting a star projection just because he heads a formation.
+    static func roleFloor(_ p: DFSPlayer, isSingleGame: Bool) -> Double? {
+        guard p.salary > 0, (p.injuryStatus ?? "").isEmpty else { return nil }
+        switch (p.position, p.nflDepthRank ?? 0) {
+        case ("QB", 1): return 16
+        case ("RB", 1): return 10
+        case ("WR", 1...2), ("TE", 1):
+            let ceiling = p.position == "TE" ? 7.0 : 9.0
+            let price = Double(p.salary) / 1000
+            return min(ceiling, isSingleGame ? max(3, price * 1.35) : max(6, price * 2))
+        default: return nil
+        }
+    }
+
     /// Re-rank each team's depth after removing players the slate marks
     /// unavailable. Depth ranks come from ESPN's chart, which can lag a
     /// late scratch — DK's board flagged Baker Mayfield OUT, the chart still
     /// had him QB1, and Jalon Daniels (QB2) stayed ineligible: TB had NO
     /// draftable quarterback and the starter sat at 0% in a 2-QB showdown.
-    static func promotingPastUnavailable(_ players: [DFSPlayer]) -> [DFSPlayer] {
+    static func promotingPastUnavailable(_ players: [DFSPlayer], pregameScratches: Set<String>? = nil) -> [DFSPlayer] {
         var out = players
         let groups = Dictionary(grouping: players.indices.filter { (players[$0].nflDepthRank ?? 0) > 0 }) {
             "\(players[$0].gameID ?? "")|\(players[$0].team)|\(players[$0].position)"
         }
         for (_, idxs) in groups {
             let ordered = idxs.sorted { (players[$0].nflDepthRank ?? 99) < (players[$1].nflDepthRank ?? 99) }
-            var rank = 0
+            // Only move up past known scratches. A missing price for QB1
+            // is not evidence that the listed QB2 will start.
+            var removed = 0
             for i in ordered {
-                if isUnavailable(players[i].injuryStatus ?? "") { continue }
-                rank += 1
-                if rank != players[i].nflDepthRank { out[i].nflDepthRank = rank }
+                if isUnavailable(players[i].injuryStatus ?? "") {
+                    if pregameScratches?.contains(players[i].id) ?? true { removed += 1 }
+                    continue
+                }
+                if removed > 0, let rank = players[i].nflDepthRank { out[i].nflDepthRank = max(1, rank - removed) }
             }
         }
         return out
@@ -126,13 +173,18 @@ nonisolated enum NFLDFSBotPolicy {
             let leaders = ranked.filter { adjusted[$0].nflDepthRank == rank }
             guard leaders.count == 1, let index = leaders.first, let gameID = adjusted[index].gameID,
                   let game = games.first(where: { $0.id == gameID }) else { continue }
+            // A third-string player cannot inherit the lead workload
+            // when the price feed simply omitted the second string.
+            let ahead = Set(group.compactMap { adjusted[$0].nflDepthRank }.filter { $0 > 0 && $0 < rank })
+            guard ahead.count == rank - 1 else { continue }
             let lead = adjusted[index]
             guard !["Q", "GTD", "QUESTIONABLE"].contains(lead.injuryStatus?.uppercased() ?? "") else { continue }
             for i in group where isUnavailable(adjusted[i].injuryStatus ?? "") {
                 let absent = original[i]
+                let absentRank = adjusted[i].nflDepthRank
                 // The provider strips pregame scratches (rank 0). Require a
                 // real RB1 and a more expensive, productive missing teammate.
-                let compressed = rank == 1 && absent.nflDepthRank == 0 && absent.salary > lead.salary
+                let compressed = rank == 1 && absentRank == 0 && absent.salary > lead.salary
                     && absent.projectedPoints >= 10 && absent.projectedPoints > original[index].projectedPoints
                 // On an unadjusted chart the scratch may still be RB1.
                 // A live injury cannot establish a new backfield role.
@@ -140,7 +192,7 @@ nonisolated enum NFLDFSBotPolicy {
                 let scratched = signals[absent.id].map {
                     $0.out && DFSPregameProjection.valid($0, for: absent, start: game.startTime, now: now)
                 } ?? false
-                let promoted = rank > 1 && absent.nflDepthRank == 1 && (beforeLock || scratched)
+                let promoted = rank > 1 && absentRank == 1 && (beforeLock || scratched)
                 guard compressed || promoted else { continue }
                 // Discount the missing workload for committee usage. Cap the
                 // inferred floor, never a better independent projection.

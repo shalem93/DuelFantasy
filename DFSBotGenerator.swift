@@ -466,11 +466,11 @@ nonisolated struct DFSBotGenerator: Sendable {
         // A confirmed starting goalie is always "confirmed" for the pool,
         // whatever his salary match said — Shesterkin and Swayman sat at 0%
         // because NYR/BOS prices hadn't matched.
-        let confirmed = eligible.filter { $0.isConfirmedActive || (effectiveSport == "NHL" && $0.position == "G" && $0.isStartingGoalie) }
-        // Football "confirmed" = inferred depth-chart starter (QB1, RB1–2,
-        // WR1–3, TE1 per team). A showdown has ~14 of them; a team without
-        // a priced TE dips under lineupSize*2 and would fall back to the
-        // full pool — keep the starter-only pool as long as a lineup fits.
+        let nflRegular = effectiveSport == "NFL" && NFLDFSBotPolicy.isRegularSeason(on: slateGames.first?.startTime ?? Date())
+        let confirmed = eligible.filter {
+            $0.isConfirmedActive || (effectiveSport == "NHL" && $0.position == "G" && $0.isStartingGoalie)
+                || (nflRegular && NFLDFSBotPolicy.roleFloor($0, isSingleGame: isSingleGame) != nil)
+        }
         let confirmedThreshold: Int = {
             if effectiveSport == "NHL" { return lineupSize + 5 }
             if effectiveSport == "NFL" || effectiveSport == "CFB" {
@@ -598,7 +598,15 @@ nonisolated struct DFSBotGenerator: Sendable {
             } else {
                 // Batting orders not yet posted or don't cover all positions —
                 // use projection/salary as a proxy.
-                let likelyStarters = basePool.filter { $0.projectedPoints >= 6.0 || $0.position == "SP" || $0.position == "G" }
+                let nflShowdown = nflRegular && isSingleGame
+                let likelyStarters = basePool.filter { player in
+                    if player.projectedPoints >= 6 || player.position == "SP" || player.position == "G" { return true }
+                    guard nflShowdown else { return false }
+                    // The six-point cut used to drop an entire starting
+                    // position from both initial drafts and salary upgrades.
+                    return NFLDFSBotPolicy.roleFloor(player, isSingleGame: true) != nil
+                        || player.position == "DST" || (player.position == "K" && player.projectedPoints > 0)
+                }
                 // Football also needs DEPTH per slot, not mere coverage: the
                 // 6.0-projection trim can leave 1-2 candidates per position
                 // (preseason projections cluster low), and with one candidate
@@ -722,14 +730,32 @@ nonisolated struct DFSBotGenerator: Sendable {
         let now = Date()
         var pregamePlayers = DFSPregameProjection.applying(to: sourcePlayers, signals: pregameSignals, games: slateGames, sport: effectiveSport, now: now)
         var leadBackFloors: [String: Double] = [:]
+        var nflSignalIDs = Set<String>()
         // Apply the role before the six-point pool trim. Showdown's salary
         // weighting cannot recover a starter who never reached the draft.
         if enforceNFLDepth {
             leadBackFloors = NFLDFSBotPolicy.leadBackFloors(original: sourcePlayers, adjusted: pregamePlayers,
                 games: slateGames, startedGameIDs: startedGameIDs, signals: pregameSignals, isSingleGame: isSingleGame, now: now)
-            for i in pregamePlayers.indices where pregamePlayers[i].position == "RB" {
+            let games = Dictionary(slateGames.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var scratches = Set<String>()
+            for player in pregamePlayers {
+                guard let id = player.gameID, let game = games[id] else { continue }
+                if let signal = pregameSignals[player.id],
+                   DFSPregameProjection.valid(signal, for: player, start: game.startTime, now: now) {
+                    nflSignalIDs.insert(player.id)
+                    if signal.out { scratches.insert(player.id) }
+                } else if !startedGameIDs.contains(id), game.state == "pre", game.startTime > now,
+                          NFLDFSBotPolicy.isUnavailable(player.injuryStatus ?? "") {
+                    scratches.insert(player.id)
+                }
+            }
+            if !scratches.isEmpty {
+                pregamePlayers = NFLDFSBotPolicy.promotingPastUnavailable(pregamePlayers, pregameScratches: scratches)
+            }
+            for i in pregamePlayers.indices {
                 let p = pregamePlayers[i]
-                guard let floor = leadBackFloors[p.id], p.projectedPoints < floor else { continue }
+                let floor = max(leadBackFloors[p.id] ?? 0, NFLDFSBotPolicy.roleFloor(p, isSingleGame: isSingleGame) ?? 0)
+                guard floor > 0, p.projectedPoints < floor else { continue }
                 pregamePlayers[i] = DFSPlayer(id: p.id, name: p.name, team: p.team, position: p.position,
                     salary: p.salary, projectedPoints: floor, gameID: p.gameID, injuryStatus: p.injuryStatus, battingOrder: p.battingOrder,
                     isConfirmedActive: p.isConfirmedActive, gamesPlayed: p.gamesPlayed,
@@ -742,7 +768,7 @@ nonisolated struct DFSBotGenerator: Sendable {
         let collegeEligible = effectiveSport == "NCAAM"
             ? NCAAMBotForm.eligible(informedPlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals) : informedPlayers
         let players = enforceNFLDepth
-            ? NFLDFSBotPolicy.promotingPastUnavailable(collegeEligible).filter(NFLDFSBotPolicy.isEligible)
+            ? collegeEligible.filter(NFLDFSBotPolicy.isEligible)
             : collegeEligible
         guard !enforceNFLDepth || players.count >= lineupSize else { return [] }
         // PGA bots have no position constraints — use salary-weighted random generation
@@ -1187,7 +1213,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // Goalie/GK picks: very flat weighting so ownership spreads
                         // across all starting keepers (~6 per slate).
                         w = pow(proj, 0.4)
-                    } else if isSingleGame && (sport == "NFL" || sport == "CFB") {
+                    } else if isSingleGame && (effectiveSport == "NFL" || effectiveSport == "CFB") {
                         // Football showdowns weight by SALARY, not stat-based
                         // projections: DK's showdown price encodes expected
                         // snaps for THIS game. Stat projections rated resting
@@ -1207,7 +1233,7 @@ nonisolated struct DFSBotGenerator: Sendable {
                         // season of logs and a high average is the week-1
                         // target; a one-game line is not proof of anything.
                         if effectiveSport == "NFL", !isFootballPreseason,
-                           pregameSignals[p.id] != nil, cfbStatScale > 0 {
+                           nflSignalIDs.contains(p.id), cfbStatScale > 0 {
                             salaryProj = salaryProj * 0.3 + max(p.projectedPoints, 0.5) * cfbStatScale * 0.7
                         }
                         if effectiveSport == "CFB", cfbStatScale > 0 {

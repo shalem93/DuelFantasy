@@ -335,17 +335,22 @@ nonisolated struct ESPNNFLDFSSlateProvider: DFSSlateProvider {
         }
 
         let depthCharts = await depthChartsTask
-        let gamesByID = Dictionary(includedGames.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        sortedPlayers = sortedPlayers.map { player in
+        // Snapshot the same pregame depth for both boards. A live injury
+        // must never promote a backup during settlement.
+        let depthTime = Date()
+        let pregameIDs = Set(includedGames.filter { $0.startTime > depthTime && $0.state == "pre" }.map(\.id))
+        let activeRanks = depthCharts.mapValues { $0.ranks(excludingUnavailable: true) }
+        let fullRanks = depthCharts.mapValues { $0.ranks(excludingUnavailable: false) }
+        func withDepth(_ player: DFSPlayer) -> DFSPlayer {
             var ranked = player
-            guard let chart = depthCharts[player.team] else { return ranked }
-            // Pregame absences promote the next available player. Once a
-            // game starts, a live injury must not redraft the field around
-            // its replacement (e.g. Darnold getting hurt mid-game).
-            let pregame = player.gameID.flatMap { gamesByID[$0] }.map { $0.startTime > Date() && $0.state == "pre" } ?? false
-            ranked.nflDepthRank = chart.ranks(excludingUnavailable: pregame)[player.id] ?? 0
+            let ranks = pregameIDs.contains(player.gameID ?? "") ? activeRanks : fullRanks
+            if let team = ranks[player.team] { ranked.nflDepthRank = team[player.id] ?? 0 }
             return ranked
         }
+        sortedPlayers = sortedPlayers.map(withDepth)
+        // Sunday showdown additions bypass classic pricing. They still need
+        // their own role before the pool and pregame manifest are built.
+        showdownOnlyPlayers = showdownOnlyPlayers.map(withDepth)
 
         let perGameShowdown = await perGameShowdownTask
         let estimatedGames = includedGames.filter { perGameShowdown[$0.id] == nil && !carryOverIDs.contains($0.id) }

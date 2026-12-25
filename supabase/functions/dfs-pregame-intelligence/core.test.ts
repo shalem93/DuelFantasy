@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { type Scope, type Signal, type Player, type Bot, rotowireNBA, draftKingsFacts, espnFacts, signalsFor, repairBots, effectiveProjection, materialKey, footballOpportunity, fits, officialGame, newsRoleFacts } from './core.ts';
+import { type Scope, type Signal, type Player, type Bot, rotowireNBA, draftKingsFacts, espnFacts, signalsFor, repairBots, effectiveProjection, materialKey, footballOpportunity, fits, officialGame, newsRoleFacts, nflDepthFacts, mergeFacts } from './core.ts';
 const start = '2026-11-03T00:30:00Z';
 const now = new Date('2026-11-03T00:15:00Z');
 function player(id: string, projection = 15, salary = 4000, position = 'PG', team = 'IND'): Player {
@@ -206,6 +206,7 @@ test('NFL late scratch repairs unlocked RB slots, never the locked lineup or a h
   assert.equal(sig.first.projection, 0);
   assert.equal(sig.backup.projection, 14.4);
   assert.equal(sig.other, undefined);
+  assert.equal(footballOpportunity({ ...s, players: [first, other] }, { first: { out: true, source: 'board' } }).other, undefined);
   const bots = [{ name: 'bot', player_ids: ['first'] }];
   assert.deepEqual(repairBots(s, bots, sig, now)[0].player_ids, ['backup']);
   assert.deepEqual(repairBots(s, bots, sig, new Date(start)), bots);
@@ -308,4 +309,75 @@ test('NFL showdown reacts to a promotion without repeatedly replacing healthy pi
   const replacements = repairBots({ ...s, signals: sig }, changed, injury, now);
   assert.ok(replacements.filter((_, i) => changed[i].player_ids.includes('wr1') && !changed[i].player_ids.includes(next.id))
     .every(b => b.player_ids.includes(next.id) && !b.player_ids.includes('wr1')));
+});
+
+test('NFL refresh ranks a full formation before pricing and uses only the correct team, season and pregame window', () => {
+  const chart = JSON.parse(readFileSync(new URL('../../../GameOnTests/Fixtures/nfl-depth-17.json', import.meta.url), 'utf8'));
+  const players = [['4240391', 'QB'], ['4047646', 'WR'], ['4361432', 'WR'], ['4427095', 'WR'], ['2991662', 'WR'],
+    ['4432710', 'RB'], ['4431431', 'RB']].map(([id, pos]) => player('nfl-' + id, 3, 3600, pos, 'NE'));
+  const s = scope(players, 'NFL');
+  const game = s.games[0] = { ...s.games[0], home: 'NE' };
+  const facts = nflDepthFacts(chart, s, game, 'NE', now);
+  assert.deepEqual(players.map(p => facts[p.id].nfl_depth_rank), [2, 1, 2, 3, 4, 0, 2]);
+  assert.equal(facts['nfl-4432710'].out, true);
+  assert.equal(facts['nfl-4047646'].starter, undefined);
+  assert.deepEqual(nflDepthFacts(chart, s, game, 'ATL', now), {});
+  assert.deepEqual(nflDepthFacts(chart, s, { ...game, id: 'other' }, 'NE', now), {});
+  assert.deepEqual(nflDepthFacts(chart, s, game, 'NE', new Date(start)), {});
+  assert.deepEqual(nflDepthFacts({ ...chart, season: { year: 2025 } }, s, game, 'NE', now), {});
+  assert.deepEqual(nflDepthFacts(chart, { ...s, sport: 'CFB' }, game, 'NE', now), {});
+  delete chart.depthchart[0].positions.qb;
+  assert.deepEqual(nflDepthFacts(chart, s, game, 'NE', now), {});
+});
+
+test('a new QB announcement takes precedence over price and depth until lock, but an inactive report wins', () => {
+  const old = { ...player('old', 23, 8000, 'QB'), nfl_depth_rank: 1 };
+  const fresh = { ...player('new', 1, 4000, 'QB'), name: 'Next Player', nfl_depth_rank: 0 };
+  const s = { ...scope([old, fresh], 'NFL'), slots: ['QB'] };
+  const bots = [{ name: 'bot', player_ids: ['old'] }];
+  const news = newsRoleFacts([{ published: now.toISOString(), headline: 'Next Player will get the start tonight' }], s, s.games[0], now);
+  const signals = signalsFor(s, footballOpportunity(s, news), now);
+  assert.equal(signals.new.projection, 16);
+  assert.deepEqual(repairBots(s, bots, signals, now)[0].player_ids, ['new']);
+  assert.deepEqual(repairBots(s, bots, signals, new Date(start)), bots);
+  const injured = signalsFor(s, mergeFacts(news, { new: { out: true, source: 'board' } }), now);
+  assert.equal(injured.new.projection, 0);
+  assert.equal(injured.new.starter, false);
+  assert.deepEqual(repairBots(s, bots, injured, now), bots);
+  const projected = signalsFor(s, { new: { expected_starter: true, source: 'expected' } }, now);
+  assert.deepEqual(repairBots(s, bots, projected, now), bots);
+});
+
+test('a rank-only update triggers pregame swaps and does not promote a lone priced QB2', () => {
+  const first = { ...player('one', 20, 7700, 'QB'), nfl_depth_rank: 1 };
+  const next = { ...player('two', 20, 6000, 'QB'), nfl_depth_rank: 2 };
+  const s = { ...scope([first, next], 'NFL'), slots: ['QB'] };
+  const old = signalsFor(s, { one: { nfl_depth_rank: 1, source: 'espn-depth' }, two: { nfl_depth_rank: 2, source: 'espn-depth' } }, now);
+  const fresh = signalsFor(s, { one: { nfl_depth_rank: 2, source: 'espn-depth' }, two: { nfl_depth_rank: 1, source: 'espn-depth' } }, now);
+  assert.notEqual(materialKey(old), materialKey(fresh));
+  const bots = [{ name: 'bot', player_ids: ['one'] }];
+  assert.deepEqual(repairBots({ ...s, signals: old }, bots, fresh, now)[0].player_ids, ['two']);
+  const partial = signalsFor({ ...s, signals: fresh }, { two: { available: true, source: 'board' } }, now);
+  assert.equal(partial.two.nfl_depth_rank, 1);
+  const other = { ...first, team: 'ATL', projection: 18 };
+  assert.deepEqual(repairBots({ ...s, players: [other, next] }, bots, old, now), bots);
+});
+
+test('season averages cannot erase healthy roles, inflate a bench scratch or override a questionable report', () => {
+  const players = ['RB', 'WR', 'TE'].map(pos => ({ ...player(pos, 0.5, 3800, pos), nfl_depth_rank: 1 }));
+  const bench = { ...player('bench', 3, 2000, 'TE'), nfl_depth_rank: 3 };
+  const s = { ...scope([...players, bench], 'NFL'), is_single_game: true };
+  const facts = footballOpportunity(s, { RB: { average: 2, source: 'board' }, WR: { source: 'board' },
+    TE: { source: 'board' }, bench: { out: true, source: 'board' } });
+  assert.equal(facts.TE.expected_starter, undefined);
+  const sig = signalsFor(s, facts, now);
+  assert.deepEqual(players.map(p => sig[p.id].projection), [10, 5.1, 5.1]);
+  assert.equal(sig.RB.starter, false);
+  const concern = signalsFor(s, { RB: { source: 'board', average: 4, questionable: true } }, now);
+  assert.equal(concern.RB.questionable, true);
+  assert.equal(concern.RB.projection, 2.6);
+  const strong = signalsFor(s, { RB: { source: 'board', average: 18 } }, now);
+  assert.equal(strong.RB.projection, 18);
+  const chartOnly = signalsFor({ ...s, signals: strong }, { RB: { source: 'espn-depth', nfl_depth_rank: 1 } }, now);
+  assert.equal(chartOnly.RB.projection, 18);
 });
