@@ -2220,7 +2220,8 @@ final class DFSViewModel {
         positionFitsSlot(player.position, slot: slot)
     }
 
-    private func positionFitsSlot(_ position: String, slot: String) -> Bool {
+    /// Shared by the lineup builder and the read-only live optimizer.
+    func positionFitsSlot(_ position: String, slot: String) -> Bool {
         let effectiveSport = sport
         if NBARosterSlots.sports.contains(effectiveSport), tournament?.isSingleGame != true, NBARosterSlots.classic.contains(slot) {
             return NBARosterSlots.fits(position, slot: slot)

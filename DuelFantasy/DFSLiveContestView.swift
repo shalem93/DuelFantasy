@@ -22,6 +22,7 @@ struct DFSLiveContestView: View {
     var expectedTournamentID: String? = nil
     var expectedLineupNumber: Int? = nil
     @State private var showLateSwap = false
+    @State private var showOptimalLineup = false
     /// Player whose game-log sheet is open (tap a name in any lineup row).
     @State private var inspectedPlayer: DFSPlayer? = nil
     /// Basketball box-score page in expanded lineups: 0 = PTS…BLK,
@@ -166,6 +167,12 @@ struct DFSLiveContestView: View {
         .sheet(item: $inspectedPlayer) { player in
             DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false,
                                 contestStats: viewModel.livePlayerStats[player.id]) {}
+        }
+        .sheet(isPresented: $showOptimalLineup) {
+            if let id = expectedTournamentID ?? viewModel.tournament?.id {
+                DFSOptimalLineupSheet(viewModel: viewModel, tournamentID: id)
+                    .id(id)
+            }
         }
         .sheet(isPresented: $showLateSwap) {
             NavigationStack {
@@ -782,45 +789,20 @@ struct DFSLiveContestView: View {
 
     private var leaderboardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Leaderboard")
-                    .font(.headline)
-                Spacer()
-                let lbEntryCount = viewModel.tournament?.entryCount ?? 0
-                if lbEntryCount > 10, viewModel.leaderboardEntries.count < min(lbEntryCount, 25) {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini)
-                        Text("Loading field…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("\(viewModel.leaderboardEntries.count) entries")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { showFriendsOnly.toggle() }
-                } label: {
-                    Image(systemName: showFriendsOnly ? "person.2.fill" : "person.2")
-                        .font(.subheadline)
-                        .foregroundStyle(showFriendsOnly ? .white : brandPurple)
-                        .padding(5)
-                        .background(showFriendsOnly ? brandPurple : Color.clear)
-                        .clipShape(Circle())
-                }
-                .accessibilityLabel(showFriendsOnly ? "Showing friends only" : "Show friends only")
-                Button {
+            DFSLeaderboardHeader(
+                entryCount: viewModel.leaderboardEntries.count,
+                fieldSize: viewModel.tournament?.entryCount ?? 0,
+                friendsOnly: showFriendsOnly,
+                searching: showPlayerSearch,
+                showOptimal: { showOptimalLineup = true },
+                toggleFriends: { withAnimation(.easeInOut(duration: 0.2)) { showFriendsOnly.toggle() } },
+                toggleSearch: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showPlayerSearch.toggle()
                         if !showPlayerSearch { playerSearchText = "" }
                     }
-                } label: {
-                    Image(systemName: showPlayerSearch ? "xmark" : "magnifyingglass")
-                        .font(.subheadline)
-                        .foregroundStyle(brandPurple)
                 }
-            }
+            )
             if showFriendsOnly, visibleLeaderboardEntries.count <= 1 {
                 Text(DFSViewModel.acceptedFriendIDs.isEmpty ? "Add friends from a profile to see their lineups here." : "None of your friends entered this contest.")
                     .font(.caption)
@@ -1606,5 +1588,74 @@ struct DFSGameScoreLine: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+struct DFSLeaderboardHeader: View {
+    let entryCount: Int
+    let fieldSize: Int
+    let friendsOnly: Bool
+    let searching: Bool
+    let showOptimal: () -> Void
+    let toggleFriends: () -> Void
+    let toggleSearch: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                heading.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                controls
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                heading
+                controls
+            }
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Leaderboard").font(.headline)
+            if fieldSize > 10, entryCount < min(fieldSize, 25) {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text("Loading field…")
+                }.foregroundStyle(.secondary)
+            } else {
+                Text("\(entryCount) entries").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 0) {
+            Button(action: showOptimal) {
+                Image(systemName: "crown.fill")
+                    .frame(width: 34, height: 34)
+                    .background(DuelStyle.purple.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Show optimal lineup")
+            .accessibilityHint("See the best roster under the salary cap using live points.")
+            .accessibilityIdentifier("dfs.live.optimalLineup")
+            Button(action: toggleFriends) {
+                Image(systemName: friendsOnly ? "person.2.fill" : "person.2")
+                    .foregroundStyle(friendsOnly ? .white : DuelStyle.purple)
+                    .frame(width: 34, height: 34)
+                    .background(friendsOnly ? DuelStyle.purple : Color.clear, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(friendsOnly ? "Showing friends only" : "Show friends only")
+            Button(action: toggleSearch) {
+                Image(systemName: searching ? "xmark" : "magnifyingglass")
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(searching ? "Close player search" : "Search players")
+        }
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(DuelStyle.purple)
     }
 }
