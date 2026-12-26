@@ -153,6 +153,113 @@ struct NFLGradingTests {
         #expect(live.playerLiveStats["nfl-def-TB"]?.blocks == 2)
         #expect(live.playerFantasyPoints["nfl-def-TB"] == 10)
     }
+
+    // Trimmed ESPN summary for BUF at DEN, Dec 25, 2026. Buffalo fumbled
+    // three times, lost two and recovered one of its own. Denver lost one.
+    private func buffaloDenver() throws -> [String: Any] {
+        let url = try #require(Bundle(for: NFLGradingFixtureProtocol.self).url(forResource: "nfl-buf-den-defense-20261225", withExtension: "json"))
+        return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    private func buffaloDenverSnapshot(_ json: [String: Any]) async throws -> DFSScoreSnapshot {
+        NFLGradingFixtureProtocol.payload = try JSONSerialization.data(withJSONObject: json)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NFLGradingFixtureProtocol.self]
+        let provider = ESPNNFLDFSLiveScoringProvider(session: URLSession(configuration: config))
+        let game = DFSSlateGame(id: "401873142", awayTeam: "BUF", homeTeam: "DEN", startTime: .distantPast)
+        return try await provider.fetchScoreSnapshot(for: [game])
+    }
+
+    @Test func denverScoresTwoTakeawaysAndBuffaloOne() async throws {
+        let final = try await buffaloDenverSnapshot(buffaloDenver())
+        #expect(final.allGamesFinal)
+        let denver = try #require(final.playerLiveStats["nfl-def-DEN"])
+        #expect(denver.steals == 4 && denver.blocks == 0 && denver.fta == 24)
+        #expect(denver.turnovers == 2)
+        #expect(DFSStatChipBuilder.football(denver).contains(DFSStatChip(value: "2", label: "FUM REC")))
+        #expect(denver.fantasyPoints == 8)
+        #expect(final.playerFantasyPoints["nfl-def-DEN"] == 8)
+        #expect(final.playerLiveStats["nfl-def-BUF"]?.turnovers == 1)
+        #expect(final.playerFantasyPoints["nfl-def-BUF"] == 3)
+
+        // Shakir recovered his own fumble. Bryant lost his, once.
+        #expect(final.playerLiveStats["nfl-4373678"]?.turnovers == 0)
+        #expect(final.playerFantasyPoints["nfl-4373678"] == 26.3)
+        #expect(final.playerLiveStats["nfl-4600981"]?.extraStats?["FUML"] == 1)
+        #expect(final.playerFantasyPoints["nfl-4600981"] == 31.1)
+
+        let entry = DFSFieldEntry(id: UUID(), name: "BUF at DEN",
+                                  playerIDs: ["nfl-def-DEN", "nfl-4373678", "nfl-4600981"], isCurrentUser: true)
+        let board = DFSEngine.computeLeaderboard(fieldEntries: [entry], playersByID: [:], scoreSnapshot: final)
+        let points = try #require(board.first?.points)
+        #expect(abs(points - 65.4) < 0.001)
+    }
+
+    private func liveBoxWithoutTeamStats() throws -> [String: Any] {
+        var json = try buffaloDenver()
+        json["header"] = ["competitions": [["status": ["type": ["state": "in"], "period": 4, "displayClock": "2:00"]]]]
+        var box = json["boxscore"] as! [String: Any]
+        box.removeValue(forKey: "teams")
+        json["boxscore"] = box
+        return json
+    }
+
+    @Test func liveRecoveriesFollowLostTotalsThenPlayerLosses() async throws {
+        var json = try liveBoxWithoutTeamStats()
+        // Leave only Buffalo's LOST total, then just player rows with semantic keys.
+        editGroup(&json, team: 1, name: "fumbles") { $0["totals"] = [] }
+        editGroup(&json, team: 0, name: "fumbles") { $0["athletes"] = [] }
+        let totals = try await buffaloDenverSnapshot(json)
+        #expect(!totals.allGamesFinal)
+        #expect(totals.playerLiveStats["nfl-def-DEN"]?.turnovers == 2)
+
+        json = try liveBoxWithoutTeamStats()
+        for team in 0...1 {
+            editGroup(&json, team: team, name: "fumbles") {
+                $0["totals"] = []
+                $0.removeValue(forKey: "labels")
+            }
+        }
+        let rows = try await buffaloDenverSnapshot(json)
+        #expect(rows.playerLiveStats["nfl-def-DEN"]?.turnovers == 2)
+        #expect(rows.playerLiveStats["nfl-def-BUF"]?.turnovers == 1)
+        #expect(rows.playerLiveStats["nfl-4600981"]?.turnovers == 1)
+    }
+
+    @Test func teamLossesOverrideStaleRecoveryTotalsEvenAtZero() async throws {
+        var json = try buffaloDenver()
+        var box = json["boxscore"] as! [String: Any]
+        var teams = box["teams"] as! [[String: Any]]
+        teams[0]["statistics"] = [["name": "fumblesLost", "displayValue": "0"]]
+        teams[1]["statistics"] = [["name": "fumblesLost", "value": 1]]
+        box["teams"] = Array(teams.reversed())
+        json["boxscore"] = box
+        let corrected = try await buffaloDenverSnapshot(json)
+        #expect(corrected.playerLiveStats["nfl-def-DEN"]?.turnovers == 0)
+        #expect(corrected.playerFantasyPoints["nfl-def-DEN"] == 4)
+        #expect(corrected.playerLiveStats["nfl-def-BUF"]?.turnovers == 1)
+    }
+
+    @Test func missingLossesUseRecoveryTotalOrExplicitDefenseButNeverIndividualREC() async throws {
+        var json = try liveBoxWithoutTeamStats()
+        editGroup(&json, team: 1, name: "fumbles") {
+            $0["totals"] = []
+            $0["athletes"] = []
+        }
+        // The team's REC total excludes Shakir recovering his own fumble.
+        let total = try await buffaloDenverSnapshot(json)
+        #expect(total.playerLiveStats["nfl-def-BUF"]?.turnovers == 1)
+        editGroup(&json, team: 0, name: "fumbles") { $0["totals"] = [] }
+        let missing = try await buffaloDenverSnapshot(json)
+        #expect(missing.playerLiveStats["nfl-def-BUF"]?.turnovers == 0)
+        editGroup(&json, team: 0, name: "defensive") {
+            $0["labels"] = ["FR"]
+            $0["totals"] = []
+            $0["athletes"] = [["stats": ["1"]]]
+        }
+        let defense = try await buffaloDenverSnapshot(json)
+        #expect(defense.playerLiveStats["nfl-def-BUF"]?.turnovers == 1)
+    }
 }
 
 private final class NFLGradingFixtureProtocol: URLProtocol, @unchecked Sendable {

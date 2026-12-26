@@ -46,7 +46,9 @@ import Testing
         let names = ["Tez Johnson", "Caleb Williams", "D'Andre Swift", "Bucky Irving", "Baker Mayfield", "Chase McLaughlin"]
         let ids = try names.map { name in try #require(result.playerLiveStats.first { $0.value.name == name }?.key) }
         let total = ids.enumerated().reduce(0.0) { $0 + (result.playerFantasyPoints[$1.element] ?? 0) * ($1.offset == 0 ? 1.5 : 1) }
-        #expect(abs(total - 66.2) < 0.001)
+        // Irving's 1 FUM, 0 LOST costs no points (80 rush yards, TD, 3 catches, 21 yards).
+        #expect(result.playerFantasyPoints["nfl-4596448"] == 19.1)
+        #expect(abs(total - 67.2) < 0.001)
     }
 
     @Test func labelsSemanticKeysAndLegacyCompoundColumnsAllCountOnce() async throws {
