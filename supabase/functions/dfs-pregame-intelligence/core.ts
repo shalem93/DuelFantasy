@@ -471,12 +471,30 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
   const nflShowdown = scope.sport === 'NFL' && scope.is_single_game
     && scope.games.some(g => etDay(g.start).slice(5, 7) !== '08');
   const interest = new Map<string, number>();
-  if (nflShowdown && bots.length) {
+  // A staggered NBA slate receives many updates between tips. Retrying
+  // every possible upgrade at each poll used up all the flexible slots
+  // and squeezed healthy starters out of the field before their games.
+  const nba = scope.sport === 'NBA' && !scope.is_single_game;
+  if ((nflShowdown || nba) && bots.length) {
     const previousExclusions = nflExclusions(scope, scope.signals ?? {});
     const drafted = new Map<string, number>();
     for (const bot of bots) for (const id of bot.player_ids) drafted.set(id, (drafted.get(id) ?? 0) + 1);
     for (const p of pool) {
       const gain = projectionOf(p) - (previousExclusions.has(p.id) ? 0 : effectiveProjection(p, scope.signals ?? {}, scope.games));
+      if (nba) {
+        const signal = validatedSignal(p, signals, scope.games);
+        const prior = validatedSignal(p, scope.signals ?? {}, scope.games);
+        if (!signal || signal.out) continue;
+        const announced = signal.starter && (!prior?.starter || prior.out);
+        // Only fresh news can trigger a voluntary swap. A new starter
+        // returning from a GTD can have the same FPPG as yesterday.
+        if (!announced && gain <= Math.max(2, projectionOf(p) * 0.1)) continue;
+        const value = projectionOf(p) / Math.max(1, p.salary / 1000);
+        const newRole = announced ? Math.min(0.8, value / 10) : 0;
+        const share = (drafted.get(p.id) ?? 0) / bots.length;
+        interest.set(p.id, Math.max(0, Math.max(newRole, gain / projectionOf(p)) - share));
+        continue;
+      }
       if (gain <= 1) continue;
       // The fraction of the estimate attributable to new information,
       // discounted for bots that already recognized the opportunity.
@@ -503,7 +521,7 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
       let best: { slot: number; player: Player; gain: number; cost: number; priority: number } | undefined;
       for (let i = 0; i < ids.length; i++) {
         const current = byID.get(ids[i])!; if (!unlocked(current)) continue;
-        if (nflShowdown && ids[i] !== bot.player_ids[i]) continue; // One decision per slot per update.
+        if ((nflShowdown || nba) && ids[i] !== bot.player_ids[i]) continue; // One decision per slot per update.
         const currentProj = projectionOf(current);
         const required = scope.is_single_game ? '*' : (scope.slots?.[i] ?? '*');
         for (const p of legalPools.get(required) ?? []) {
@@ -512,7 +530,7 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
             && ids.some((id, index) => index !== i && byID.get(id)?.position === 'QB' && byID.get(id)?.team === p.team)) continue;
           // Stable across polls. A scratched pick always gets a replacement
           // search, regardless of how popular the substitute already is.
-          if (nflShowdown && currentProj > 0 && hash(`${bot.name}|${p.id}`) / 2 ** 32 >= (interest.get(p.id) ?? 0)) continue;
+          if ((nflShowdown || nba) && currentProj > 0 && hash(`${bot.name}|${p.id}`) / 2 ** 32 >= (interest.get(p.id) ?? 0)) continue;
           const nextCost = cost - charge(current, i) + charge(p, i); if (nextCost > scope.salary_cap) continue;
           // Stable per-entry preferences preserve field diversity. Only a genuine
           // projected gain can win; salary spent by itself is never a benefit.
@@ -526,7 +544,7 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
           const inherits = nflShowdown && currentProj === 0 && p.game_id === current.game_id
             && p.team === current.team && p.position === current.position
             && (signals[p.id]?.starter || signals[p.id]?.sources.includes('depth-injury-opportunity'));
-          const priority = inherits ? 2 : scope.sport === 'NFL' && currentProj === 0 ? 1 : 0;
+          const priority = inherits ? 2 : (scope.sport === 'NFL' || nba) && currentProj === 0 ? 1 : 0;
           if (!best || priority > best.priority || (priority === best.priority && gain > best.gain)) {
             best = { slot: i, player: p, gain, cost: nextCost, priority };
           }

@@ -381,3 +381,28 @@ test('season averages cannot erase healthy roles, inflate a bench scratch or ove
   const chartOnly = signalsFor({ ...s, signals: strong }, { RB: { source: 'espn-depth', nfl_depth_rank: 1 } }, now);
   assert.equal(chartOnly.RB.projection, 18);
 });
+
+test('NBA staggered tips let a cleared starter back in without redrafting every healthy slot', () => {
+  const early = { ...player('early', 8, 4000, 'PF'), game_id: 'locked' };
+  const later = { ...player('later', 35, 8400, 'PG'), game_id: 'late' };
+  const starter = { ...player('starter', 35.8, 7300, 'PF'), injury: 'GTD' };
+  const sameSlot = player('forward', 28, 7500, 'PF');
+  const unrelated = { ...player('guard', 41, 8300, 'PG'), game_id: 'late' };
+  const s = { ...scope([early, later, starter, sameSlot, unrelated]), slots: ['PF','PG','F'] };
+  s.games.push({ id: 'locked', start: '2026-11-02T22:00:00Z', away: 'B', home: 'C' },
+    { id: 'late', start: '2026-11-03T02:30:00Z', away: 'D', home: 'E' });
+  const bots = Array.from({ length: 1999 }, (_, i) => ({ name: 'Hoops #' + i, player_ids: ['early','later','forward'] }));
+  s.signals = signalsFor(s, { starter: { average: 35.8, questionable: true, source: 'board' } }, now);
+  const fresh = signalsFor(s, { starter: { average: 39, starter: true, source: 'confirmed' } }, now);
+  const repaired = repairBots(s, bots, fresh, now);
+  const drafted = repaired.filter(b => b.player_ids.includes('starter')).length;
+  assert.ok(drafted > 100 && drafted < 1800);
+  assert.ok(repaired.every(b => b.player_ids[0] === 'early' && b.player_ids[1] === 'later'));
+  assert.deepEqual(repairBots({ ...s, signals: fresh }, repaired, fresh, now), repaired);
+  assert.deepEqual(repairBots(s, bots, fresh, new Date(start)), bots);
+  // Once the next tip is locked a different game's scratch still needs a replacement.
+  const next = new Date('2026-11-03T02:00:00Z');
+  const scratch = signalsFor({ ...s, signals: fresh }, { later: { out: true, source: 'board' } }, next);
+  const swapped = repairBots({ ...s, signals: fresh }, repaired, scratch, next);
+  assert.ok(swapped.every((b, i) => b.player_ids[1] === 'guard' && b.player_ids[2] === repaired[i].player_ids[2]));
+});

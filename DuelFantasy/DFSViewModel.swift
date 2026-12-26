@@ -5,11 +5,8 @@ enum PlayerSortOrder {
     case salary, average, name, position
 }
 
-/// Locked tournaments' server rows (bot field + salaries + window) never
-/// change until settlement, yet every lobby pre-cache and every tap into a
-/// contest re-downloaded the ~300 KB 2,000-bot JSON — 35 s of shimmer on a
-/// weak cell signal, and a failed download left cards ranked against a
-/// partial field. Once a locked row with bots has been seen it lives here.
+/// Keep the last shared field for fast opens. The first tip locks entry,
+/// but later games can still change through a pregame worker revision.
 nonisolated enum LockedTournamentDiskCache {
     private static func url(_ tid: String) -> URL? {
         let safe = tid.replacingOccurrences(of: "/", with: "_")
@@ -19,13 +16,14 @@ nonisolated enum LockedTournamentDiskCache {
     static func load(_ tid: String) -> DFSTournamentRecord? {
         guard let url = url(tid), let data = try? Data(contentsOf: url),
               let record = try? JSONDecoder().decode(DFSTournamentRecord.self, from: data),
-              let bots = record.botField, !bots.isEmpty else { return nil }
+              record.id == tid, let bots = record.botField, !bots.isEmpty else { return nil }
         return record
     }
     static func save(_ record: DFSTournamentRecord) {
         guard let bots = record.botField, !bots.isEmpty, let url = url(record.id),
               let data = try? JSONEncoder().encode(record) else { return }
-        try? data.write(to: url, options: .atomic)
+        do { try data.write(to: url, options: .atomic) }
+        catch { remove(record.id) } // Never serve an older field as the new revision.
     }
     static func remove(_ tid: String) {
         guard let url = url(tid) else { return }
@@ -729,6 +727,10 @@ final class DFSViewModel {
             contestFriends.reset()
             selectedSubmittedPlayers = [:]
             submittedPlayerSession = UUID()
+            pregamePollAt.removeAll()
+            pregameRevisions.removeAll()
+            pregameClosedSnapshots.removeAll()
+            botPregameSignals.removeAll()
         }
     }
     var accessToken: String?
@@ -805,6 +807,7 @@ final class DFSViewModel {
             else if t.tournamentType == .evening { ids = Set(eveningPlayers.compactMap(\.gameID)) }
             else { ids = Set(slateGames.map(\.id)) }
             let games = slateGames.filter { ids.contains($0.id) }
+            guard !games.isEmpty else { continue }
             let hasOpenGame = games.contains { $0.state == "pre" && $0.startTime > clock }
             // Read once more after the final lock to adopt the worker's last
             // pre-tip update, even if our previous poll saw an older revision.
@@ -827,7 +830,7 @@ final class DFSViewModel {
                     if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
                     continue
                 }
-                if pregameRevisions[tid] == snapshot.revision {
+                if let applied = pregameRevisions[tid], applied >= snapshot.revision {
                     if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
                     continue
                 }
@@ -835,24 +838,58 @@ final class DFSViewModel {
                 poolRevision &+= 1
                 let stored = try await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
                 guard self.userID == userID, !Task.isCancelled else { return }
-                pregameRevisions[tid] = snapshot.revision
+                // A cold-open poll can finish BEFORE either view has built
+                // its field. Commit the shared row before consuming the revision.
+                guard let stored, adoptPregameField(stored, for: t, revision: snapshot.revision) else { continue }
                 if !hasOpenGame { pregameClosedSnapshots.insert(tid) }
-                guard let bots = stored?.botField, !bots.isEmpty else { continue }
-                func adopt(_ existing: [DFSFieldEntry]) -> [DFSFieldEntry] {
-                    let oldByName = Dictionary(existing.filter { !$0.isCurrentUser && !$0.isRealUser }.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
-                    return bots.map { DFSFieldEntry(id: oldByName[$0.name] ?? UUID(), name: $0.name, playerIDs: $0.playerIDs, isCurrentUser: false) }
-                        + existing.filter { $0.isCurrentUser || $0.isRealUser }
-                }
-                if var cached = liveContestCache[tid] {
-                    cached.fieldEntries = adopt(cached.fieldEntries)
-                    liveContestCache[tid] = cached
-                }
-                if activeTournamentID == tid, !fieldEntries.isEmpty { fieldEntries = adopt(fieldEntries) }
             } catch {
                 // Keep the last known field during an outage; live scores continue.
                 print("[DFS-\(sport)] Pregame data unavailable for \(tid): \(error.localizedDescription)")
             }
         }
+    }
+
+    /// The lobby, open contest and next cold load must all use the same
+    /// bot lineups. Keep every human entry and stable bot IDs across swaps.
+    @discardableResult
+    func adoptPregameField(_ record: DFSTournamentRecord, for t: DFSTournament, revision: Int64) -> Bool {
+        let tid = t.id
+        guard record.id == tid, !forceIgnoreServerBotsTIDs.contains(tid),
+              revision > (pregameRevisions[tid] ?? -1),
+              let bots = record.botField, !bots.isEmpty,
+              bots.allSatisfy({ $0.playerIDs.count == t.lineupSize }) else { return false }
+        if isTournamentLocked(t) { LockedTournamentDiskCache.save(record) }
+        pregameRevisions[tid] = revision
+        let active = activeTournamentID == tid && !fieldEntries.isEmpty
+        let existing = active ? fieldEntries : liveContestCache[tid]?.fieldEntries ?? []
+        guard !existing.isEmpty else { return true }
+        let humans = existing.filter { $0.isCurrentUser || $0.isRealUser }
+        let oldIDs = Dictionary(existing.filter { !$0.isCurrentUser && !$0.isRealUser }.map { ($0.name, $0.id) },
+                                uniquingKeysWith: { a, _ in a })
+        let field = humans + bots.prefix(max(0, t.entryCount - humans.count)).map {
+            DFSFieldEntry(id: oldIDs[$0.name] ?? UUID(), name: $0.name, playerIDs: $0.playerIDs, isCurrentUser: false)
+        }
+        guard field != existing || (liveContestCache[tid].map { $0.fieldEntries != field } ?? false) else { return true }
+        let pool = Dictionary(computePool(for: t).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let snapshot = DFSScoreSnapshot(playerFantasyPoints: livePointsBelongToSlate(ofParentTournamentID: tid) ? livePlayerPoints : [:],
+            playerLiveStats: [:], gameLiveInfo: liveGameInfo, allGamesFinal: false)
+        let leaderboard = DFSEngine.computeLeaderboard(fieldEntries: field, playersByID: pool,
+            scoreSnapshot: snapshot, isSingleGame: t.isSingleGame)
+        if var cached = liveContestCache[tid] {
+            cached.fieldEntries = field
+            cached.leaderboard = leaderboard
+            liveContestCache[tid] = cached
+        }
+        if active {
+            fieldEntries = field
+            leaderboardEntries = leaderboard
+        }
+        for entry in userEntryRecords[tid] ?? [] {
+            guard let row = leaderboard.first(where: { $0.id == UUID(uuidString: entry.id) }) else { continue }
+            publishLiveRank(key: "\(tid)-\(entry.lineupNumber ?? 1)", userTotal: row.points,
+                leaderboard: leaderboard, entryCount: t.entryCount)
+        }
+        return true
     }
 
     func makePregameScope(for t: DFSTournament, tournamentID: String? = nil, prices: [String: Int]) -> DFSPregameScope? {
@@ -2779,8 +2816,8 @@ final class DFSViewModel {
         LockedTournamentDiskCache.remove(tournamentID)
     }
 
-    /// The tournament's server row, served from disk once the contest is
-    /// locked and its bot field has been seen (frozen until settlement).
+    /// Cache the shared field after entry locks. A later pregame revision
+    /// replaces it even when neither the lobby nor the detail is open.
     /// `failed` is true only when the network fetch itself errored — a
     /// caller must not treat that like "no bots saved" and generate a new
     /// field over the shared one.
@@ -2790,8 +2827,13 @@ final class DFSViewModel {
             print("[DFS-\(sport)] \(tid): \(cached.botField?.count ?? 0) saved bots served from disk")
             return (cached, false)
         }
+        let initialRevision = pregameRevisions[tid]
         do {
             let record = try await SupabaseService.shared.fetchTournament(tournamentID: tid, accessToken: token)
+            if initialRevision != pregameRevisions[tid], locked {
+                guard let latest = LockedTournamentDiskCache.load(tid) else { return (nil, true) }
+                return (latest, false)
+            }
             if locked, let record { LockedTournamentDiskCache.save(record) }
             return (record, false)
         } catch {
@@ -5365,6 +5407,7 @@ final class DFSViewModel {
         // round trip after those requests. Cached scoring passes do no extra I/O.
         let initialFieldToken = fieldGenerated ? nil : accessToken
         let initialFieldTID = tournament.id
+        let initialRevision = pregameRevisions[initialFieldTID]
         async let initialFieldRecord = fetchInitialContestField(initialFieldTID, token: initialFieldToken)
 
         // Always refresh remote entries to pick up the user's lineup.
@@ -5480,7 +5523,7 @@ final class DFSViewModel {
             let tournamentIsLocked = isTournamentLocked
             if let token = accessToken {
                 let serverTournament: DFSTournamentRecord?
-                if initialFieldToken != nil {
+                if initialFieldToken != nil, initialRevision == pregameRevisions[tournament.id] {
                     serverTournament = await initialFieldRecord
                 } else {
                     // A cached field can be re-armed by the existing structural
@@ -6535,6 +6578,7 @@ final class DFSViewModel {
                 isSingleGame: lbIsSG
             )
         }.value
+        guard fieldEntries == lbEntries, self.tournament?.id == tournament.id else { return }
         leaderboardEntries = leaderboard
 
         // Cache live ranks for user lineups in THIS tournament.
@@ -6608,6 +6652,7 @@ final class DFSViewModel {
                     scoreSnapshot: snap, isSingleGame: isSGT
                 )
             }.value
+            guard liveContestCache[tid]?.fieldEntries == cachedEntries else { continue }
             // Update cache with fresh leaderboard
             liveContestCache[tid] = LiveContestCache(
                 fieldEntries: cache.fieldEntries, leaderboard: lb,
@@ -7197,6 +7242,7 @@ final class DFSViewModel {
 
         // Independent reads overlap instead of adding another round trip
         // after entries and profile names have finished.
+        let preparationRevision = pregameRevisions[tid]
         async let fieldRecord = fetchTournamentRecordCached(tid, token: token)
         let entries: [DFSEntryRecord]
         do {
@@ -7216,6 +7262,7 @@ final class DFSViewModel {
 
             // Load saved bots from server (disk-cached once locked)
             let fetched = await fieldRecord
+            guard preparationRevision == pregameRevisions[tid] else { return }
             guard self.userID == userID, sport != "NBA" || slateGames == gamesAtStart else { return }
             if fetched.failed, isTournamentLocked(tObj) {
                 // Unknown server state on a locked contest: generating here
@@ -7424,7 +7471,7 @@ final class DFSViewModel {
                 }
             }
 
-            guard self.userID == userID else { return }
+            guard self.userID == userID, preparationRevision == pregameRevisions[tid] else { return }
             guard !field.isEmpty else {
                 print("[DFS-\(sport)] Pre-cache SKIP \(tid): field ended up empty after bot generation")
                 return
@@ -7532,7 +7579,7 @@ final class DFSViewModel {
             }
             // Profile names refine an already visible field. A slow metadata
             // request must not hold bot generation or the first screen behind it.
-            if let profiles = await profileRequest, self.userID == userID {
+            if let profiles = await profileRequest, self.userID == userID, preparationRevision == pregameRevisions[tid] {
                 var names = profileMap
                 names.merge(Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.username) })) { _, new in new }
                 let namedField = Self.preCachedFieldEntries(entries + submitted, userID: userID, profileNames: names)

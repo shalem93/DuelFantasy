@@ -762,6 +762,18 @@ nonisolated struct DFSBotGenerator: Sendable {
                     playedRecently: p.playedRecently, isStartingGoalie: p.isStartingGoalie, nflDepthRank: p.nflDepthRank)
             }
         }
+        // Only verified pre-tip estimates qualify for starter value. A
+        // cached signal for another slate must not influence the weights.
+        var nbaStarterIDs = Set<String>()
+        if effectiveSport == "NBA", !isSingleGame, !pregameSignals.isEmpty {
+            let starts = Dictionary(slateGames.map { ($0.id, $0.startTime) }, uniquingKeysWith: { first, _ in first })
+            for p in pregamePlayers {
+                guard let signal = pregameSignals[p.id], signal.starter, !signal.out,
+                      let start = starts[signal.gameID],
+                      DFSPregameProjection.valid(signal, for: p, start: start, now: now) else { continue }
+                nbaStarterIDs.insert(p.id)
+            }
+        }
         let informedPlayers = effectiveSport == "NCAAM"
             ? NCAAMBotForm.applying(to: pregamePlayers, baseline: sourcePlayers, forms: ncaamSeasonForms, games: slateGames, signals: pregameSignals)
             : pregamePlayers
@@ -1349,7 +1361,12 @@ nonisolated struct DFSBotGenerator: Sendable {
                             // An announced value starter should not be faded just
                             // because the salary was set before his role changed.
                             let roleValue = pregameSignals[p.id].map { $0.starter && !$0.out && $0.projection / max(Double(p.salary) / 1000, 0.1) >= 5 } ?? false
-                            if roleValue {
+                            if effectiveSport == "NBA" && nbaStarterIDs.contains(p.id) {
+                                // Keep normal salary steering. Previously a 5x
+                                // starter dropped from 3x to 1.4x in this band.
+                                let inBand = (0.8...1.2).contains(salaryRatio)
+                                w *= roleValue ? (inBand ? 3.6 : 1.4) : (inBand ? 3.0 : 1.0)
+                            } else if roleValue && effectiveSport != "NBA" {
                                 w *= 1.4
                             } else if salaryRatio >= 0.8 && salaryRatio <= 1.2 {
                                 w *= 3.0

@@ -96,4 +96,63 @@ struct DFSPregameIntelligenceTests {
         #expect(lineups.allSatisfy { ids in ids.count == 8 && Set(ids).count == 8 && ids.reduce(0) { $0 + byID[$1]!.salary } <= 50000 })
         #expect(Set(lineups.map { $0.sorted().joined(separator: ",") }).count > 50)
     }
+
+    @Test func coldRefreshReplacesEarlyDiskFieldBeforeAnyScreenIsOpen() throws {
+        let vm = DFSViewModel(sport: "NBA")
+        let id = "nba-20261225-test-\\(UUID().uuidString)"
+        defer { LockedTournamentDiskCache.remove(id) }
+        let first = DFSSlateGame(id: "early", awayTeam: "NY", homeTeam: "SA", startTime: now.addingTimeInterval(-7200), state: "post")
+        vm.slateGames = [first, game]
+        let t = DFSTournament(id: id, title: "NBA", league: "NBA", entryCount: 2000, lineupSize: 8, salaryCap: 50000)
+        vm.tournaments = [t]
+        func record(_ count: Int) -> DFSTournamentRecord {
+            let bots = (0..<1999).map { index in
+                BotFieldEntry(name: "bot-\\(index)", playerIDs: ["pg","sg","sf",index < count ? "starter" : "other","c","g","f","util"])
+            }
+            return .init(id: id, title: "NBA", league: "NBA", lockTime: first.startTime, botField: bots)
+        }
+        func displayed() throws -> String {
+            let bots = try #require(LockedTournamentDiskCache.load(id)?.botField)
+            var counter = DFSOwnershipCounter(hasMVP: false)
+            for bot in bots { counter.record(lineup: bot.playerIDs) }
+            counter.record(lineup: ["starter"])
+            return try #require(counter.ownership(for: "starter")).text
+        }
+        let early = record(2)
+        LockedTournamentDiskCache.save(early)
+        #expect(try displayed() == "0%")
+        #expect(vm.adoptPregameField(record(354), for: t, revision: 18))
+        #expect(vm.fieldEntries.isEmpty)
+        #expect(try displayed() == "18%")
+        #expect(!vm.adoptPregameField(early, for: t, revision: 17))
+        #expect(try displayed() == "18%")
+    }
+
+    @Test func pregameChangesRefreshBothLeaderboardsAndKeepHumanEntriesAndBotIDs() throws {
+        let vm = DFSViewModel(sport: "NBA")
+        vm.userID = "me"
+        vm.slateGames = [game]
+        let tid = "nba-20261225-test-\\(UUID().uuidString)"
+        defer { LockedTournamentDiskCache.remove(tid) }
+        let t = DFSTournament(id: tid, title: "NBA", league: "NBA", entryCount: 3, lineupSize: 1, salaryCap: 50000)
+        vm.tournaments = [t]
+        vm.activeTournamentID = tid
+        vm.players = ["old","new","mine","theirs"].map {
+            DFSPlayer(id: $0, name: $0, team: "IND", position: "PF", salary: 7300, projectedPoints: 36, gameID: game.id)
+        }
+        let own = DFSFieldEntry(id: UUID(), name: "You", playerIDs: ["mine"], isCurrentUser: true)
+        let friend = DFSFieldEntry(id: UUID(), name: "Friend", playerIDs: ["theirs"], isCurrentUser: false, isRealUser: true)
+        let bot = DFSFieldEntry(id: UUID(), name: "Bot", playerIDs: ["old"], isCurrentUser: false)
+        vm.publishPreparedContest(tournamentID: tid, viewerID: "me", field: [own, friend, bot], leaderboard: [],
+                                  entries: [], profileNames: [:], complete: true)
+        vm.livePlayerPoints = ["mine": 20, "theirs": 10, "new": 40, "old": 5]
+        vm.livePlayerPointsSlatePrefix = "nba-20261225"
+        let record = DFSTournamentRecord(id: tid, title: "NBA", league: "NBA", lockTime: game.startTime,
+            botField: [.init(name: "Bot", playerIDs: ["new"]), .init(name: "overflow", playerIDs: ["old"])])
+        #expect(vm.adoptPregameField(record, for: t, revision: 2))
+        #expect(vm.fieldEntries.count == 3 && vm.fieldEntries.contains(own) && vm.fieldEntries.contains(friend))
+        #expect(vm.fieldEntries.first { $0.id == bot.id }?.playerIDs == ["new"])
+        #expect(vm.leaderboardEntries.first?.id == bot.id)
+        #expect(vm.cachedLeaderboard(for: tid)?.first?.points == 40)
+    }
 }

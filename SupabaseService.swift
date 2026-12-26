@@ -1995,7 +1995,7 @@ nonisolated final class SupabaseService {
     func fetchPregameSnapshot(tournamentID: String, accessToken: String) async throws -> DFSPregameSnapshot? {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_pregame_scopes"), resolvingAgainstBaseURL: false)!
         components.queryItems = [.init(name: "tournament_id", value: "eq.\(tournamentID)"), .init(name: "select", value: "signals,revision")]
-        let rows: [DFSPregameSnapshot] = try await request(url: components.url!, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        let rows: [DFSPregameSnapshot] = try await request(url: components.url!, method: "GET", body: Optional<String>.none, bearerToken: accessToken, cachePolicy: .reloadIgnoringLocalCacheData)
         return rows.first
     }
 
@@ -2028,7 +2028,7 @@ nonisolated final class SupabaseService {
             URLQueryItem(name: "select", value: "*")
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
-        let results: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+        let results: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken, cachePolicy: .reloadIgnoringLocalCacheData)
         return results.first
     }
 
@@ -3882,9 +3882,10 @@ nonisolated final class SupabaseService {
         body: Body?,
         bearerToken: String?,
         preferUpsert: Bool = false,
-        preferReturn: String? = nil
+        preferReturn: String? = nil,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async throws -> T {
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: cachePolicy)
         request.httpMethod = method
         request.setValue(SupabaseConfig.publishableKey, forHTTPHeaderField: "apikey")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
