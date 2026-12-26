@@ -471,6 +471,7 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
   const nflShowdown = scope.sport === 'NFL' && scope.is_single_game
     && scope.games.some(g => etDay(g.start).slice(5, 7) !== '08');
   const interest = new Map<string, number>();
+  const newNBAStarters = new Set<string>();
   // A staggered NBA slate receives many updates between tips. Retrying
   // every possible upgrade at each poll used up all the flexible slots
   // and squeezed healthy starters out of the field before their games.
@@ -486,6 +487,7 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
         const prior = validatedSignal(p, scope.signals ?? {}, scope.games);
         if (!signal || signal.out) continue;
         const announced = signal.starter && (!prior?.starter || prior.out);
+        if (announced) newNBAStarters.add(p.id);
         // Only fresh news can trigger a voluntary swap. A new starter
         // returning from a GTD can have the same FPPG as yesterday.
         if (!announced && gain <= Math.max(2, projectionOf(p) * 0.1)) continue;
@@ -532,13 +534,20 @@ export function repairBots(scope: Scope, bots: Bot[], signals: Record<string, Si
           // search, regardless of how popular the substitute already is.
           if ((nflShowdown || nba) && currentProj > 0 && hash(`${bot.name}|${p.id}`) / 2 ** 32 >= (interest.get(p.id) ?? 0)) continue;
           const nextCost = cost - charge(current, i) + charge(p, i); if (nextCost > scope.salary_cap) continue;
-          // Stable per-entry preferences preserve field diversity. Only a genuine
-          // projected gain can win; salary spent by itself is never a benefit.
           const projection = projectionOf(p);
-          const rawGain = projection - currentProj;
-          if (rawGain <= Math.max(1, currentProj * 0.08) && currentProj > 0) continue;
+          let edge = projection - currentProj;
+          if (currentProj > 0 && edge <= Math.max(1, currentProj * 0.08)) {
+            // A newly confirmed starter can be competitive without beating
+            // every incumbent by 8%. Break close calls by each entry's stable
+            // preference for BOTH players, bounded to 4% of the lower estimate.
+            // The news/interest gate above still prevents churn on later polls.
+            if (!newNBAStarters.has(p.id)) continue;
+            const lean = (hash(`${p.id}|${bot.name}`) - hash(`${current.id}|${bot.name}`)) / 2 ** 32;
+            edge += Math.min(projection, currentProj) * 0.04 * lean;
+            if (edge <= 0) continue;
+          }
           const preference = 0.8 + (hash(`${bot.name}|${p.id}`) % 401) / 1000;
-          const gain = rawGain * preference + Math.max(0, cost - nextCost) / 10000;
+          const gain = edge * preference + Math.max(0, cost - nextCost) / 10000;
           // Cover the actual vacancy before spending on unrelated upgrades.
           // An announced or promoted replacement inherits the missing role.
           const inherits = nflShowdown && currentProj === 0 && p.game_id === current.game_id

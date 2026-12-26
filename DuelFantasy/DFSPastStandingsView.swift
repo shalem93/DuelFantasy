@@ -364,7 +364,7 @@ struct DFSPastStandingsView: View {
     private struct PastSearchPlayer: Identifiable {
         let id: String          // representative player ID (for stats lookup)
         let name: String
-        let pct: Int
+        let pct: Double
         let fallbackPoints: Double
     }
 
@@ -452,11 +452,10 @@ struct DFSPastStandingsView: View {
         cachedOwnershipByPlayerID = nameKeyByID.compactMapValues { counter.ownership(for: $0) }
         cachedSearchPlayers = Set(nameKeyByID.values).compactMap { key in
             guard let pid = pidByKey[key], let ownership = counter.ownership(for: key) else { return nil }
-            let pct = Int(ownership.total.rounded())
             return PastSearchPlayer(
                 id: pid,
                 name: displayNameByKey[key] ?? pid,
-                pct: pct,
+                pct: ownership.total,
                 fallbackPoints: pointsByKey[key] ?? 0
             )
         }.sorted { $0.pct != $1.pct ? $0.pct > $1.pct : $0.name < $1.name }
@@ -581,7 +580,7 @@ struct DFSPastStandingsView: View {
                             Text(player.name)
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
-                            Text("\(player.pct)%")
+                            DFSOwnershipLabel(ownership: .init(total: player.pct, mvp: nil))
                                 .font(.system(size: 9, weight: .medium))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 4)

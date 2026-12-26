@@ -406,3 +406,38 @@ test('NBA staggered tips let a cleared starter back in without redrafting every 
   const swapped = repairBots({ ...s, signals: fresh }, repaired, scratch, next);
   assert.ok(swapped.every((b, i) => b.player_ids[1] === 'guard' && b.player_ids[2] === repaired[i].player_ids[2]));
 });
+
+test('NBA late clearance splits close calls across legal entries without changing locks or rerolling', () => {
+  // Dec 25, DEN at GS. The late starter cleared a GTD tag with 25 minutes
+  // left. The alternative at PG was just 0.5 FPTS behind, well inside 8%.
+  const cleared = { ...player('cleared', 40.1, 8300), injury: 'GTD' };
+  const incumbent = player('incumbent', 41.2, 8100);
+  const early = { ...player('early', 20, 4000, 'SF'), game_id: 'locked' };
+  const budget = { ...early, id: 'budget', salary: 4200 };
+  const s = { ...scope([cleared, incumbent, early, budget]), slots: ['SF', 'PG'], salary_cap: 12300 };
+  s.games.push({ id: 'locked', start: '2026-11-02T21:00:00Z', away: 'B', home: 'C' });
+  const bots = Array.from({ length: 1999 }, (_, i) => ({
+    name: 'Court #' + i, player_ids: [i < 514 ? 'early' : 'budget', 'incumbent']
+  }));
+  s.signals = signalsFor(s, {
+    cleared: { average: 43.8, questionable: true, source: 'board' },
+    incumbent: { average: 45.1, source: 'board' }
+  }, now);
+  const fresh = signalsFor(s, {
+    cleared: { average: 45.6, starter: true, source: 'confirmed' },
+    incumbent: { average: 45.1, starter: true, source: 'confirmed' }
+  }, now);
+  const repaired = repairBots(s, bots, fresh, now);
+  const changed = repaired.filter(b => b.player_ids[1] === 'cleared');
+  assert.ok(changed.length > 50 && changed.length < 450);
+  assert.ok(repaired.every((b, i) => b.player_ids[0] === bots[i].player_ids[0]));
+  assert.ok(repaired.slice(514).every(b => b.player_ids[1] === 'incumbent'));
+  assert.ok(changed.every(b => b.player_salaries?.cleared === 8300 && b.player_salaries?.early === 4000));
+  assert.deepEqual(repairBots(s, bots, fresh, now), repaired);
+  assert.deepEqual(repairBots({ ...s, signals: fresh }, repaired, fresh, now), repaired);
+  assert.deepEqual(repairBots(s, bots, fresh, new Date(start)), bots);
+  for (const patch of [{ out: true }, { projection: 40 }, { starter: false }, { game_id: 'other' }]) {
+    const changedSignal = { ...fresh, cleared: { ...fresh.cleared, ...patch } };
+    assert.deepEqual(repairBots(s, bots, changedSignal, now), bots);
+  }
+});

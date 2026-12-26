@@ -44,6 +44,19 @@ import Testing
         #expect(field.ownership(for: "henry") == .init(total: 50, mvp: 50))
     }
 
+    @Test func oneEntryInTwoThousandNeverDisplaysAsUnowned() throws {
+        var field = DFSOwnershipCounter(hasMVP: true)
+        field.record(lineup: ["starter", "other"])
+        for _ in 1..<2_000 { field.record(lineup: ["other", "teammate"]) }
+        let starter = try #require(field.ownership(for: "starter"))
+        #expect(starter.text == "0.05% · 0.05% MVP")
+        #expect(starter.accessibilityLabel == "0.05 percent total ownership, 0.05 percent MVP ownership")
+        #expect(DFSPlayerOwnership(total: starter.total, mvp: nil).text == "0.05%")
+        #expect(field.ownership(for: "teammate")?.text == "100% · 0% MVP")
+        #expect(field.ownership(for: "absent")?.text == "0% · 0% MVP")
+        #expect(DFSPlayerOwnership(total: 0.4, mvp: 0.001).text == "0.4% · <0.01% MVP")
+    }
+
     @Test func bothPercentagesAreLabeledClearlyForSightAndVoiceOver() {
         let own = DFSPlayerOwnership(total: 46.1, mvp: 11.8)
         #expect(own.text == "46% · 12% MVP")

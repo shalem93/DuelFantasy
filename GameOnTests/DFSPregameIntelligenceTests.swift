@@ -120,7 +120,7 @@ struct DFSPregameIntelligenceTests {
         }
         let early = record(2)
         LockedTournamentDiskCache.save(early)
-        #expect(try displayed() == "0%")
+        #expect(try displayed() == "0.15%")
         #expect(vm.adoptPregameField(record(354), for: t, revision: 18))
         #expect(vm.fieldEntries.isEmpty)
         #expect(try displayed() == "18%")

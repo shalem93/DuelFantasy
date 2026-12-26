@@ -6,15 +6,26 @@ struct DFSPlayerOwnership: Equatable {
     /// share of this player's owners who chose them as captain.
     let mvp: Double?
 
+    // One lineup in a 2,000-entry contest is 0.05%. Reserve zero for
+    // players who genuinely weren't rostered in the field or MVP slot.
+    private func percentage(_ value: Double, spoken: Bool = false) -> String {
+        if value > 0 && value < 0.005 {
+            return spoken ? "less than 0.01 percent" : "<0.01%"
+        }
+        let digits = value > 0 && value < 1
+            ? value.formatted(.number.precision(.fractionLength(0...2)))
+            : String(Int(value.rounded()))
+        return digits + (spoken ? " percent" : "%")
+    }
+
     var text: String {
-        let total = Int(total.rounded())
-        guard let mvp else { return "\(total)%" }
-        return "\(total)% · \(Int(mvp.rounded()))% MVP"
+        guard let mvp else { return percentage(total) }
+        return "\(percentage(total)) · \(percentage(mvp)) MVP"
     }
     var accessibilityLabel: String {
-        let total = "\(Int(total.rounded())) percent total ownership"
-        guard let mvp else { return total }
-        return "\(total), \(Int(mvp.rounded())) percent MVP ownership"
+        let overall = "\(percentage(total, spoken: true)) total ownership"
+        guard let mvp else { return overall }
+        return "\(overall), \(percentage(mvp, spoken: true)) MVP ownership"
     }
 }
 
