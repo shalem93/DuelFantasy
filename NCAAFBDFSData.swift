@@ -1906,7 +1906,9 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
         // Calculate fantasy points and build results
         var results: [(String, Double, DFSPlayerLiveStats)] = []
 
+        let conversions = DFSFootballConversions.counts(in: payload)
         for (athleteID, stats) in accumulated {
+            let twoPointCount = conversions[athleteID] ?? 0
             let kickDistances = DFSFootballKicking.distances(payload: payload, name: stats.name,
                                                            team: stats.team, made: stats.fgMade)
             // DraftKings College Football Scoring
@@ -1924,6 +1926,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                 Double(stats.patMade) * 1.0 +
                 Double(kickDistances?.bonus ?? 0) +
                 Double(stats.returnTDs) * 6.0 +
+                Double(twoPointCount) * 2.0 +
                 // DK yardage bonuses: 300+ pass, 100+ rush, 100+ rec = +3 each
                 (stats.passYards >= 300 ? 3.0 : 0) +
                 (stats.rushYards >= 100 ? 3.0 : 0) +
@@ -1949,6 +1952,7 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                     // INT/FUML split so the UI can show "1 INT" instead of
                     // the ambiguous combined "1 TO".
                     var ex: [String: Int] = [:]
+                    if twoPointCount > 0 { ex["2PT"] = twoPointCount }
                     if stats.interceptions > 0 { ex["INT"] = stats.interceptions }
                     if stats.fumblesLost > 0 { ex["FUML"] = stats.fumblesLost }
                     // Carries: a back's volume is the read that yardage alone

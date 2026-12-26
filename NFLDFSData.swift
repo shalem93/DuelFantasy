@@ -1398,11 +1398,13 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
             return (team, statistics)
         }, uniquingKeysWith: { first, _ in first })
 
+        let conversions = DFSFootballConversions.counts(in: payload)
+
         // Accumulate stats by player across all stat categories
         var playerStatAccum: [String: (name: String, passYards: Double, passTDs: Double, ints: Double,
                                         carries: Double, rushYards: Double, rushTDs: Double,
                                         receptions: Double, recYards: Double, recTDs: Double,
-                                        fumblesLost: Double, twoPointConv: Double,
+                                        fumblesLost: Double, twoPointConv: Int,
                                         fgMade: Double, fgAtt: Double, patMade: Double, patAtt: Double,
                                         completions: Double, passAttempts: Double,
                                         targets: Double,
@@ -1433,7 +1435,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                             passYards: 0, passTDs: 0, ints: 0,
                             carries: 0, rushYards: 0, rushTDs: 0,
                             receptions: 0, recYards: 0, recTDs: 0,
-                            fumblesLost: 0, twoPointConv: 0,
+                            fumblesLost: 0, twoPointConv: conversions[athleteID] ?? 0,
                             fgMade: 0, fgAtt: 0, patMade: 0, patAtt: 0,
                             completions: 0, passAttempts: 0,
                             targets: 0,
@@ -1541,6 +1543,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
 
             // Fumbles
             pts -= stats.fumblesLost * 1.0
+            pts += Double(stats.twoPointConv) * 2.0
 
             // Kicking
             pts += stats.fgMade * 3.0
@@ -1565,6 +1568,7 @@ nonisolated struct ESPNNFLDFSLiveScoringProvider: DFSLiveScoringProvider, Sendab
                     // the ambiguous combined "1 TO" (turnovers field keeps
                     // the sum for scoring/back-compat).
                     var ex: [String: Int] = [:]
+                    if stats.twoPointConv > 0 { ex["2PT"] = stats.twoPointConv }
                     if stats.ints > 0 { ex["INT"] = Int(stats.ints) }
                     if stats.fumblesLost > 0 { ex["FUML"] = Int(stats.fumblesLost) }
                     // Carries: volume is the read raw yardage hides.

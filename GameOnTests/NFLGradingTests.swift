@@ -170,6 +170,60 @@ struct NFLGradingTests {
         return try await provider.fetchScoreSnapshot(for: [game])
     }
 
+    @Test func nixRunAddsTwoPointsToHisStatLineAndLeaderboardOnlyOnce() async throws {
+        let summary = try buffaloDenver()
+        let final = try await buffaloDenverSnapshot(summary)
+        #expect(final.allGamesFinal)
+        let id = "nfl-4426338"
+        let nix = try #require(final.playerLiveStats[id])
+        #expect(nix.extraStats?["2PT"] == 1)
+        #expect(DFSStatChipBuilder.football(nix).contains(DFSStatChip(value: "1", label: "2PT")))
+        #expect(nix.extraStats?["CAR"] == 1 && nix.rebounds == 0 && nix.blocks == 0)
+        #expect(nix.points == 311 && nix.steals == 1)
+        #expect(nix.fantasyPoints == 21.4)
+        #expect(final.playerFantasyPoints[id] == 21.4)
+        // Bryant caught the touchdown, not the conversion.
+        #expect(final.playerFantasyPoints["nfl-4600981"] == 31.1)
+        let entry = DFSFieldEntry(id: UUID(), name: "Denver", playerIDs: [id, "nfl-4600981"], isCurrentUser: true)
+        let board = DFSEngine.computeLeaderboard(fieldEntries: [entry], playersByID: [:], scoreSnapshot: final)
+        #expect(board.first?.points == 52.5)
+    }
+
+    @Test func liveConversionsCreditOnlySuccessfulTriesOncePerPlayAndParticipant() async throws {
+        var json = try liveBoxWithoutTeamStats()
+        func play(_ id: String, _ text: String, team: String = "DEN") -> [String: Any] {
+            ["id": id, "team": ["abbreviation": team], "text": "Pat Bryant 2 Yd pass from Bo Nix (\(text))"]
+        }
+        let pass = play("1", "Bo Nix Pass to Pat Bryant for Two-Point Conversion")
+        json["scoringPlays"] = [
+            pass, pass,
+            play("2", "Bo Nix Run for Two-Point Conversion"),
+            play("3", "Two-Point Pass Conversion Failed"),
+            play("4", "Bo Nix Run for Two-Point Conversion Failed"),
+            play("5", "Bo Nix Run for Two-Point Conversion", team: "BUF"),
+            play("6", "Nix Run for Two-Point Conversion"),
+            play("7", "Bo Nix Pass to Pat Bryant for Two-Point Conversion"),
+            play("7", "Two-Point Pass Conversion Failed"),
+            play("8", "Wil Lutz Kick")
+        ]
+        let live = try await buffaloDenverSnapshot(json)
+        #expect(!live.allGamesFinal)
+        #expect(live.playerLiveStats["nfl-4426338"]?.extraStats?["2PT"] == 2)
+        #expect(live.playerFantasyPoints["nfl-4426338"] == 23.4)
+        #expect(live.playerLiveStats["nfl-4600981"]?.extraStats?["2PT"] == 1)
+        #expect(live.playerFantasyPoints["nfl-4600981"] == 33.1)
+    }
+
+    @Test func conversionCannotGuessBetweenSameTeamNames() async throws {
+        var json = try buffaloDenver()
+        editGroup(&json, team: 1, name: "rushing") { group in
+            var rows = group["athletes"] as! [[String: Any]]
+            rows.append(["athlete": ["id": "different", "displayName": "Bo Nix"], "stats": ["0", "0"]])
+            group["athletes"] = rows
+        }
+        #expect(DFSFootballConversions.counts(in: json).isEmpty)
+    }
+
     @Test func denverScoresTwoTakeawaysAndBuffaloOne() async throws {
         let final = try await buffaloDenverSnapshot(buffaloDenver())
         #expect(final.allGamesFinal)

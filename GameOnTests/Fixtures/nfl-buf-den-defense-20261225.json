@@ -76,4 +76,5 @@
 {"athlete":{"id":"4429193","displayName":"Kris Abrams-Draine"},"stats":["1","1","0","0","0","0","0"]},
 {"athlete":{"id":"4875336","displayName":"Karene Reid"},"stats":["1","0","0","0","0","0","0"]},
 {"athlete":{"id":"4912190","displayName":"Red Murdock"},"stats":["1","0","0","0","0","0","0"]}]},
-{"name":"interceptions","labels":["INT","YDS","TD"],"keys":["interceptions","interceptionYards","interceptionTouchdowns"],"totals":[],"athletes":[]}]}]}}
+{"name":"interceptions","labels":["INT","YDS","TD"],"keys":["interceptions","interceptionYards","interceptionTouchdowns"],"totals":[],"athletes":[]}]}]},
+"scoringPlays":[{"id":"4018731423408","type":{"id":"67","text":"Passing Touchdown","abbreviation":"TD"},"text":"Pat Bryant 2 Yd pass from Bo Nix (Bo Nix Run for Two-Point Conversion)","awayScore":10,"homeScore":17,"period":{"number":4},"clock":{"value":640.0,"displayValue":"10:40"},"team":{"id":"7","abbreviation":"DEN"},"scoringType":{"name":"touchdown","displayName":"Touchdown","abbreviation":"TD"}}]}

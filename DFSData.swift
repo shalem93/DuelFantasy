@@ -8103,7 +8103,7 @@ struct DFSPlayerGameLog: Identifiable {
     let threePA: Int
     let ftm: Int
     let fta: Int
-    let fantasyPoints: Double
+    var fantasyPoints: Double
 
     var fgPct: String {
         guard fga > 0 else { return "-" }
@@ -8460,10 +8460,11 @@ nonisolated struct ESPNPlayerGameLogProvider {
         let rushYds = stat["rushYds"] ?? 0, rushTD = stat["rushTD"] ?? 0
         let rec = stat["rec"] ?? 0, recYds = stat["recYds"] ?? 0, recTD = stat["recTD"] ?? 0
         let fumLost = stat["fumLost"] ?? 0, carries = stat["car"] ?? 0, retTD = stat["retTD"] ?? 0
+        let conversions = DFSFootballConversions.counts(in: summary)[espnID] ?? 0
         var fpts = passYds * 0.04 + passTD * 4 - ints * 1
             + rushYds * 0.1 + rushTD * 6
             + rec * 1 + recYds * 0.1 + recTD * 6
-            - fumLost * 1 + retTD * 6
+            - fumLost * 1 + retTD * 6 + Double(conversions) * 2
         if passYds >= 300 { fpts += 3 }
         if rushYds >= 100 { fpts += 3 }
         if recYds >= 100 { fpts += 3 }
@@ -8471,6 +8472,7 @@ nonisolated struct ESPNPlayerGameLogProvider {
         var extras: [String: Int] = ["_LIVE": 1]
         if carries > 0 { extras["CAR"] = Int(carries) }
         if retTD > 0 { extras["RETTD"] = Int(retTD) }
+        if conversions > 0 { extras["2PT"] = conversions }
         return DFSPlayerGameLog(
             extraStats: extras,
             id: eventID,

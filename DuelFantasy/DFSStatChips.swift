@@ -90,6 +90,9 @@ enum DFSStatChipBuilder {
             return chips
         }
         var chips: [DFSStatChip] = []
+        if let conversions = stats.extraStats?["2PT"], conversions > 0 {
+            chips.append(DFSStatChip(value: "\(conversions)", label: "2PT"))
+        }
         // Kickers: field goals / extra points ride in extraStats.
         if let ex = stats.extraStats, ex["FGM"] != nil || ex["XPM"] != nil {
             chips.append(DFSStatChip(value: "\(ex["FGM"] ?? 0)/\(ex["FGA"] ?? 0)", label: "FG"))

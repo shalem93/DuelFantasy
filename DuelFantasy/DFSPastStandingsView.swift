@@ -238,7 +238,8 @@ struct DFSPastStandingsView: View {
         .navigationTitle("Standings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $inspectedPlayer) { player in
-            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false) {}
+            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false,
+                                contestStats: viewModel.pastTournamentPlayerStats[player.id]) {}
         }
         .task(id: result.tournamentId) {
             if let tournamentId = result.tournamentId {

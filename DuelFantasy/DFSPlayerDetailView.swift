@@ -6,6 +6,7 @@ struct DFSPlayerDetailView: View {
     /// false when opened from a settled standings row — there is no lineup
     /// to add the player to, so the Add/Selected pill is hidden.
     var showsToggle: Bool = true
+    var contestStats: DFSPlayerLiveStats? = nil
     let onToggle: () -> Void
 
     @State private var gameLogs: [DFSPlayerGameLog] = []
@@ -1308,6 +1309,13 @@ struct DFSPlayerDetailView: View {
                     gameLogs = lastSeason
                     showLastSeason = true
                 }
+            }
+            // The season log omits conversions. Reuse the contest's unmultiplied
+            // score only for the matching game, without fetching another summary.
+            if isFootball, let stats = contestStats, let eventID = stats.gameID,
+               let count = stats.extraStats?["2PT"], count > 0,
+               let index = gameLogs.firstIndex(where: { $0.id == eventID }) {
+                gameLogs[index].fantasyPoints = stats.fantasyPoints
             }
             if gameLogs.isEmpty {
                 errorMessage = "No game log data found for this player."

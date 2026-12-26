@@ -164,7 +164,8 @@ struct DFSLiveContestView: View {
             await viewModel.openContest(tournamentID: expectedTournamentID, lineupNumber: expectedLineupNumber)
         }
         .sheet(item: $inspectedPlayer) { player in
-            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false) {}
+            DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false,
+                                contestStats: viewModel.livePlayerStats[player.id]) {}
         }
         .sheet(isPresented: $showLateSwap) {
             NavigationStack {

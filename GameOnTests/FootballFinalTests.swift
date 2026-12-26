@@ -39,6 +39,23 @@ struct FootballFinalTests {
         #expect(abs(totals[1] - 64.95) < 0.001)
     }
 
+    @Test func collegeTwoPointPassCreditsBothPlayersWithoutAnExtraTouchdown() async throws {
+        var json = try payload(true)
+        json["scoringPlays"] = []
+        let before = try await provider(true, json: json).fetchScoreSnapshot(for: [game(true)])
+        json["scoringPlays"] = [[
+            "id": "try", "team": ["abbreviation": "MIA"],
+            "text": "Rushing TD (Darian Mensah Pass to Malachi Toney for Two-Point Conversion)"
+        ]]
+        let after = try await provider(true, json: json).fetchScoreSnapshot(for: [game(true)])
+        for id in ["cfb-5121169", "cfb-5159175"] {
+            let base = try #require(before.playerFantasyPoints[id])
+            let points = try #require(after.playerFantasyPoints[id])
+            #expect(abs(points - base - 2) < 0.001)
+            #expect(after.playerLiveStats[id]?.extraStats?["2PT"] == 1)
+        }
+    }
+
     @Test func ninersFinalContainsPassingRushingAndReceivingBoxScores() async throws {
         let snapshot = try await provider(false, json: payload(false)).fetchScoreSnapshot(for: [game(false)])
         #expect(snapshot.allGamesFinal)
