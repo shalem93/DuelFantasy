@@ -45,10 +45,10 @@ struct DFSPastStandingsView: View {
         result.tournamentId?.hasPrefix("nfl-") == true || result.tournamentId?.hasPrefix("cfb-") == true
     }
     private var isSingleGameTournament: Bool {
-        // UFC main slates are captain mode (MVP + 5 FLEX) even without a "-sg-"
-        // in the tid, so treat any UFC contest as single-game for MVP scoring
-        // and slot labels.
-        result.tournamentId?.contains("-sg-") == true
+        if let board = viewModel.pastTournamentBoard, board.tournamentID == result.tournamentId {
+            return board.singleGame
+        }
+        return result.tournamentId?.contains("-sg-") == true
             || result.tournamentId?.hasPrefix("ufc-") == true
     }
     private var isSoccer: Bool {
@@ -223,7 +223,8 @@ struct DFSPastStandingsView: View {
                 }
                 if let tournamentID = result.tournamentId {
                     DFSHistoryFriendsSection(viewModel: viewModel, tournamentID: tournamentID, refreshID: friendsRefreshID,
-                        preferStoredRanks: archivedEntryID != nil && viewModel.pastTournamentLeaderboard.count < displayTotalEntries) { record in
+                        preferStoredRanks: archivedEntryID != nil && viewModel.pastTournamentLeaderboard.count < displayTotalEntries,
+                        store: historyFriends) { record in
                         expandedLineup(record: record)
                     }
                 }
@@ -237,6 +238,12 @@ struct DFSPastStandingsView: View {
         .background(DuelStyle.page.ignoresSafeArea())
         .navigationTitle("Standings")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showOptimalLineup) {
+            let id = result.tournamentId ?? ""
+            DFSOptimalLineupSheet(viewModel: viewModel, tournamentID: id, finalTitle: correctedTitle,
+                                  finalInput: viewModel.finalOptimalLineupInput(for: id))
+                .id(id)
+        }
         .sheet(item: $inspectedPlayer) { player in
             DFSPlayerDetailView(player: player, isSelected: false, showsToggle: false,
                                 contestStats: viewModel.pastTournamentPlayerStats[player.id]) {}
@@ -327,7 +334,7 @@ struct DFSPastStandingsView: View {
             }
             Text(correctedTitle).font(.duelDisplay(26)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-            let metricLayout = textSize.isAccessibilitySize
+            let metricLayout = textSize >= .xxLarge
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                 : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
             metricLayout {
@@ -355,6 +362,9 @@ struct DFSPastStandingsView: View {
     @State private var cachedOwnershipByPlayerID: [String: DFSPlayerOwnership] = [:]
     @State private var cachedDataVersion: Int = -1
     @State private var friendsRefreshID = 0
+    @State private var historyFriends = DFSHistoryFriendsStore()
+    @State private var showFriendsOnly = false
+    @State private var showOptimalLineup = false
 
     // Standings search: players (ownership % + FPTS) and entries (rank lookup)
     @State private var showStandingsSearch = false
@@ -371,6 +381,7 @@ struct DFSPastStandingsView: View {
     /// Rebuild cached maps only when leaderboard/result data actually changes
     private var standingsDataVersion: Int {
         var hash = Hasher()
+        hash.combine(isSingleGameTournament)
         for record in viewModel.pastTournamentResultRecords {
             hash.combine(record.id); hash.combine(record.userID); hash.combine(record.entryName)
             hash.combine(record.totalPoints); hash.combine(record.lineupPlayerIDs)
@@ -475,6 +486,10 @@ struct DFSPastStandingsView: View {
     /// For multi-lineup, only show the matched entry (the one the user navigated from).
     private var visibleEntries: [DFSLeaderboardEntry] {
         let all = viewModel.pastTournamentLeaderboard
+        if showFriendsOnly, let id = result.tournamentId {
+            return DFSHistoryFriends.leaderboard(all, tournamentID: id, recordsByID: resultByEntryID,
+                accepted: DFSViewModel.acceptedFriendIDs, friends: historyFriends.friends, submissions: historyFriends.entries)
+        }
         let topSlice = Array(all.prefix(leaderboardPageSize))
 
         // Determine which user entry to pin at the bottom
@@ -611,25 +626,24 @@ struct DFSPastStandingsView: View {
 
     private var leaderboardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Leaderboard")
-                    .font(.headline)
-                Spacer()
-                Text("\(displayTotalEntries) entries")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button {
+            DFSLeaderboardHeader(
+                entryCount: displayTotalEntries, fieldSize: displayTotalEntries,
+                friendsOnly: showFriendsOnly, searching: showStandingsSearch,
+                showOptimal: { showOptimalLineup = true },
+                toggleFriends: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        expandedEntryID = nil
+                        showFriendsOnly.toggle()
+                    }
+                },
+                toggleSearch: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showStandingsSearch.toggle()
                         if !showStandingsSearch { standingsSearchText = "" }
                     }
-                } label: {
-                    Image(systemName: showStandingsSearch ? "xmark" : "magnifyingglass")
-                        .font(.subheadline)
-                        .foregroundStyle(brandPurple)
-                        .frame(width: 36, height: 36).contentShape(Rectangle())
-                }.accessibilityLabel("Search standings")
-            }
+                },
+                isFinal: true
+            )
 
             if showStandingsSearch {
                 standingsSearchBar
@@ -656,22 +670,30 @@ struct DFSPastStandingsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
-                if !textSize.isAccessibilitySize {
-                HStack {
-                    Text("RANK").frame(width: 40, alignment: .leading)
-                    Text("ENTRY")
-                    Spacer()
-                    Text("FPTS").frame(width: 60, alignment: .trailing)
-                    Color.clear.frame(width: 16, height: 1)
+                let entries = visibleEntries
+                if showFriendsOnly && !entries.contains(where: { !$0.isCurrentUser }) {
+                    if historyFriends.isLoading {
+                        ProgressView("Loading friends…").font(.caption)
+                    } else {
+                        Text(historyFriends.error ?? "No friends have final results in this contest.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-
+                if !entries.isEmpty && !textSize.isAccessibilitySize {
+                    HStack {
+                        Text("RANK").lineLimit(1).minimumScaleFactor(0.7).frame(width: 40, alignment: .leading)
+                        Text("ENTRY")
+                        Spacer()
+                        Text("FPTS").frame(width: 60, alignment: .trailing)
+                        Color.clear.frame(width: 16, height: 1)
+                    }
+                    .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
                 }
 
-                ForEach(visibleEntries) { entry in
+                ForEach(entries) { entry in
                     // Show a separator before the user entry if they're outside the top slice
-                    if entry.id == matchedUserEntry?.id && entry.rank > leaderboardPageSize {
+                    if !showFriendsOnly && entry.id == matchedUserEntry?.id && entry.rank > leaderboardPageSize {
                         HStack {
                             Spacer()
                             Text("···")
@@ -684,7 +706,7 @@ struct DFSPastStandingsView: View {
                     leaderboardRow(entry)
                 }
 
-                if viewModel.pastTournamentLeaderboard.count > leaderboardPageSize {
+                if !showFriendsOnly && viewModel.pastTournamentLeaderboard.count > leaderboardPageSize {
                     let remaining = max(0, viewModel.pastTournamentLeaderboard.count - leaderboardPageSize)
                     Button("Show More (\(remaining) remaining)") {
                         leaderboardPageSize += 50

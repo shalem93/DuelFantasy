@@ -1599,6 +1599,7 @@ struct DFSLeaderboardHeader: View {
     let showOptimal: () -> Void
     let toggleFriends: () -> Void
     let toggleSearch: () -> Void
+    var isFinal = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -1617,7 +1618,7 @@ struct DFSLeaderboardHeader: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Leaderboard").font(.headline)
-            if fieldSize > 10, entryCount < min(fieldSize, 25) {
+            if !isFinal, fieldSize > 10, entryCount < min(fieldSize, 25) {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
                     Text("Loading field…")
@@ -1638,8 +1639,9 @@ struct DFSLeaderboardHeader: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Show optimal lineup")
-            .accessibilityHint("See the best roster under the salary cap using live points.")
-            .accessibilityIdentifier("dfs.live.optimalLineup")
+            .accessibilityHint(isFinal ? "See the best roster under the salary cap using final points."
+                                      : "See the best roster under the salary cap using live points.")
+            .accessibilityIdentifier(isFinal ? "dfs.final.optimalLineup" : "dfs.live.optimalLineup")
             Button(action: toggleFriends) {
                 Image(systemName: friendsOnly ? "person.2.fill" : "person.2")
                     .foregroundStyle(friendsOnly ? .white : DuelStyle.purple)
@@ -1647,7 +1649,8 @@ struct DFSLeaderboardHeader: View {
                     .background(friendsOnly ? DuelStyle.purple : Color.clear, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .accessibilityLabel(friendsOnly ? "Showing friends only" : "Show friends only")
+            .accessibilityLabel(friendsOnly ? "Show all entries" : "Show friends only")
+            .accessibilityIdentifier(isFinal ? "dfs.final.friends" : "dfs.live.friends")
             Button(action: toggleSearch) {
                 Image(systemName: searching ? "xmark" : "magnifyingglass")
                     .frame(width: 44, height: 44).contentShape(Rectangle())

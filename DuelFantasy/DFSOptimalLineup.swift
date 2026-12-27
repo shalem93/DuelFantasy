@@ -124,10 +124,9 @@ nonisolated struct DFSOptimalLineup: Sendable {
 extension DFSViewModel {
     // A resumed contest can have a placeholder with no slot labels after
     // the daily slate rolls over. Never optimize a positional sport as all FLEX.
-    private func optimalLineupSlots(for contest: DFSTournament) -> [String] {
-        if let slots = contest.rosterSlots { return slots }
-        if contest.isSingleGame {
-            return (0..<contest.lineupSize).map { $0 == 0 ? "MVP" : "FLEX" }
+    static func optimalLineupSlots(sport: String, size: Int, singleGame: Bool) -> [String] {
+        if singleGame {
+            return (0..<size).map { $0 == 0 ? "MVP" : "FLEX" }
         }
         switch sport {
         case "NBA": return NBARosterSlots.classic
@@ -137,7 +136,7 @@ extension DFSViewModel {
         case "NHL": return ["C", "C", "W", "W", "D", "D", "UTIL", "UTIL", "G"]
         case "MLB": return ["P", "P", "C", "1B", "2B", "3B", "SS", "OF", "OF", "OF"]
         case "EPL", "UCL", "WC": return ["GK", "DEF", "DEF", "MID", "MID", "FWD", "FWD", "FLEX"]
-        default: return Array(repeating: "FLEX", count: contest.lineupSize)
+        default: return Array(repeating: "FLEX", count: size)
         }
     }
 
@@ -145,11 +144,10 @@ extension DFSViewModel {
         guard let contest = tournament, contest.id == tournamentID,
               livePointsBelongToSlate(ofParentTournamentID: tournamentID),
               (1...10).contains(contest.lineupSize) else { return nil }
-        let slots = optimalLineupSlots(for: contest)
+        let slots = contest.rosterSlots ?? Self.optimalLineupSlots(sport: sport, size: contest.lineupSize, singleGame: contest.isSingleGame)
         guard slots.count == contest.lineupSize else { return nil }
 
-        var masks: [String: Int] = [:]
-        var candidates: [DFSOptimalLineup.Candidate] = []
+        var scored: [(DFSPlayer, Double)] = []
         var golfers = Set<String>()
         let upcomingGames = Set(slateGames.lazy.filter { $0.state == "pre" }.map(\.id))
         // activePlayers already applies the contest window, frozen prices and
@@ -167,9 +165,20 @@ extension DFSViewModel {
                 }
             }
             if sport == "PGA", !golfers.insert(RotoGrindersSalaryProvider.normalizeName(player.name)).inserted { continue }
+            scored.append((player, points))
+        }
+        return Self.optimalLineupInput(tournamentID: tournamentID, sport: sport, slots: slots,
+                                       cap: contest.salaryCap, singleGame: contest.isSingleGame, scored: scored)
+    }
+
+    static func optimalLineupInput(tournamentID: String, sport: String, slots: [String], cap: Int,
+                                   singleGame: Bool, scored: [(DFSPlayer, Double)]) -> DFSOptimalLineup.Input {
+        var masks: [String: Int] = [:]
+        var candidates: [DFSOptimalLineup.Candidate] = []
+        for (player, points) in scored {
             if masks[player.position] == nil {
                 var mask = 0
-                for i in slots.indices where positionFitsSlot(player.position, slot: slots[i]) {
+                for i in slots.indices where positionFitsSlot(player.position, slot: slots[i], sport: sport, singleGame: singleGame) {
                     mask |= 1 << i
                 }
                 masks[player.position] = mask
@@ -177,7 +186,7 @@ extension DFSViewModel {
             guard let mask = masks[player.position], mask != 0 else { continue }
             candidates.append(.init(player: player, points: points, eligible: mask))
         }
-        return .init(tournamentID: tournamentID, slots: slots, salaryCap: contest.salaryCap,
-                     isSingleGame: contest.isSingleGame, candidates: candidates)
+        return .init(tournamentID: tournamentID, slots: slots, salaryCap: cap,
+                     isSingleGame: singleGame, candidates: candidates)
     }
 }

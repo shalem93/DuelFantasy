@@ -73,6 +73,29 @@ enum DFSHistoryFriends {
         }
     }
 
+    /// Filter the full ranked field, including all of the viewer's lineups.
+    /// Older results without an owner need the verified submission match from rows().
+    static func leaderboard(_ entries: [DFSLeaderboardEntry], tournamentID: String,
+                            recordsByID: [UUID: DFSTournamentResultRecord], accepted: Set<String>,
+                            friends: [DFSContestFriend], submissions: [DFSEntryRecord]) -> [DFSLeaderboardEntry] {
+        let contacts = Set(accepted.map { $0.lowercased() }).union(friends.map { $0.id.lowercased() })
+        let matched = rows(tournamentID: tournamentID, friends: friends, records: Array(recordsByID.values),
+                           entries: submissions, preferStoredRanks: true)
+        let verified = Set(matched.compactMap { $0.record?.id })
+        // Older fields can have only dfs_entries, keyed by the submission ID.
+        let submittedIDs = Set(submissions.compactMap { entry -> UUID? in
+            guard entry.tournamentID == tournamentID, contacts.contains(entry.userID.lowercased()) else { return nil }
+            return UUID(uuidString: entry.id)
+        })
+        return entries.filter { entry in
+            if entry.isCurrentUser { return true }
+            guard let record = recordsByID[entry.id] else { return submittedIDs.contains(entry.id) }
+            guard record.tournamentID == tournamentID else { return false }
+            if let owner = record.userID { return contacts.contains(owner.lowercased()) }
+            return verified.contains(record.id)
+        }
+    }
+
     private static func finalRank(_ record: DFSTournamentResultRecord, field: [DFSTournamentResultRecord], preferStored: Bool) -> Int {
         if preferStored, record.rank > 0 { return record.rank }
         // Match the full leaderboard's competition ranking, including ties.

@@ -2220,10 +2220,13 @@ final class DFSViewModel {
         positionFitsSlot(player.position, slot: slot)
     }
 
-    /// Shared by the lineup builder and the read-only live optimizer.
-    func positionFitsSlot(_ position: String, slot: String) -> Bool {
-        let effectiveSport = sport
-        if NBARosterSlots.sports.contains(effectiveSport), tournament?.isSingleGame != true, NBARosterSlots.classic.contains(slot) {
+    private func positionFitsSlot(_ position: String, slot: String) -> Bool {
+        Self.positionFitsSlot(position, slot: slot, sport: sport, singleGame: tournament?.isSingleGame == true)
+    }
+
+    /// The archive can have different rules from the currently open slate.
+    static func positionFitsSlot(_ position: String, slot: String, sport effectiveSport: String, singleGame: Bool) -> Bool {
+        if NBARosterSlots.sports.contains(effectiveSport), !singleGame, NBARosterSlots.classic.contains(slot) {
             return NBARosterSlots.fits(position, slot: slot)
         }
         // NHL classic follows DK exactly: C=C, W=W (LW/RW), D=D, UTIL=any
@@ -2248,13 +2251,13 @@ final class DFSViewModel {
                 // Showdown (MVP + 5 FLEX) takes ANY position incl. GK, like
                 // DK — the classic-only GK exclusion was blocking goalies
                 // from single-game lineups once other players were picked.
-                if tournament?.isSingleGame == true { return true }
+                if singleGame { return true }
                 return position != "GK"
             }
             // Football CLASSIC FLEX = RB/WR/TE (never QB or DST), like DK.
             // Showdown FLEX takes any position — DK lets you roster
             // multiple QBs in single-game.
-            if tournament?.isSingleGame != true,
+            if !singleGame,
                effectiveSport == "NFL" || effectiveSport == "CFB" {
                 return ["RB", "WR", "TE"].contains(position)
             }
@@ -8355,11 +8358,12 @@ final class DFSViewModel {
     /// keyed by ESPN event ID (matches `DFSPlayerLiveStats.gameID`). Feeds the
     /// "Final W 24-17 ARI @ CAL" line under each standings row.
     var pastTournamentGameInfo: [String: DFSGameLiveInfo] = [:]
-    var pastTournamentSlateSalaries: [String: Int] = [:]  // tournament-level salary map for fallback
+    var pastTournamentBoard: DFSFinalLineupBoard?
+    var pastTournamentSlateSalaries: [String: Int] { pastTournamentBoard?.salaries ?? [:] }
     /// Roster positions persisted with the tournament at submit time — the
     /// live pool is gone once a contest settles, so settled rows (soccer
     /// DEF/MID/FWD, football RB/WR/TE) read their badge from here.
-    var pastTournamentPlayerPositions: [String: String] = [:]
+    var pastTournamentPlayerPositions: [String: String] { pastTournamentBoard?.positions ?? [:] }
     /// Team abbreviation per player id for past contests. A DNP has no
     /// box-score row (and so no `team` on its stats), which left the player
     /// sheet header reading "• RB" with no team. Filled from the slate pool
@@ -8406,7 +8410,7 @@ final class DFSViewModel {
               let abbr = tjson["abbreviation"] as? String, !abbr.isEmpty else { return }
         pastTournamentPlayerTeams[playerID] = abbr
     }
-    private var pastTournamentStatsTarget: String? = nil
+    private(set) var pastTournamentStatsTarget: String? = nil
     private var pastTournamentStatsLoaded: String? = nil  // tournament ID for which stats were loaded
 
     /// Event IDs whose summary fetch just failed, shared across every sport
@@ -8612,10 +8616,9 @@ final class DFSViewModel {
         let results: [DFSTournamentResultRecord]
         let leaderboard: [DFSLeaderboardEntry]
         let fieldEntries: [DFSFieldEntry]
-        let slateSalaries: [String: Int]
+        let board: DFSFinalLineupBoard
         let userResultIDs: Set<String>
         let timestamp: Date
-        var playerPositions: [String: String] = [:]
     }
     private var standingsCache: [String: StandingsCache] = [:]
 
@@ -9217,8 +9220,7 @@ final class DFSViewModel {
                 pastTournamentResultRecords = cached.results
                 pastTournamentLeaderboard = cached.leaderboard
                 pastTournamentFieldEntries = cached.fieldEntries
-                pastTournamentSlateSalaries = cached.slateSalaries
-                pastTournamentPlayerPositions = cached.playerPositions
+                pastTournamentBoard = cached.board
                 return
             }
         }
@@ -9500,8 +9502,8 @@ final class DFSViewModel {
 
             // Load tournament-level salary data for fallback display
             let serverTournamentRecord = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentId, accessToken: token)
-            pastTournamentSlateSalaries = serverTournamentRecord?.playerSalaries ?? [:]
-            pastTournamentPlayerPositions = serverTournamentRecord?.playerPositions ?? [:]
+            let board = DFSFinalLineupBoard(tournamentID: tournamentId, metadata: serverTournamentRecord)
+            pastTournamentBoard = board
 
             if !results.isEmpty {
                 pastTournamentResultRecords = results
@@ -9858,10 +9860,9 @@ final class DFSViewModel {
                     results: pastTournamentResultRecords,
                     leaderboard: pastTournamentLeaderboard,
                     fieldEntries: pastTournamentFieldEntries,
-                    slateSalaries: pastTournamentSlateSalaries,
+                    board: board,
                     userResultIDs: userResultIDs,
-                    timestamp: Date(),
-                    playerPositions: pastTournamentPlayerPositions
+                    timestamp: Date()
                 )
                 return
             }

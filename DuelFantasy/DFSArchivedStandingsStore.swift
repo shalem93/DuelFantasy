@@ -73,8 +73,7 @@ final class DFSArchivedStandingsStore {
             }
             viewModel.pastTournamentResultRecords = sorted
             viewModel.pastTournamentLeaderboard = leaderboard
-            viewModel.pastTournamentSlateSalaries = tournament?.playerSalaries ?? [:]
-            viewModel.pastTournamentPlayerPositions = tournament?.playerPositions ?? [:]
+            viewModel.pastTournamentBoard = DFSFinalLineupBoard(tournamentID: tournamentID, metadata: tournament)
             focusedRecord = focused
             let focusedIndex = sorted.firstIndex { $0.id == focused.id }!
             result = DFSResult(id: leaderboard[focusedIndex].id,
