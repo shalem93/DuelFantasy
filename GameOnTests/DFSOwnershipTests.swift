@@ -63,4 +63,34 @@ import Testing
         #expect(own.accessibilityLabel == "46 percent total ownership, 12 percent MVP ownership")
         #expect(DFSPlayerOwnership(total: 99.9, mvp: 0).text == "100% · 0% MVP")
     }
+
+    @Test func optimalLineupMatchesFieldIDsAndAliasesAndShowsTrueZero() {
+        let player = DFSPlayer(id: "nfl-1", name: "Derrick Henry", team: "BAL", position: "RB",
+                               salary: 10200, projectedPoints: 22)
+        let undrafted = DFSPlayer(id: "nfl-2", name: "Sean Tucker", team: "TB", position: "RB",
+                                  salary: 5900, projectedPoints: 12)
+        let alias = dfsOwnershipNameKey("Derrick A. Henry Jr.")
+        var counts = DFSOwnershipCounter(hasMVP: true)
+        counts.record(lineup: [alias, "other"])
+        counts.record(lineup: ["other", alias])
+        for _ in 0..<1998 { counts.record(lineup: ["other", "third"]) }
+        let ownership = DFSFieldOwnership(tournamentID: "showdown", counter: counts,
+                                          nameKeyByID: ["nfl-dk-henry": alias])
+        #expect(ownership.ownership(for: player, in: "showdown") == ownership["nfl-dk-henry"])
+        #expect(ownership.ownership(for: player, in: "showdown")?.text == "0.1% · 0.05% MVP")
+        #expect(ownership.ownership(for: undrafted, in: "showdown")?.text == "0% · 0% MVP")
+        #expect(ownership.ownership(for: player, in: "other-contest") == nil)
+    }
+
+    @Test func optimalLineupUsesSavedIdentityAndWaitsForFieldData() {
+        let player = DFSPlayer(id: "nfl-3", name: "Carolina Panthers", team: "CAR", position: "DST",
+                               salary: 2600, projectedPoints: 6)
+        var counts = DFSOwnershipCounter(hasMVP: false)
+        let loading = DFSFieldOwnership(tournamentID: "main", counter: counts, nameKeyByID: [:])
+        #expect(loading.ownership(for: player, in: "main") == nil)
+        counts.record(lineup: ["carolina dst"])
+        counts.record(lineup: ["other"])
+        let field = DFSFieldOwnership(tournamentID: "main", counter: counts, nameKeyByID: [player.id: "carolina dst"])
+        #expect(field.ownership(for: player, in: "main")?.text == "50%")
+    }
 }

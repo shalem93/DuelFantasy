@@ -53,6 +53,23 @@ struct DFSOwnershipCounter {
     }
 }
 
+/// Keep the full-field counter so the optimizer can also look up athletes
+/// absent from the leaderboard's ID list (aliases and undrafted players).
+struct DFSFieldOwnership {
+    let tournamentID: String
+    let counter: DFSOwnershipCounter
+    let nameKeyByID: [String: String]
+
+    subscript(id: String) -> DFSPlayerOwnership? {
+        nameKeyByID[id].flatMap { counter.ownership(for: $0) }
+    }
+
+    func ownership(for player: DFSPlayer, in contestID: String) -> DFSPlayerOwnership? {
+        guard tournamentID == contestID else { return nil }
+        return self[player.id] ?? counter.ownership(for: dfsOwnershipNameKey(player.name))
+    }
+}
+
 struct DFSOwnershipLabel: View {
     let ownership: DFSPlayerOwnership
     var body: some View {

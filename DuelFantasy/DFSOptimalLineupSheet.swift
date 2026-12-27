@@ -6,6 +6,7 @@ struct DFSOptimalLineupSheet: View {
     let tournamentID: String
     var finalTitle: String? = nil
     var finalInput: DFSOptimalLineup.Input? = nil
+    var fieldOwnership: DFSFieldOwnership?
     @Environment(\.dismiss) private var dismiss
     @State private var lineup: DFSOptimalLineup?
     @State private var calculating = true
@@ -128,12 +129,14 @@ struct DFSOptimalLineupSheet: View {
         let player = pick.player
         let mvp = pick.slot == "MVP"
         let game = gameSummary(for: player)
+        let ownership = finalTitle != nil || viewModel.isPlayerLocked(player)
+            ? fieldOwnership?.ownership(for: player, in: tournamentID) : nil
         return HStack(spacing: 10) {
             PlayerPortrait(playerID: player.id, name: player.name, team: player.team, position: player.position, size: 40,
                            appearance: stats(for: player)?.portraitIdentity)
             VStack(alignment: .leading, spacing: 3) {
                 Text(player.name).font(.subheadline.bold())
-                HStack(spacing: 5) {
+                DFSOwnershipMetadata(ownership: ownership) {
                     Text(pick.slot)
                         .font(.caption2.weight(.heavy))
                         .foregroundStyle(mvp ? DuelStyle.ink : DuelStyle.purple)

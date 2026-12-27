@@ -170,7 +170,8 @@ struct DFSLiveContestView: View {
         }
         .sheet(isPresented: $showOptimalLineup) {
             if let id = expectedTournamentID ?? viewModel.tournament?.id {
-                DFSOptimalLineupSheet(viewModel: viewModel, tournamentID: id)
+                DFSOptimalLineupSheet(viewModel: viewModel, tournamentID: id,
+                                      fieldOwnership: viewModel.fieldMatchesActiveTournament ? ownershipByPlayerID : nil)
                     .id(id)
             }
         }
@@ -747,32 +748,33 @@ struct DFSLiveContestView: View {
 
     /// Total and captain shares always use the entire contest field,
     /// independent of the Friends filter or the leaderboard's current page.
-    private var ownershipByPlayerID: [String: DFSPlayerOwnership] {
+    private var ownershipByPlayerID: DFSFieldOwnership {
         let entries = viewModel.fieldEntries
+        let pool = playersByID
         var counter = DFSOwnershipCounter(hasMVP: viewModel.tournament?.isSingleGame == true)
         var nameKeyByID: [String: String] = [:]
         for entry in entries {
             let keys = entry.playerIDs.map { pid in
                 if let key = nameKeyByID[pid] { return key }
-                let resolved = resolvePlayerName(pid)
+                let resolved = resolvePlayerName(pid, in: pool)
                 let key = resolved == pid ? pid : dfsOwnershipNameKey(resolved)
                 nameKeyByID[pid] = key
                 return key
             }
             counter.record(lineup: keys)
         }
-        return nameKeyByID.compactMapValues { counter.ownership(for: $0) }
+        return DFSFieldOwnership(tournamentID: viewModel.tournament?.id ?? "", counter: counter, nameKeyByID: nameKeyByID)
     }
 
     /// Resolves the display name for a player ID, trying multiple sources
-    private func resolvePlayerName(_ playerID: String) -> String {
-        if let player = playersByID[playerID] {
+    private func resolvePlayerName(_ playerID: String, in pool: [String: DFSPlayer]) -> String {
+        if let player = pool[playerID] {
             return player.name
         }
         // Two-way player SP entries have IDs like "mlb-12345-sp" — look up the base batter entry
         if playerID.hasSuffix("-sp") {
             let baseID = String(playerID.dropLast(3))
-            if let player = playersByID[baseID] {
+            if let player = pool[baseID] {
                 return player.name
             }
         }
@@ -1120,7 +1122,7 @@ struct DFSLiveContestView: View {
             ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
                 let id = arranged.playerID
                 let stats = viewModel.livePlayerStats[id]
-                let player = pool[id] ?? DFSPlayer(id: id, name: resolvePlayerName(id),
+                let player = pool[id] ?? DFSPlayer(id: id, name: resolvePlayerName(id, in: pool),
                     team: stats?.team ?? "", position: arranged.slot, salary: 0,
                     projectedPoints: 0, gameID: stats?.gameID)
                 let locked = pool[id].map { viewModel.isPlayerLocked($0) } ?? false

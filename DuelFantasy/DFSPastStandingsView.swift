@@ -241,7 +241,8 @@ struct DFSPastStandingsView: View {
         .sheet(isPresented: $showOptimalLineup) {
             let id = result.tournamentId ?? ""
             DFSOptimalLineupSheet(viewModel: viewModel, tournamentID: id, finalTitle: correctedTitle,
-                                  finalInput: viewModel.finalOptimalLineupInput(for: id))
+                                  finalInput: viewModel.finalOptimalLineupInput(for: id),
+                                  fieldOwnership: ownershipByPlayerID)
                 .id(id)
         }
         .sheet(item: $inspectedPlayer) { player in
@@ -359,7 +360,7 @@ struct DFSPastStandingsView: View {
 
     // Cached maps — rebuilt only when the underlying data changes
     @State private var cachedResultByEntryID: [UUID: DFSTournamentResultRecord] = [:]
-    @State private var cachedOwnershipByPlayerID: [String: DFSPlayerOwnership] = [:]
+    @State private var ownershipByPlayerID: DFSFieldOwnership?
     @State private var cachedDataVersion: Int = -1
     @State private var friendsRefreshID = 0
     @State private var historyFriends = DFSHistoryFriendsStore()
@@ -460,7 +461,9 @@ struct DFSPastStandingsView: View {
             }
             counter.record(lineup: lineupKeys)
         }
-        cachedOwnershipByPlayerID = nameKeyByID.compactMapValues { counter.ownership(for: $0) }
+        ownershipByPlayerID = records.first.map {
+            DFSFieldOwnership(tournamentID: $0.tournamentID, counter: counter, nameKeyByID: nameKeyByID)
+        }
         cachedSearchPlayers = Set(nameKeyByID.values).compactMap { key in
             guard let pid = pidByKey[key], let ownership = counter.ownership(for: key) else { return nil }
             return PastSearchPlayer(
@@ -475,11 +478,6 @@ struct DFSPastStandingsView: View {
     /// Map from leaderboard entry ID → result record (for lineup details)
     private var resultByEntryID: [UUID: DFSTournamentResultRecord] {
         cachedResultByEntryID
-    }
-
-    /// Ownership percentage for each player ID across the entire field
-    private var ownershipByPlayerID: [String: DFSPlayerOwnership] {
-        cachedOwnershipByPlayerID
     }
 
     /// Entries to display: top N entries plus the specific user lineup that was clicked.
@@ -833,9 +831,9 @@ struct DFSPastStandingsView: View {
                         if isGolf { DFSGolfStatusBadge(stats: stats) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if isGolf {
-                        DFSGolfPlayerMetadata(salary: salaryForPlayer(id, in: record), ownership: ownershipByPlayerID[id])
+                        DFSGolfPlayerMetadata(salary: salaryForPlayer(id, in: record), ownership: ownershipByPlayerID?[id])
                     } else {
-                        DFSOwnershipMetadata(ownership: ownershipByPlayerID[id]) {
+                        DFSOwnershipMetadata(ownership: ownershipByPlayerID?[id]) {
                             Text(slot).font(.system(size: 9, weight: .heavy))
                                 .foregroundStyle(mvp ? DuelStyle.ink : brandPurple)
                                 .padding(.horizontal, 5).padding(.vertical, 2)
