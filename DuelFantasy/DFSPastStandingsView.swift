@@ -802,21 +802,34 @@ struct DFSPastStandingsView: View {
                     }.accessibilityLabel("Choose box score statistics")
                 }
             }
-            ForEach(Array(record.lineupPlayerIDs.enumerated()), id: \.offset) { index, id in
-                finalPlayerRow(id: id, index: index, record: record, points: points[id] ?? 0)
-                if index < record.lineupPlayerIDs.count - 1 { Divider().padding(.leading, isGolf ? 0 : 45) }
+            let rows = finalRows(record)
+            if sportLabel == "CFB" && !isSingleGameTournament {
+                CFBRosterNotice(slots: rows.map(\.slot))
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { offset, row in
+                let id = record.lineupPlayerIDs[row.index]
+                finalPlayerRow(id: id, index: row.index, slot: row.slot, record: record, points: points[id] ?? 0)
+                if offset < rows.count - 1 { Divider().padding(.leading, isGolf ? 0 : 45) }
             }
             lineupTotalsRow(record: record)
         }
     }
 
-    private func finalPlayerRow(id: String, index: Int, record: DFSTournamentResultRecord, points: Double) -> some View {
+    private func finalRows(_ record: DFSTournamentResultRecord) -> [(index: Int, slot: String)] {
+        let ids = record.lineupPlayerIDs
+        if sportLabel == "CFB", !isSingleGameTournament {
+            let positions = viewModel.pastTournamentPlayerPositions
+            return CFBRosterSlots.displayRows(ids.map { positions[$0] ?? slotPosition(for: $0) })
+        }
+        return ids.enumerated().map { ($0.offset, finalSlot(id: $0.element, index: $0.offset, count: ids.count)) }
+    }
+
+    private func finalPlayerRow(id: String, index: Int, slot: String, record: DFSTournamentResultRecord, points: Double) -> some View {
         let stored = index < record.lineupPlayerNames.count ? record.lineupPlayerNames[index] : id
         let name = resolvePlayerName(storedName: stored, playerID: id)
         let raw = viewModel.pastTournamentPlayerStats[id]
         let stats = DFSViewModel.isNameOnlyStatRow(raw) ? nil : raw
         let team = viewModel.teamForPastPlayer(id) ?? ""
-        let slot = finalSlot(id: id, index: index, count: record.lineupPlayerIDs.count)
         let mvp = isSingleGameTournament && index == 0
         let position = slotPosition(for: id)
         let portraitPosition = position.isEmpty ? (isNASCAR ? "D" : isGolf ? "G" : slot) : position
@@ -877,9 +890,8 @@ struct DFSPastStandingsView: View {
 
     private func finalSlot(id: String, index: Int, count: Int) -> String {
         if isSingleGameTournament { return index == 0 ? "MVP" : "FLEX" }
-        if isFootball {
-            let slots = sportLabel == "CFB" ? ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
-                : ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
+        if sportLabel == "NFL" {
+            let slots = ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
             if count == slots.count, index < slots.count { return slots[index] }
         }
         if isMLB, isMLBPitcher(viewModel.pastTournamentPlayerStats[id]) { return "SP" }

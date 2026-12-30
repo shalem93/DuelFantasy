@@ -132,7 +132,7 @@ extension DFSViewModel {
         case "NBA": return NBARosterSlots.classic
         case "NCAAM": return NBARosterSlots.collegeClassic
         case "NFL": return ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
-        case "CFB": return ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+        case "CFB": return CFBRosterSlots.classic
         case "NHL": return ["C", "C", "W", "W", "D", "D", "UTIL", "UTIL", "G"]
         case "MLB": return ["P", "P", "C", "1B", "2B", "3B", "SS", "OF", "OF", "OF"]
         case "EPL", "UCL", "WC": return ["GK", "DEF", "DEF", "MID", "MID", "FWD", "FWD", "FLEX"]

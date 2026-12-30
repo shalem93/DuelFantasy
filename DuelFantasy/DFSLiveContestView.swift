@@ -12,6 +12,20 @@ enum AdminAccess {
     }
 }
 
+/// Legacy entries may contain eight picks without a legal eight-slot layout.
+struct CFBRosterNotice: View {
+    let slots: [String]
+
+    var body: some View {
+        let missing = CFBRosterSlots.missingSlots(in: slots)
+        if !missing.isEmpty {
+            Label("Unfilled \(missing.joined(separator: ", ")) · All saved picks shown", systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+        }
+    }
+}
+
 struct DFSLiveContestView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var viewModel: DFSViewModel
@@ -1121,6 +1135,9 @@ struct DFSLiveContestView: View {
             // Arrange before masking so reserved picks keep their roster slots.
             let pool = playersByID
             let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs, pool: pool)
+            if viewModel.sport == "CFB" && !isSingleGame {
+                CFBRosterNotice(slots: arrangedLineup.map(\.slot))
+            }
             ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
                 let id = arranged.playerID
                 let stats = viewModel.livePlayerStats[id]

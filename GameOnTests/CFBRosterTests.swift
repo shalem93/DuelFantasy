@@ -96,13 +96,15 @@ struct CFBLiveLineupTests {
         let positions = ["QB", "QB", "WR", "WR", "RB", "RB", "WR", "WR"]
         let draft = contest(positions, template: slots)
         let live = contest(positions)
+        let original = live.selectedPlayers.map(\.id)
+        #expect(live.tournament?.rosterSlots == slots)
         let rows = live.liveSelectedLineup
         #expect(rows.map(\.slot) == slots)
         #expect(rows.map(\.player.id) == draft.slotStatus.compactMap { $0.player?.id })
         #expect(rows.first?.player.id == "p0")
         #expect(rows.last?.player.id == "p1")
         #expect(rows.last?.player.position == "QB")
-        #expect(live.selectedPlayers.map(\.id) == live.players.map(\.id))
+        #expect(live.selectedPlayers.map(\.id) == original)
     }
 
     @Test func leaderboardMatchesOneQBAndFiveReceiversBeforeHidingUnstartedPlayers() {
@@ -130,6 +132,59 @@ struct CFBLiveLineupTests {
         vm.selectedPlayerIDs.insert("new")
         #expect(Set(vm.liveSelectedLineup.map(\.player.id)) == vm.selectedPlayerIDs)
         #expect(vm.liveSelectedLineup.map(\.slot) == slots)
+    }
+
+    @Test func earlyOnlyCourtVision32DoesNotUseBrownToFillTheMissingRB() {
+        // Dec 30 saved order. Only Keyjuan Brown is a running back.
+        let positions = ["WR", "WR", "WR", "QB", "RB", "WR", "TE", "QB"]
+        let vm = contest(positions)
+        let pool = Dictionary(uniqueKeysWithValues: vm.players.map { ($0.id, $0) })
+        let rows = vm.arrangedLineupForDisplay(vm.players.map(\.id), pool: pool)
+        #expect(rows.map(\.playerID) == ["p3", "p4", "p0", "p1", "p2", "p5", "p7", "p6"])
+        #expect(rows.map(\.slot) == ["QB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX", "TE"])
+        #expect(CFBRosterSlots.missingSlots(in: rows.map(\.slot)) == ["RB"])
+        #expect(!CFBRosterSlots.isDraftOrder(rows.map { pool[$0.playerID]!.position }))
+        // A late receiver can be absent from the active early window but
+        // still present in the full slate. It must not be marked Reserved RB.
+        let partial = pool.filter { $0.key != "p1" }
+        let masked = vm.arrangedLineupForDisplay(vm.players.map(\.id), pool: partial)
+        #expect(masked.map(\.slot) == rows.map(\.slot))
+        #expect(masked.map(\.playerID) == rows.map(\.playerID))
+        let archive = CFBRosterSlots.displayRows(positions)
+        #expect(archive.first { $0.index == 7 }?.slot == "SFLEX")
+        #expect(archive.first { $0.index == 3 }?.slot == "QB")
+        #expect(archive.map(\.slot) == rows.map(\.slot))
+    }
+
+    @Test func missingPositionsAndExcessQBsNeverTurnKnownQBsIntoSkillPlayers() {
+        for positions in [["WR", "QB", "TE", "QB", "RB", "QB", "WR", "WR"],
+                          ["WR", "UTIL", "QB", "WR", "WR", "RB", "TE", "QB"],
+                          ["RB", "RB", "RB", "TE", "WR", "WR", "WR", "WR"]] {
+            let rows = CFBRosterSlots.displayRows(positions)
+            #expect(rows.map(\.index).sorted() == Array(positions.indices))
+            for row in rows where positions[row.index] != "UTIL" {
+                #expect(CFBRosterSlots.fits(positions[row.index], slot: row.slot))
+            }
+        }
+    }
+
+    @Test func templateFreeCFBBotDraftsRequireAllEightSlots() async {
+        let vm = contest(["WR", "WR", "WR", "QB", "RB", "WR", "TE", "QB", "RB", "RB", "WR", "WR"])
+        let gen = vm.makeBotGenerator()
+        let pool = vm.players
+        let byID = Dictionary(uniqueKeysWithValues: pool.map { ($0.id, $0.position) })
+        let drafts = await Task.detached {
+            (0..<32).map { _ in gen.generateBotLineup(from: pool, salaryCap: 50000, lineupSize: 8) }
+        }.value
+        for ids in drafts {
+            #expect(Set(ids).count == 8)
+            #expect(CFBRosterSlots.isDraftOrder(ids.map { byID[$0] ?? "" }))
+        }
+        let shortRB = Array(pool.prefix(8))
+        let rejected = await Task.detached {
+            gen.generateBotLineup(from: shortRB, salaryCap: 50000, lineupSize: 8, rosterSlots: [])
+        }.value
+        #expect(rejected.isEmpty)
     }
 
     @Test func singleGameKeepsCaptainAndNativePositions() {

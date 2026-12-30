@@ -66,7 +66,10 @@ struct DFSTournament: Equatable {
         self.entryCount = entryCount
         self.lineupSize = lineupSize
         self.salaryCap = salaryCap
-        self.rosterSlots = rosterSlots
+        // A contest restored from My Contests may lack a template. Its bots
+        // and late-swap editor still have to follow the original draft rules.
+        self.rosterSlots = league == "CFB" && !isSingleGame && lineupSize == CFBRosterSlots.classic.count
+            ? CFBRosterSlots.classic : rosterSlots
         self.isSingleGame = isSingleGame
         self.tournamentType = tournamentType
         self.gameID = gameID

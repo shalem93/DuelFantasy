@@ -1498,6 +1498,7 @@ final class DFSViewModel {
                 }
                 if sport == "PGA" { return 6 }
                 if isCaptainScoring { return 6 } // MVP + 5 FLEX
+                if sport == "CFB" { return CFBRosterSlots.classic.count }
                 return 7
             }()
             let syntheticTournament = DFSTournament(
@@ -2226,6 +2227,9 @@ final class DFSViewModel {
 
     /// The archive can have different rules from the currently open slate.
     static func positionFitsSlot(_ position: String, slot: String, sport effectiveSport: String, singleGame: Bool) -> Bool {
+        if effectiveSport == "CFB", !singleGame, CFBRosterSlots.classic.contains(slot) {
+            return CFBRosterSlots.fits(position, slot: slot)
+        }
         if NBARosterSlots.sports.contains(effectiveSport), !singleGame, NBARosterSlots.classic.contains(slot) {
             return NBARosterSlots.fits(position, slot: slot)
         }
@@ -3805,14 +3809,15 @@ final class DFSViewModel {
     /// order, badged by the player's own position.
     func arrangedLineupForDisplay(_ playerIDs: [String], pool: [String: DFSPlayer]) -> [(playerID: String, slot: String)] {
         let single = tournament?.isSingleGame == true
-        var slots = tournament?.rosterSlots
-        // My Contests can reconstruct a tournament without its slot template.
-        if sport == "CFB", !single, slots?.isEmpty ?? true {
-            slots = CFBRosterSlots.classic
-        }
-        return arrangeForDisplay(playerIDs: playerIDs, rosterSlots: slots, isSingleGame: single) { id in
+        return arrangeForDisplay(playerIDs: playerIDs, rosterSlots: tournament?.rosterSlots, isSingleGame: single) { id in
             if id.hasSuffix("-sp") { return "SP" }
-            return pool[id]?.position ?? ""
+            let position = pool[id]?.position ?? ""
+            // A reconstructed early window may omit a later reserved pick.
+            // Use its position only. Keep the active pool and lock checks intact.
+            if sport == "CFB", !single, position.isEmpty || position == "UTIL" {
+                return players.first { $0.id == id }?.position ?? position
+            }
+            return position
         }
     }
 
@@ -3824,19 +3829,14 @@ final class DFSViewModel {
     /// resolved position as the badge. DISPLAY-ONLY; no eligibility change.
     func arrangeForDisplay(playerIDs: [String], rosterSlots: [String]?, isSingleGame: Bool,
                            position: (String) -> String) -> [(playerID: String, slot: String)] {
+        if sport == "CFB", !isSingleGame {
+            return CFBRosterSlots.displayRows(playerIDs.map(position)).map { (playerIDs[$0.index], $0.slot) }
+        }
         guard let slots = rosterSlots, !slots.isEmpty, !isSingleGame else {
             return playerIDs.map { ($0, position($0)) }
         }
         // Pass 1: place each player in a slot its position is eligible for.
         let stubs = playerIDs.map { DFSPlayer(id: $0, name: "", team: "", position: position($0), salary: 0, projectedPoints: 0) }
-        // A missing player must not shift a known QB from SFLEX to QB
-        // while an otherwise slot-ordered CFB roster is still loading.
-        if sport == "CFB", stubs.count == slots.count, stubs.indices.allSatisfy({ i in
-            let position = stubs[i].position
-            return position.isEmpty || position == "UTIL" || playerMatchesSlot(stubs[i], slot: slots[i])
-        }) {
-            return Array(zip(playerIDs, slots))
-        }
         let owner = DFSSlotMatcher.match(playerCount: stubs.count, slots: slots) { playerMatchesSlot(stubs[$0], slot: $1) }
         var slotPlayer: [String?] = owner.map { $0.map { playerIDs[$0] } }
         let placed = Set(owner.compactMap { $0 })
@@ -5965,7 +5965,14 @@ final class DFSViewModel {
                 // array (2,000 × 2,000 on the main actor) — the entire 12s
                 // cold-open shimmer on MIL @ BAL, measured. Decide validity
                 // once per bot and partition by index.
+                // Only repair pre-lock fields. After kickoff keep each saved
+                // pick and let the display matcher handle any legacy mismatch.
+                let cfbPositions = sport == "CFB" && !isSG && !tournamentIsLocked
+                    ? Dictionary(uniqueKeysWithValues: activePlayers.map { ($0.id, $0.position) }) : [:]
                 func botIsValid(_ bot: BotFieldEntry) -> Bool {
+                    if !cfbPositions.isEmpty, !CFBRosterSlots.isDraftOrder(bot.playerIDs.map { cfbPositions[$0] ?? "" }) {
+                        return false
+                    }
                     guard bot.playerIDs.count == tournament.lineupSize else { return false }
                     // All player IDs must exist in today's slate. Catches
                     // catastrophic cross-contamination where one sport's
@@ -6002,8 +6009,8 @@ final class DFSViewModel {
                     let wrongGameCount = invalidBots.filter { bot in
                         bot.playerIDs.count == tournament.lineupSize && sgValidIDs != nil && !bot.playerIDs.allSatisfy({ sgValidIDs!.contains($0) })
                     }.count
-                    let overCapCount = invalidBots.count - wrongSizeCount - wrongGameCount
-                    print("[DFS-\(sport)] WARNING: \(invalidBots.count) saved bots invalid (\(wrongSizeCount) wrong size, \(wrongGameCount) wrong game, \(overCapCount) over $\(cap) cap) out of \(trimmedBots.count) total")
+                    let otherInvalidCount = invalidBots.count - wrongSizeCount - wrongGameCount
+                    print("[DFS-\(sport)] WARNING: \(invalidBots.count) saved bots invalid (\(wrongSizeCount) wrong size, \(wrongGameCount) wrong game, \(otherInvalidCount) invalid salary or positions) out of \(trimmedBots.count) total")
                 }
                 // Split invalid bots into "wrong-size" (structurally corrupt —
                 // 10-player bots in a 6-player SG contest, etc.) and "merely
@@ -11316,7 +11323,7 @@ final class DFSViewModel {
             case "mlb": botRosterSlots = ["P", "P", "UTIL", "UTIL", "UTIL", "UTIL", "UTIL", "UTIL", "UTIL", "UTIL"]
             case "epl", "ucl", "wc": botRosterSlots = ["GK", "DEF", "DEF", "MID", "MID", "FWD", "FWD", "FLEX"]
             case "nfl": botRosterSlots = ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "DST"]
-            case "cfb": botRosterSlots = ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+            case "cfb": botRosterSlots = CFBRosterSlots.classic
             case "ufc": botRosterSlots = nil  // no position constraints
             case "nba": botRosterSlots = NBARosterSlots.classic
             default: botRosterSlots = nil

@@ -2,6 +2,56 @@ import Foundation
 
 nonisolated enum CFBRosterSlots {
     static let classic = ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+
+    static func fits(_ position: String, slot: String) -> Bool {
+        switch slot {
+        case "FLEX": return ["RB", "WR", "TE"].contains(position)
+        case "SFLEX": return ["QB", "RB", "WR", "TE"].contains(position)
+        default: return position == slot
+        }
+    }
+
+    static func missingSlots(in labels: [String]) -> [String] {
+        guard labels.count == classic.count else { return [] }
+        var missing = classic
+        for label in labels {
+            if let i = missing.firstIndex(of: label) { missing.remove(at: i) }
+        }
+        return missing
+    }
+
+    static func isDraftOrder(_ positions: [String]) -> Bool {
+        positions.count == classic.count && classic.indices.allSatisfy { fits(positions[$0], slot: classic[$0]) }
+    }
+
+    /// Keep the original index for saved names and scores. Older fields can
+    /// have too few RBs or WRs. Assign the QBs first so the second gets SFLEX
+    /// before a surplus receiver, and never force a known pick into a vacancy.
+    static func displayRows(_ positions: [String]) -> [(index: Int, slot: String)] {
+        func unknown(_ i: Int) -> Bool { positions[i].isEmpty || positions[i] == "UTIL" }
+        if positions.count == classic.count && classic.indices.allSatisfy({ i in
+            unknown(i) || fits(positions[i], slot: classic[i])
+        }) {
+            return Array(zip(positions.indices, classic))
+        }
+        let order = positions.indices.filter { positions[$0] == "QB" }
+            + positions.indices.filter { positions[$0] != "QB" }
+        let owners = DFSSlotMatcher.match(playerCount: order.count, slots: classic) {
+            fits(positions[order[$0]], slot: $1)
+        }
+        var unresolved = positions.indices.filter(unknown).makeIterator()
+        var rows: [(index: Int, slot: String)] = []
+        for (slot, owner) in zip(classic, owners) {
+            if let index = owner.map({ order[$0] }) ?? unresolved.next() {
+                rows.append((index, slot))
+            }
+        }
+        let assigned = Set(rows.map(\.index))
+        for i in positions.indices where !assigned.contains(i) {
+            rows.append((i, positions[i]))
+        }
+        return rows
+    }
 }
 
 // MARK: - NCAAFB DFS Slate Provider

@@ -708,9 +708,16 @@ nonisolated struct DFSBotGenerator: Sendable {
     }
 
     func generateBotLineup(from sourcePlayers: [DFSPlayer], salaryCap: Int, lineupSize: Int, rosterSlots: [String]? = nil, isSingleGame: Bool = false, sportOverride: String? = nil, settlementCacheToken: String? = nil) -> [String] {
+        let collegeClassic = (sportOverride ?? sport) == "CFB" && !isSingleGame
+        if collegeClassic && lineupSize != CFBRosterSlots.classic.count { return [] }
         let ids = generateCandidateBotLineup(from: sourcePlayers, salaryCap: salaryCap, lineupSize: lineupSize,
-            rosterSlots: rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride,
+            rosterSlots: collegeClassic ? CFBRosterSlots.classic : rosterSlots, isSingleGame: isSingleGame, sportOverride: sportOverride,
             settlementCacheToken: settlementCacheToken)
+        // Recheck every path, including the short-pool and emergency fallbacks.
+        if collegeClassic {
+            let positions = Dictionary(sourcePlayers.map { ($0.id, $0.position) }, uniquingKeysWith: { first, _ in first })
+            guard CFBRosterSlots.isDraftOrder(ids.map { positions[$0] ?? "" }) else { return [] }
+        }
         let salaries = Dictionary(sourcePlayers.map { ($0.id, $0.salary) }, uniquingKeysWith: { first, _ in first })
         guard DFSLineupBudget.isValid(playerIDs: ids, salaries: salaries, salaryCap: salaryCap,
                                      lineupSize: lineupSize, isSingleGame: isSingleGame) else { return [] }
