@@ -464,18 +464,19 @@ struct DFSLiveContestView: View {
             .accessibilityHint(showLineupDetail ? "Collapse player details" : "Expand player details")
             .padding(.bottom, 8)
 
+            let lineup = viewModel.liveSelectedLineup
+            let singleGame = viewModel.tournament?.isSingleGame == true
             if showLineupDetail {
                 if isBasketball { scoreboardStatsPicker }
-                let singleGame = viewModel.tournament?.isSingleGame == true
-                ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
-                    scoreboardPlayerRow(player, slot: player.position, isMVP: singleGame && index == 0)
-                    if index < viewModel.selectedPlayers.count - 1 { Divider().padding(.leading, isPGA ? 0 : 48) }
+                ForEach(Array(lineup.enumerated()), id: \.element.player.id) { index, row in
+                    scoreboardPlayerRow(row.player, slot: row.slot, isMVP: singleGame && index == 0)
+                    if index < lineup.count - 1 { Divider().padding(.leading, isPGA ? 0 : 48) }
                 }
-                let total = viewModel.selectedPlayers.enumerated().reduce(0.0) { sum, pair in
-                    sum + (viewModel.livePlayerPoints[pair.element.id] ?? 0) * (singleGame && pair.offset == 0 ? 1.5 : 1)
+                let total = lineup.enumerated().reduce(0.0) { sum, pair in
+                    sum + (viewModel.livePlayerPoints[pair.element.player.id] ?? 0) * (singleGame && pair.offset == 0 ? 1.5 : 1)
                 }
-                let salary = viewModel.selectedPlayers.enumerated().reduce(0) { sum, pair in
-                    sum + Int(Double(pair.element.salary) * (singleGame && pair.offset == 0 ? 1.5 : 1))
+                let salary = lineup.enumerated().reduce(0) { sum, pair in
+                    sum + Int(Double(pair.element.player.salary) * (singleGame && pair.offset == 0 ? 1.5 : 1))
                 }
                 HStack {
                     Text("$\(viewModel.formatSalary(min(salary, viewModel.tournament?.salaryCap ?? 50000))) salary")
@@ -487,15 +488,16 @@ struct DFSLiveContestView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 10) {
-                        ForEach(Array(viewModel.selectedPlayers.enumerated()), id: \.element.id) { index, player in
-                            let mvp = viewModel.tournament?.isSingleGame == true && index == 0
+                        ForEach(Array(lineup.enumerated()), id: \.element.player.id) { index, row in
+                            let player = row.player
+                            let mvp = singleGame && index == 0
                             let game = viewModel.gameSummary(for: player)
                             let stats = viewModel.livePlayerStats[player.id]
                             let started = game?.state == "in" || game?.state == "post" || stats != nil || viewModel.isPlayerLocked(player)
                             let points = (started ? (viewModel.livePlayerPoints[player.id] ?? 0) : player.projectedPoints) * (mvp ? 1.5 : 1)
                             Button { inspectedPlayer = player } label: {
                                 DFSCollapsedLineupPlayerCard(playerID: player.id, name: player.name, team: player.team,
-                                    position: player.position, points: points, isProjected: !started, isMVP: mvp,
+                                    position: player.position, slot: row.slot, points: points, isProjected: !started, isMVP: mvp,
                                     game: game, fallbackStatus: stats?.gameStatus)
                             }.buttonStyle(.plain)
                         }
@@ -1116,9 +1118,9 @@ struct DFSLiveContestView: View {
         VStack(spacing: 0) {
             if isBasketball { scoreboardStatsPicker.padding(.horizontal, 10) }
             let isSingleGame = viewModel.tournament?.isSingleGame == true
-            let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs)
-            // Resolve once per expansion, not once for every rendered row.
+            // Arrange before masking so reserved picks keep their roster slots.
             let pool = playersByID
+            let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs, pool: pool)
             ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
                 let id = arranged.playerID
                 let stats = viewModel.livePlayerStats[id]
@@ -1150,9 +1152,9 @@ struct DFSLiveContestView: View {
                     // per-row `hideOpponentPick` — so the displayed TOTAL only
                     // reflects the VISIBLE players and never reveals how much
                     // budget a bot reserved/spent on its masked, later-game spots.
-                    let locked = playersByID[pid].map { viewModel.isPlayerLocked($0) } ?? false
+                    let locked = pool[pid].map { viewModel.isPlayerLocked($0) } ?? false
                     if !fieldEntry.isCurrentUser && !locked { continue }
-                    let sal = playersByID[pid]?.salary ?? 0
+                    let sal = pool[pid]?.salary ?? 0
                     total += (isSingleGame && i == 0) ? Int(Double(sal) * 1.5) : sal
                 }
                 return total

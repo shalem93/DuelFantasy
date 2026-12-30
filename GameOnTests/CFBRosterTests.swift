@@ -73,3 +73,77 @@ private final class CFBRosterFixture: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading() {}
 }
+
+@MainActor
+struct CFBLiveLineupTests {
+    private let slots = ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+    private let tid = "cfb-20261230-2000"
+
+    private func contest(_ positions: [String], template: [String]? = nil) -> DFSViewModel {
+        let vm = DFSViewModel(sport: "CFB")
+        vm.tournaments = [.init(id: tid, title: "CFB", league: "CFB", entryCount: 2000,
+            lineupSize: 8, salaryCap: 50000, rosterSlots: template)]
+        vm.activeTournamentID = tid
+        vm.players = positions.enumerated().map { i, position in
+            DFSPlayer(id: "p\(i)", name: "Player \(i)", team: "AUB",
+                      position: position, salary: 7000 - 300 * i, projectedPoints: 12, gameID: "game")
+        }
+        vm.selectedPlayerIDs = Set(vm.players.map(\.id))
+        return vm
+    }
+
+    @Test func reopenedSalaryOrderedRosterMatchesDraftIncludingSuperflex() {
+        let positions = ["QB", "QB", "WR", "WR", "RB", "RB", "WR", "WR"]
+        let draft = contest(positions, template: slots)
+        let live = contest(positions)
+        let rows = live.liveSelectedLineup
+        #expect(rows.map(\.slot) == slots)
+        #expect(rows.map(\.player.id) == draft.slotStatus.compactMap { $0.player?.id })
+        #expect(rows.first?.player.id == "p0")
+        #expect(rows.last?.player.id == "p1")
+        #expect(rows.last?.player.position == "QB")
+        #expect(live.selectedPlayers.map(\.id) == live.players.map(\.id))
+    }
+
+    @Test func leaderboardMatchesOneQBAndFiveReceiversBeforeHidingUnstartedPlayers() {
+        let vm = contest(["WR", "WR", "WR", "RB", "WR", "WR", "QB", "RB"], template: [])
+        let pool = Dictionary(uniqueKeysWithValues: vm.players.map { ($0.id, $0) })
+        let ids = vm.players.map(\.id)
+        let rows = vm.arrangedLineupForDisplay(ids, pool: pool)
+        #expect(rows.map(\.slot) == slots)
+        #expect(rows.map(\.playerID) == ["p6", "p3", "p7", "p0", "p1", "p2", "p4", "p5"])
+        #expect(Set(rows.map(\.playerID)) == Set(ids))
+    }
+
+    @Test func savedOrderSurvivesPartialPoolButCannotRestoreASwappedOutPlayer() {
+        let vm = contest(["QB", "QB", "WR", "WR", "RB", "RB", "WR", "TE"], template: slots)
+        let saved = ["p1", "p5", "p4", "p2", "p3", "p6", "p7", "p0"]
+        vm.userID = "me"
+        vm.userEntryRecords[tid] = [.init(id: "entry", tournamentID: tid, userID: "me",
+            lineupPlayerIDs: saved, submittedAt: nil, lineupTotalPoints: nil, displayName: nil,
+            lineupPlayerSalaries: nil, lineupPlayerNames: nil, lineupNumber: 1)]
+        #expect(vm.liveSelectedLineup.map(\.player.id) == saved)
+        let partial = Dictionary(uniqueKeysWithValues: vm.players.filter { $0.id != "p1" }.map { ($0.id, $0) })
+        #expect(vm.arrangedLineupForDisplay(saved, pool: partial).map(\.playerID) == saved)
+        vm.players.append(DFSPlayer(id: "new", name: "New player", team: "UTAH", position: "RB", salary: 4500, projectedPoints: 1))
+        vm.selectedPlayerIDs.remove("p1")
+        vm.selectedPlayerIDs.insert("new")
+        #expect(Set(vm.liveSelectedLineup.map(\.player.id)) == vm.selectedPlayerIDs)
+        #expect(vm.liveSelectedLineup.map(\.slot) == slots)
+    }
+
+    @Test func singleGameKeepsCaptainAndNativePositions() {
+        let vm = contest(["QB", "QB", "RB", "RB", "WR", "K"])
+        vm.tournaments = [.init(id: tid, title: "Showdown", league: "CFB", entryCount: 2000,
+            lineupSize: 6, salaryCap: 50000, rosterSlots: ["MVP", "FLEX", "FLEX", "FLEX", "FLEX", "FLEX"],
+            isSingleGame: true, tournamentType: .singleGame, gameID: "game")]
+        vm.singleGamePlayers["game"] = vm.players
+        vm.mvpPlayerID = "p2"
+        let ids = vm.selectedPlayers.map(\.id)
+        #expect(ids.first == "p2")
+        #expect(vm.liveSelectedLineup.map(\.player.id) == ids)
+        #expect(vm.liveSelectedLineup.map(\.slot) == vm.selectedPlayers.map(\.position))
+        let pool = Dictionary(uniqueKeysWithValues: vm.players.map { ($0.id, $0) })
+        #expect(vm.arrangedLineupForDisplay(ids, pool: pool).map(\.playerID) == ids)
+    }
+}

@@ -43,6 +43,7 @@ struct DFSCollapsedLineupPlayerCard: View {
     let name: String
     let team: String
     let position: String
+    let slot: String
     let points: Double
     let isProjected: Bool
     var isMVP = false
@@ -85,7 +86,7 @@ struct DFSCollapsedLineupPlayerCard: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(DFSLobbyView.chipSurname(name)).font(.caption.weight(.bold)).lineLimit(1)
-                Text(isMVP ? "MVP · 1.5× · \(team)" : [position, team].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(isMVP ? "MVP · 1.5× · \(team)" : [slot, team].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption2).foregroundStyle(isMVP ? DuelStyle.purple : .secondary).lineLimit(1)
             }
             Divider()

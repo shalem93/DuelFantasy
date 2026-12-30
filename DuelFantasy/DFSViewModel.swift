@@ -3779,6 +3779,23 @@ final class DFSViewModel {
     }
 
 
+    /// A reopened lineup can arrive in salary order. Prefer the submitted
+    /// order for equivalent slots, but never replace a pick after a late swap.
+    var liveSelectedLineup: [(player: DFSPlayer, slot: String)] {
+        let selected = selectedPlayers
+        guard sport == "CFB", tournament?.isSingleGame != true else {
+            return selected.map { ($0, $0.position) }
+        }
+        let pool = Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0) })
+        var ids = selected.map(\.id)
+        if let saved = currentUserEntry?.lineupPlayerIDs, saved.count == ids.count, Set(saved) == Set(ids) {
+            ids = saved
+        }
+        return arrangedLineupForDisplay(ids, pool: pool).compactMap { row in
+            pool[row.playerID].map { ($0, row.slot) }
+        }
+    }
+
     /// DISPLAY-ONLY arrangement: orders a lineup's player IDs into the
     /// tournament's roster slots and labels each by the SLOT it occupies, so the
     /// box score shows e.g. both SP at top then C/1B/2B…, and a two-way batter
@@ -3786,14 +3803,17 @@ final class DFSViewModel {
     /// "—". Does NOT change eligibility — only orders/labels what was drafted.
     /// Single-game (MVP/FLEX) and slot-less sports (golf) keep their original
     /// order, badged by the player's own position.
-    func arrangedLineupForDisplay(_ playerIDs: [String]) -> [(playerID: String, slot: String)] {
-        let byID = Dictionary(activePlayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return arrangeForDisplay(
-            playerIDs: playerIDs,
-            rosterSlots: tournament?.rosterSlots,
-            isSingleGame: tournament?.isSingleGame ?? false,
-            position: { id in id.hasSuffix("-sp") ? "SP" : (byID[id]?.position ?? "") }
-        )
+    func arrangedLineupForDisplay(_ playerIDs: [String], pool: [String: DFSPlayer]) -> [(playerID: String, slot: String)] {
+        let single = tournament?.isSingleGame == true
+        var slots = tournament?.rosterSlots
+        // My Contests can reconstruct a tournament without its slot template.
+        if sport == "CFB", !single, slots?.isEmpty ?? true {
+            slots = CFBRosterSlots.classic
+        }
+        return arrangeForDisplay(playerIDs: playerIDs, rosterSlots: slots, isSingleGame: single) { id in
+            if id.hasSuffix("-sp") { return "SP" }
+            return pool[id]?.position ?? ""
+        }
     }
 
     /// General roster-slot arranger (used by both the live box score and the
@@ -3809,6 +3829,14 @@ final class DFSViewModel {
         }
         // Pass 1: place each player in a slot its position is eligible for.
         let stubs = playerIDs.map { DFSPlayer(id: $0, name: "", team: "", position: position($0), salary: 0, projectedPoints: 0) }
+        // A missing player must not shift a known QB from SFLEX to QB
+        // while an otherwise slot-ordered CFB roster is still loading.
+        if sport == "CFB", stubs.count == slots.count, stubs.indices.allSatisfy({ i in
+            let position = stubs[i].position
+            return position.isEmpty || position == "UTIL" || playerMatchesSlot(stubs[i], slot: slots[i])
+        }) {
+            return Array(zip(playerIDs, slots))
+        }
         let owner = DFSSlotMatcher.match(playerCount: stubs.count, slots: slots) { playerMatchesSlot(stubs[$0], slot: $1) }
         var slotPlayer: [String?] = owner.map { $0.map { playerIDs[$0] } }
         let placed = Set(owner.compactMap { $0 })

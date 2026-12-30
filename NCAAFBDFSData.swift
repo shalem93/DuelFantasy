@@ -1,5 +1,9 @@
 import Foundation
 
+nonisolated enum CFBRosterSlots {
+    static let classic = ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"]
+}
+
 // MARK: - NCAAFB DFS Slate Provider
 
 /// Simple in-memory cache for NCAAFB slates (mirrors UFCSlateCache pattern)
@@ -500,9 +504,8 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             baseID: tournamentID,
             league: "CFB",
             mainSalaryCap: 50000,
-            mainLineupSize: 8,
-            // DK college classic layout — SFLEX (superflex) takes QB too.
-            mainRosterSlots: ["QB", "RB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX"],
+            mainLineupSize: CFBRosterSlots.classic.count,
+            mainRosterSlots: CFBRosterSlots.classic,
             isSingleGameSlate: !showdownOnlyDay && coveredGames.count == 1,
             includedGames: coveredGames + showdownOnlyGames,
             mainPlayers: coveredPlayers,
