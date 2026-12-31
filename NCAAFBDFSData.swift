@@ -28,6 +28,15 @@ nonisolated enum CFBRosterSlots {
         positions.count == classic.count && classic.indices.allSatisfy { fits(positions[$0], slot: classic[$0]) }
     }
 
+    /// Saved picks can arrive in salary order. Check the underlying positions,
+    /// never the display badges (which can include placeholders).
+    static func canFillClassic(_ ids: [String], positions: [String: String]) -> Bool {
+        guard ids.count == classic.count, Set(ids).count == classic.count else { return false }
+        let roles = ids.map { positions[$0] ?? "" }
+        guard !roles.contains(""), !roles.contains("UTIL") else { return false }
+        return isDraftOrder(roles) || layout(roles).additional.isEmpty
+    }
+
     static func layout(_ positions: [String]) -> Layout {
         func unknown(_ i: Int) -> Bool { positions[i].isEmpty || positions[i] == "UTIL" }
         if positions.count == classic.count && classic.indices.allSatisfy({ i in

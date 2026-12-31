@@ -229,6 +229,51 @@ struct CFBLiveLineupTests {
         #expect(rejected.isEmpty)
     }
 
+    @Test func classicEligibilityChecksTheActualEightPicksInAnyOrder() {
+        let positions = ["q1":"QB", "q2":"QB", "q3":"QB", "r1":"RB", "r2":"RB",
+                         "w1":"WR", "w2":"WR", "w3":"WR", "w4":"WR", "t":"TE", "k":"K"]
+        let valid = ["w1","q1","w2","w3","q2","r1","t","r2"]
+        #expect(CFBRosterSlots.canFillClassic(valid, positions: positions))
+        #expect(CFBRosterSlots.canFillClassic(["t","q1","w2","w4","r2","w3","r1","w1"], positions: positions))
+        for invalid in [["w1","q1","w2","w3","q2","q3","t","w4"],
+                        ["w1","q1","w2","w3","q2","r1","t","w4"],
+                        ["q1","r1","r2","w1","w2","w3","t","q3","q2"],
+                        ["q1","r1","r1","w1","w2","w3","t","q2"],
+                        ["q1","r1","r2","w1","w2","w3","k","q2"],
+                        ["q1","r1","r2","w1","w2","w3","missing","q2"]] {
+            #expect(!CFBRosterSlots.canFillClassic(invalid, positions: positions))
+        }
+    }
+
+    @Test func aCorrectedBotFieldReplacesAnInvalidLockedCacheWithoutChangingHumans() throws {
+        let id = "cfb-20261230-early-test-\(UUID().uuidString)"
+        defer { LockedTournamentDiskCache.remove(id) }
+        let vm = DFSViewModel(sport: "CFB")
+        let t = DFSTournament(id: id, title: "Early Only", league: "CFB", entryCount: 2, lineupSize: 8, salaryCap: 50000)
+        vm.tournaments = [t]
+        vm.activeTournamentID = id
+        let positions = ["q1":"QB", "q2":"QB", "q3":"QB", "r1":"RB", "r2":"RB",
+                         "w1":"WR", "w2":"WR", "w3":"WR", "w4":"WR", "t":"TE"]
+        let incorrect = ["w1","q1","w2","w3","q2","q3","t","w4"]
+        let corrected = ["q1","r1","r2","w1","w2","w3","t","q2"]
+        let bot = DFSFieldEntry(id: UUID(), name: "HalfCourtHero #1504", playerIDs: incorrect, isCurrentUser: false)
+        let own = DFSFieldEntry(id: UUID(), name: "You", playerIDs: Array(corrected.reversed()), isCurrentUser: true)
+        vm.fieldEntries = [own, bot]
+        func record(_ ids: [String]) -> DFSTournamentRecord {
+            .init(id: id, title: t.title, league: t.league, lockTime: .distantPast,
+                  botField: [.init(name: bot.name, playerIDs: ids)], isSingleGame: false, playerPositions: positions)
+        }
+        LockedTournamentDiskCache.save(record(incorrect))
+        #expect(LockedTournamentDiskCache.load(id) == nil)
+        #expect(!vm.adoptPregameField(record(incorrect), for: t, revision: 7))
+        #expect(vm.adoptPregameField(record(corrected), for: t, revision: 8))
+        #expect(vm.fieldEntries.contains(own))
+        #expect(vm.fieldEntries.first { $0.id == bot.id }?.playerIDs == corrected)
+        #expect(!vm.adoptPregameField(record(incorrect), for: t, revision: 7))
+        LockedTournamentDiskCache.save(record(corrected))
+        #expect(LockedTournamentDiskCache.load(id)?.botField?.first?.playerIDs == corrected)
+    }
+
     @Test func singleGameKeepsCaptainAndNativePositions() {
         let vm = contest(["QB", "QB", "RB", "RB", "WR", "K"])
         vm.tournaments = [.init(id: tid, title: "Showdown", league: "CFB", entryCount: 2000,

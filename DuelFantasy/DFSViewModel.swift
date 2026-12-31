@@ -17,6 +17,13 @@ nonisolated enum LockedTournamentDiskCache {
         guard let url = url(tid), let data = try? Data(contentsOf: url),
               let record = try? JSONDecoder().decode(DFSTournamentRecord.self, from: data),
               record.id == tid, let bots = record.botField, !bots.isEmpty else { return nil }
+        // An old client may have cached a cap-only field before the shared
+        // correction. A cache miss fetches the server field, never a redraft.
+        if record.league == "CFB", record.isSingleGame != true, !tid.contains("-sg-"),
+           let positions = record.playerPositions, !positions.isEmpty,
+           !bots.allSatisfy({ CFBRosterSlots.canFillClassic($0.playerIDs, positions: positions) }) {
+            return nil
+        }
         return record
     }
     static func save(_ record: DFSTournamentRecord) {
@@ -858,6 +865,10 @@ final class DFSViewModel {
               revision > (pregameRevisions[tid] ?? -1),
               let bots = record.botField, !bots.isEmpty,
               bots.allSatisfy({ $0.playerIDs.count == t.lineupSize }) else { return false }
+        if t.league == "CFB", !t.isSingleGame, let positions = record.playerPositions, !positions.isEmpty,
+           !bots.allSatisfy({ CFBRosterSlots.canFillClassic($0.playerIDs, positions: positions) }) {
+            return false
+        }
         if isTournamentLocked(t) { LockedTournamentDiskCache.save(record) }
         pregameRevisions[tid] = revision
         let active = activeTournamentID == tid && !fieldEntries.isEmpty
@@ -6964,6 +6975,21 @@ final class DFSViewModel {
             return
         }
 
+        if sport == "CFB", !tournament.isSingleGame {
+            let positions = Dictionary(players.map { ($0.id, $0.position) }, uniquingKeysWith: { first, _ in first })
+                .merging(LockedTournamentDiskCache.load(tournament.id)?.playerPositions ?? [:]) { _, frozen in frozen }
+            let bots = fieldEntries.filter { !$0.isCurrentUser && !$0.isRealUser && $0.realUserID == nil }
+            guard bots.allSatisfy({ CFBRosterSlots.canFillClassic($0.playerIDs, positions: positions) }) else {
+                // Refetch the shared field even after the last game has locked.
+                // This leaderboard still contains the old ranks, so defer RR
+                // until the next scoring pass has ranked the corrected picks.
+                pregameClosedSnapshots.remove(tournament.id)
+                pregameRevisions.removeValue(forKey: tournament.id)
+                await refreshBotPregameIntelligence(force: true)
+                return
+            }
+        }
+
         let liveBaseSalaries = Dictionary(computePool(for: tournament).map { ($0.id, $0.salary) },
             uniquingKeysWith: { first, _ in first })
         let frozenSalaries = tournamentPlayerSalaries[tournament.id] ?? [:]
@@ -11613,6 +11639,13 @@ final class DFSViewModel {
 
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
+        if sportPrefix == "cfb", !isSingleGame {
+            let positions = posByID.merging(serverTournament?.playerPositions ?? [:]) { _, frozen in frozen }
+            guard botField.allSatisfy({ CFBRosterSlots.canFillClassic($0.playerIDs, positions: positions) }) else {
+                print("[DFS-CFB] Settlement deferred: invalid bot roster for \(tournamentID)")
+                return nil
+            }
+        }
         if sportPrefix == "nba", !isSingleGame {
             guard field.count == entryCount, NBAContestGrading.matchesFrozenBoard(
                 botField.map(\.playerIDs), salaries: tournamentSalaries, lineupSize: botLineupSize) else {
