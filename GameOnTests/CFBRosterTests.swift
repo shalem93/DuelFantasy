@@ -142,7 +142,10 @@ struct CFBLiveLineupTests {
         let rows = vm.arrangedLineupForDisplay(vm.players.map(\.id), pool: pool)
         #expect(rows.map(\.playerID) == ["p3", "p4", "p0", "p1", "p2", "p5", "p7", "p6"])
         #expect(rows.map(\.slot) == ["QB", "RB", "WR", "WR", "WR", "FLEX", "SFLEX", "TE"])
-        #expect(CFBRosterSlots.missingSlots(in: rows.map(\.slot)) == ["RB"])
+        let layout = vm.cfbLineupLayout(vm.players.map(\.id), pool: pool)
+        #expect(layout.slots.map(\.slot) == slots)
+        #expect(layout.slots.map(\.index) == [3, 4, nil, 0, 1, 2, 5, 7])
+        #expect(layout.additional.map(\.index) == [6])
         #expect(!CFBRosterSlots.isDraftOrder(rows.map { pool[$0.playerID]!.position }))
         // A late receiver can be absent from the active early window but
         // still present in the full slate. It must not be marked Reserved RB.
@@ -150,17 +153,56 @@ struct CFBLiveLineupTests {
         let masked = vm.arrangedLineupForDisplay(vm.players.map(\.id), pool: partial)
         #expect(masked.map(\.slot) == rows.map(\.slot))
         #expect(masked.map(\.playerID) == rows.map(\.playerID))
-        let archive = CFBRosterSlots.displayRows(positions)
+        let archive = CFBRosterSlots.layout(positions).picks
         #expect(archive.first { $0.index == 7 }?.slot == "SFLEX")
         #expect(archive.first { $0.index == 3 }?.slot == "QB")
         #expect(archive.map(\.slot) == rows.map(\.slot))
+    }
+
+    @Test func halfCourtHero1504KeepsBothMissingRBSlotsAndSeparatesExtraPicks() {
+        // Three QBs, four WRs and one TE. Picks 4 and 7 had not kicked off.
+        let positions = ["WR", "QB", "WR", "WR", "QB", "QB", "TE", "WR"]
+        let vm = contest(positions)
+        let ids = vm.players.map(\.id)
+        let visible = vm.players.filter { !["p4", "p7"].contains($0.id) }
+        let pool = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
+        let live = vm.cfbLineupLayout(ids, pool: pool)
+        #expect(live.slots.map(\.slot) == slots)
+        #expect(live.slots.map(\.index) == [1, nil, nil, 0, 2, 3, 6, 5])
+        #expect(live.additional.map(\.index) == [4, 7])
+        #expect(live.additional.map(\.slot) == ["QB", "WR"])
+        let scores = [14.2, 16.5, 13.9, 20.9, 0.0, 54.6, 27.9, 0.0]
+        let revealed = vm.cfbLineupLayout(ids, pool: Dictionary(uniqueKeysWithValues: vm.players.map { ($0.id, $0) }))
+        for layout in [live, revealed, CFBRosterSlots.layout(positions)] {
+            #expect(layout.slots.map(\.index) == live.slots.map(\.index))
+            #expect(layout.slots.map(\.slot) == slots)
+            #expect(layout.picks.map(\.index).sorted() == Array(ids.indices))
+            #expect(layout.slots[1].index == nil && layout.slots[2].index == nil)
+            #expect(layout.additional.count == 2)
+            let total = layout.picks.reduce(0.0) { $0 + scores[$1.index] }
+            #expect(abs(total - 148.0) < 0.001)
+        }
+    }
+
+    @Test func legalClassicLineupsDoNotMoveAsReservedPlayersStart() {
+        for positions in [["QB", "RB", "RB", "WR", "WR", "WR", "TE", "QB"],
+                          ["WR", "QB", "WR", "RB", "WR", "QB", "WR", "RB"]] {
+            let original = CFBRosterSlots.layout(positions)
+            let vm = contest(positions)
+            let visible = vm.players.enumerated().filter { ![0, 1, 5].contains($0.offset) }.map(\.element)
+            let pool = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
+            let masked = vm.cfbLineupLayout(vm.players.map(\.id), pool: pool)
+            #expect(masked.slots.map(\.slot) == slots)
+            #expect(masked.slots.map(\.index) == original.slots.map(\.index))
+            #expect(masked.additional.isEmpty)
+        }
     }
 
     @Test func missingPositionsAndExcessQBsNeverTurnKnownQBsIntoSkillPlayers() {
         for positions in [["WR", "QB", "TE", "QB", "RB", "QB", "WR", "WR"],
                           ["WR", "UTIL", "QB", "WR", "WR", "RB", "TE", "QB"],
                           ["RB", "RB", "RB", "TE", "WR", "WR", "WR", "WR"]] {
-            let rows = CFBRosterSlots.displayRows(positions)
+            let rows = CFBRosterSlots.layout(positions).picks
             #expect(rows.map(\.index).sorted() == Array(positions.indices))
             for row in rows where positions[row.index] != "UTIL" {
                 #expect(CFBRosterSlots.fits(positions[row.index], slot: row.slot))

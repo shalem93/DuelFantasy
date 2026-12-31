@@ -12,16 +12,67 @@ enum AdminAccess {
     }
 }
 
-/// Legacy entries may contain eight picks without a legal eight-slot layout.
-struct CFBRosterNotice: View {
-    let slots: [String]
+/// Live and archived CFB entries share the same eight-row draft grid.
+/// Locked legacy picks that don't fit are still accessible and still score.
+struct CFBRosterRows<Content: View>: View {
+    let layout: CFBRosterSlots.Layout
+    let points: (Int) -> Double
+    @ViewBuilder let playerRow: (Int, String) -> Content
+    @State private var showAdditional = false
 
     var body: some View {
-        let missing = CFBRosterSlots.missingSlots(in: slots)
-        if !missing.isEmpty {
-            Label("Unfilled \(missing.joined(separator: ", ")) · All saved picks shown", systemImage: "exclamationmark.triangle")
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+        VStack(spacing: 0) {
+            ForEach(layout.slots.indices, id: \.self) { offset in
+                let row = layout.slots[offset]
+                if offset > 0 { Divider().padding(.leading, 45) }
+                if let index = row.index {
+                    playerRow(index, row.slot)
+                } else {
+                    HStack(spacing: 9) {
+                        Text(row.slot)
+                            .font(.caption2.weight(.heavy))
+                            .frame(width: 36, height: 23)
+                            .background(Color.chip, in: RoundedRectangle(cornerRadius: 6))
+                        Text("Unfilled").font(.caption.weight(.medium))
+                        Spacer()
+                        Text("—").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 5)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if !layout.additional.isEmpty {
+                Divider()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { showAdditional.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "rectangle.stack").foregroundStyle(DuelStyle.purple)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(layout.additional.count == 1 ? "1 additional pick" : "\(layout.additional.count) additional picks")
+                                .font(.caption.weight(.semibold))
+                            Text("Included in total").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        let subtotal = layout.additional.reduce(0.0) { $0 + points($1.index) }
+                        Text(String(format: "%.1f FPTS", subtotal))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                        Image(systemName: showAdditional ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.bold)).foregroundStyle(DuelStyle.purple)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showAdditional ? "Expanded" : "Collapsed")
+                if showAdditional {
+                    ForEach(layout.additional, id: \.index) { pick in
+                        Divider().padding(.leading, 45)
+                        playerRow(pick.index, pick.slot)
+                    }
+                }
+            }
         }
     }
 }
@@ -698,7 +749,7 @@ struct DFSLiveContestView: View {
         return topSlice + missingUserEntries
     }
 
-    private var playersByID: [String: DFSPlayer] {
+    private func playersByID(including savedIDs: [String] = []) -> [String: DFSPlayer] {
         // Priority order for the salary every row (user + bot) displays:
         //   1. The user's frozen lineup snapshot — for every player the user
         //      drafted, use the exact price they paid. This is ground truth:
@@ -734,7 +785,21 @@ struct DFSLiveContestView: View {
             return viewModel.tournamentPlayerSalaries[tid] ?? [:]
         }()
         var dict: [String: DFSPlayer] = [:]
-        for p in viewModel.activePlayers {
+        var players = viewModel.activePlayers
+        // A restored early window can omit a later game from the draft pool.
+        // Recover only saved picks whose exact game is already live or final.
+        // This is display-only and the normal lock check still applies.
+        if viewModel.sport == "CFB", viewModel.tournament?.isSingleGame != true, !savedIDs.isEmpty {
+            let missing = Set(savedIDs).subtracting(players.lazy.map(\.id))
+            if !missing.isEmpty {
+                players.append(contentsOf: viewModel.players.filter { player in
+                    guard missing.contains(player.id), let game = player.gameID,
+                          let state = viewModel.liveGameInfo[game]?.state else { return false }
+                    return state == "in" || state == "post"
+                })
+            }
+        }
+        for p in players {
             let canonical: Int
             if let userSal = userLineupSalaries[p.id], userSal > 0 {
                 canonical = userSal
@@ -766,7 +831,7 @@ struct DFSLiveContestView: View {
     /// independent of the Friends filter or the leaderboard's current page.
     private var ownershipByPlayerID: DFSFieldOwnership {
         let entries = viewModel.fieldEntries
-        let pool = playersByID
+        let pool = playersByID()
         var counter = DFSOwnershipCounter(hasMVP: viewModel.tournament?.isSingleGame == true)
         var nameKeyByID: [String: String] = [:]
         for entry in entries {
@@ -1128,28 +1193,37 @@ struct DFSLiveContestView: View {
             .lineLimit(1)
     }
 
+    private func fieldPlayerRow(id: String, slot: String, pool: [String: DFSPlayer], ownEntry: Bool, isMVP: Bool) -> some View {
+        let stats = viewModel.livePlayerStats[id]
+        let player = pool[id] ?? DFSPlayer(id: id, name: resolvePlayerName(id, in: pool),
+            team: stats?.team ?? "", position: slot, salary: 0,
+            projectedPoints: 0, gameID: stats?.gameID)
+        let locked = pool[id].map { viewModel.isPlayerLocked($0) } ?? false
+        return scoreboardPlayerRow(player, slot: slot.isEmpty ? player.position : slot,
+                                   isMVP: isMVP, hidden: !ownEntry && !locked)
+    }
+
     private func expandedBoxScore(fieldEntry: DFSFieldEntry) -> some View {
         VStack(spacing: 0) {
             if isBasketball { scoreboardStatsPicker.padding(.horizontal, 10) }
             let isSingleGame = viewModel.tournament?.isSingleGame == true
             // Arrange before masking so reserved picks keep their roster slots.
-            let pool = playersByID
-            let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs, pool: pool)
+            let pool = playersByID(including: fieldEntry.playerIDs)
             if viewModel.sport == "CFB" && !isSingleGame {
-                CFBRosterNotice(slots: arrangedLineup.map(\.slot))
-            }
-            ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
-                let id = arranged.playerID
-                let stats = viewModel.livePlayerStats[id]
-                let player = pool[id] ?? DFSPlayer(id: id, name: resolvePlayerName(id, in: pool),
-                    team: stats?.team ?? "", position: arranged.slot, salary: 0,
-                    projectedPoints: 0, gameID: stats?.gameID)
-                let locked = pool[id].map { viewModel.isPlayerLocked($0) } ?? false
-                let hidden = !fieldEntry.isCurrentUser && !locked
-                scoreboardPlayerRow(player, slot: arranged.slot.isEmpty ? player.position : arranged.slot,
-                                    isMVP: isSingleGame && index == 0, hidden: hidden)
-                    .padding(.horizontal, 10)
-                if index < arrangedLineup.count - 1 { Divider().padding(.leading, isPGA ? 10 : 55).padding(.trailing, 10) }
+                let ids = fieldEntry.playerIDs
+                let layout = viewModel.cfbLineupLayout(ids, pool: pool)
+                CFBRosterRows(layout: layout, points: { viewModel.livePlayerPoints[ids[$0]] ?? 0 }) { index, slot in
+                    fieldPlayerRow(id: ids[index], slot: slot, pool: pool, ownEntry: fieldEntry.isCurrentUser, isMVP: false)
+                }
+                .padding(.horizontal, 10)
+            } else {
+                let arrangedLineup = viewModel.arrangedLineupForDisplay(fieldEntry.playerIDs, pool: pool)
+                ForEach(Array(arrangedLineup.enumerated()), id: \.offset) { index, arranged in
+                    fieldPlayerRow(id: arranged.playerID, slot: arranged.slot, pool: pool,
+                                   ownEntry: fieldEntry.isCurrentUser, isMVP: isSingleGame && index == 0)
+                        .padding(.horizontal, 10)
+                    if index < arrangedLineup.count - 1 { Divider().padding(.leading, isPGA ? 10 : 55).padding(.trailing, 10) }
+                }
             }
 
             // Totals row — only count actual live points, not projections

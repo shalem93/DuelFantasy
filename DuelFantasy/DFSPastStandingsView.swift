@@ -802,26 +802,23 @@ struct DFSPastStandingsView: View {
                     }.accessibilityLabel("Choose box score statistics")
                 }
             }
-            let rows = finalRows(record)
+            let ids = record.lineupPlayerIDs
             if sportLabel == "CFB" && !isSingleGameTournament {
-                CFBRosterNotice(slots: rows.map(\.slot))
-            }
-            ForEach(Array(rows.enumerated()), id: \.offset) { offset, row in
-                let id = record.lineupPlayerIDs[row.index]
-                finalPlayerRow(id: id, index: row.index, slot: row.slot, record: record, points: points[id] ?? 0)
-                if offset < rows.count - 1 { Divider().padding(.leading, isGolf ? 0 : 45) }
+                let positions = viewModel.pastTournamentPlayerPositions
+                let layout = CFBRosterSlots.layout(ids.map { positions[$0] ?? slotPosition(for: $0) })
+                CFBRosterRows(layout: layout, points: { points[ids[$0]] ?? 0 }) { index, slot in
+                    finalPlayerRow(id: ids[index], index: index, slot: slot, record: record, points: points[ids[index]] ?? 0)
+                }
+            } else {
+                ForEach(ids.indices, id: \.self) { index in
+                    let id = ids[index]
+                    let slot = finalSlot(id: id, index: index, count: ids.count)
+                    finalPlayerRow(id: id, index: index, slot: slot, record: record, points: points[id] ?? 0)
+                    if index < ids.count - 1 { Divider().padding(.leading, isGolf ? 0 : 45) }
+                }
             }
             lineupTotalsRow(record: record)
         }
-    }
-
-    private func finalRows(_ record: DFSTournamentResultRecord) -> [(index: Int, slot: String)] {
-        let ids = record.lineupPlayerIDs
-        if sportLabel == "CFB", !isSingleGameTournament {
-            let positions = viewModel.pastTournamentPlayerPositions
-            return CFBRosterSlots.displayRows(ids.map { positions[$0] ?? slotPosition(for: $0) })
-        }
-        return ids.enumerated().map { ($0.offset, finalSlot(id: $0.element, index: $0.offset, count: ids.count)) }
     }
 
     private func finalPlayerRow(id: String, index: Int, slot: String, record: DFSTournamentResultRecord, points: Double) -> some View {

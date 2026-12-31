@@ -11,46 +11,50 @@ nonisolated enum CFBRosterSlots {
         }
     }
 
-    static func missingSlots(in labels: [String]) -> [String] {
-        guard labels.count == classic.count else { return [] }
-        var missing = classic
-        for label in labels {
-            if let i = missing.firstIndex(of: label) { missing.remove(at: i) }
+    /// Keep all eight roster slots, including vacancies. Additional picks in
+    /// malformed locked fields still score but don't occupy a roster slot.
+    struct Layout {
+        let slots: [(slot: String, index: Int?)]
+        let additional: [(index: Int, slot: String)]
+
+        /// Callers working with players only (e.g. the user's lineup) need
+        /// the original indices, never a placeholder in place of a player.
+        var picks: [(index: Int, slot: String)] {
+            slots.compactMap { row in row.index.map { ($0, row.slot) } } + additional
         }
-        return missing
     }
 
     static func isDraftOrder(_ positions: [String]) -> Bool {
         positions.count == classic.count && classic.indices.allSatisfy { fits(positions[$0], slot: classic[$0]) }
     }
 
-    /// Keep the original index for saved names and scores. Older fields can
-    /// have too few RBs or WRs. Assign the QBs first so the second gets SFLEX
-    /// before a surplus receiver, and never force a known pick into a vacancy.
-    static func displayRows(_ positions: [String]) -> [(index: Int, slot: String)] {
+    static func layout(_ positions: [String]) -> Layout {
         func unknown(_ i: Int) -> Bool { positions[i].isEmpty || positions[i] == "UTIL" }
         if positions.count == classic.count && classic.indices.allSatisfy({ i in
             unknown(i) || fits(positions[i], slot: classic[i])
         }) {
-            return Array(zip(positions.indices, classic))
+            return Layout(slots: classic.indices.map { (classic[$0], $0) }, additional: [])
         }
-        let order = positions.indices.filter { positions[$0] == "QB" }
-            + positions.indices.filter { positions[$0] != "QB" }
+
+        // QB and SFLEX sit at opposite ends of the draft. If a legacy
+        // lineup has more than two QBs, keep the one nearest each end.
+        // Never move a player when a reserved pick becomes visible.
+        let indices = positions.indices
+        var quarterbacks = indices.filter { positions[$0] == "QB" }
+        if quarterbacks.count > 2 {
+            quarterbacks.removeSubrange(1..<(quarterbacks.count - 1))
+        }
+        let order = quarterbacks + indices.filter { positions[$0] != "QB" }
         let owners = DFSSlotMatcher.match(playerCount: order.count, slots: classic) {
             fits(positions[order[$0]], slot: $1)
         }
-        var unresolved = positions.indices.filter(unknown).makeIterator()
-        var rows: [(index: Int, slot: String)] = []
-        for (slot, owner) in zip(classic, owners) {
-            if let index = owner.map({ order[$0] }) ?? unresolved.next() {
-                rows.append((index, slot))
-            }
+        var unresolved = indices.filter(unknown).makeIterator()
+        let slots = classic.indices.map { slot in
+            (slot: classic[slot], index: owners[slot].map { order[$0] } ?? unresolved.next())
         }
-        let assigned = Set(rows.map(\.index))
-        for i in positions.indices where !assigned.contains(i) {
-            rows.append((i, positions[i]))
-        }
-        return rows
+        let assigned = Set(slots.compactMap(\.index))
+        let additional = indices.filter { !assigned.contains($0) }.map { ($0, positions[$0]) }
+        return Layout(slots: slots, additional: additional)
     }
 }
 

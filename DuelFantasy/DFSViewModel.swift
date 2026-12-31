@@ -3800,39 +3800,29 @@ final class DFSViewModel {
         }
     }
 
-    /// DISPLAY-ONLY arrangement: orders a lineup's player IDs into the
-    /// tournament's roster slots and labels each by the SLOT it occupies, so the
-    /// box score shows e.g. both SP at top then C/1B/2B…, and a two-way batter
-    /// (relabeled UTIL with no UTIL slot in MLB classic) shows "1B" instead of
-    /// "—". Does NOT change eligibility — only orders/labels what was drafted.
-    /// Single-game (MVP/FLEX) and slot-less sports (golf) keep their original
-    /// order, badged by the player's own position.
-    func arrangedLineupForDisplay(_ playerIDs: [String], pool: [String: DFSPlayer]) -> [(playerID: String, slot: String)] {
-        let single = tournament?.isSingleGame == true
-        return arrangeForDisplay(playerIDs: playerIDs, rosterSlots: tournament?.rosterSlots, isSingleGame: single) { id in
-            if id.hasSuffix("-sp") { return "SP" }
+    /// Resolve all positions before hiding unstarted opponents. An early window
+    /// can omit a later pick, so consult the full slate for its position only.
+    func cfbLineupLayout(_ ids: [String], pool: [String: DFSPlayer]) -> CFBRosterSlots.Layout {
+        let positions = ids.map { id in
             let position = pool[id]?.position ?? ""
-            // A reconstructed early window may omit a later reserved pick.
-            // Use its position only. Keep the active pool and lock checks intact.
-            if sport == "CFB", !single, position.isEmpty || position == "UTIL" {
+            if position.isEmpty || position == "UTIL" {
                 return players.first { $0.id == id }?.position ?? position
             }
             return position
         }
+        return CFBRosterSlots.layout(positions)
     }
 
-    /// General roster-slot arranger (used by both the live box score and the
-    /// settled Past Results view). Orders `playerIDs` into `rosterSlots`, labels
-    /// each by the slot it occupies. `position` resolves a player's position by
-    /// id — callers pass whatever source they have (live pool, past box-score
-    /// stats, etc.). Single-game / slot-less inputs keep original order + the
-    /// resolved position as the badge. DISPLAY-ONLY; no eligibility change.
-    func arrangeForDisplay(playerIDs: [String], rosterSlots: [String]?, isSingleGame: Bool,
-                           position: (String) -> String) -> [(playerID: String, slot: String)] {
+    /// Display only. Preserve the submitted order for single game and slotless sports.
+    func arrangedLineupForDisplay(_ playerIDs: [String], pool: [String: DFSPlayer]) -> [(playerID: String, slot: String)] {
+        let isSingleGame = tournament?.isSingleGame == true
         if sport == "CFB", !isSingleGame {
-            return CFBRosterSlots.displayRows(playerIDs.map(position)).map { (playerIDs[$0.index], $0.slot) }
+            return cfbLineupLayout(playerIDs, pool: pool).picks.map { (playerIDs[$0.index], $0.slot) }
         }
-        guard let slots = rosterSlots, !slots.isEmpty, !isSingleGame else {
+        func position(_ id: String) -> String {
+            id.hasSuffix("-sp") ? "SP" : (pool[id]?.position ?? "")
+        }
+        guard let slots = tournament?.rosterSlots, !slots.isEmpty, !isSingleGame else {
             return playerIDs.map { ($0, position($0)) }
         }
         // Pass 1: place each player in a slot its position is eligible for.
