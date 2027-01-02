@@ -12,6 +12,7 @@ struct FootballFinalTests {
     }
 
     private func provider(_ college: Bool, json: [String: Any]) throws -> DFSLiveScoringProvider {
+        FootballFinalProtocol.byEvent = [:]
         FootballFinalProtocol.data = try JSONSerialization.data(withJSONObject: json)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FootballFinalProtocol.self]
@@ -95,6 +96,82 @@ struct FootballFinalTests {
         }
     }
 
+    @Test func rescheduledGameStaysInTheOriginalContestUntilItsOwnBoxScoreIsFinal() async throws {
+        let ids = ["401874320", "401874342", "401874321"]
+        let schedule = [ids[0], ids[1], "999"].map {
+            DFSSlateGame(id: $0, awayTeam: "", homeTeam: "", startTime: .distantPast, state: "post")
+        }
+        let games = CFBContestScope.games(ids: ids, in: schedule)
+        #expect(games.map(\.id) == ids)
+        #expect(games.last?.state == "unknown")
+        #expect(CFBContestScope.games(ids: []).isEmpty)
+        #expect(CFBContestScope.games(ids: ["1", "1"]).isEmpty)
+        let original = try payload(true)
+        func summary(_ id: String, state: String = "post", name: String = "STATUS_FINAL",
+                     completed: Bool = true, hasBox: Bool = true) throws -> Data {
+            var json = original
+            var header = try #require(json["header"] as? [String: Any])
+            var games = try #require(header["competitions"] as? [[String: Any]])
+            games[0]["id"] = id
+            games[0]["status"] = ["type": ["state": state, "completed": completed, "name": name] as [String: Any]]
+            header["competitions"] = games
+            json["header"] = header
+            if !hasBox { json.removeValue(forKey: "boxscore") }
+            return try JSONSerialization.data(withJSONObject: json)
+        }
+        let scoring = try provider(true, json: original)
+        FootballFinalProtocol.byEvent = try [ids[0]: summary(ids[0]), ids[1]: summary(ids[1])]
+        defer { FootballFinalProtocol.byEvent = [:] }
+        let partial = try await scoring.fetchScoreSnapshot(for: Array(games.prefix(2)))
+        #expect(partial.allGamesFinal)
+        #expect(!CFBContestScope.covers(ids, snapshot: partial))
+        for data in try [
+            summary(ids[2], state: "pre", name: "STATUS_SCHEDULED", completed: false),
+            summary(ids[2], state: "in", name: "STATUS_IN_PROGRESS", completed: false),
+            summary(ids[2], name: "STATUS_POSTPONED"), summary(ids[2], name: "STATUS_DELAYED"),
+            summary(ids[2], completed: false), summary(ids[2], hasBox: false),
+            summary(ids[0])
+        ] {
+            FootballFinalProtocol.byEvent[ids[2]] = data
+            let pending = try await scoring.fetchScoreSnapshot(for: games)
+            #expect(!pending.allGamesFinal)
+            #expect(!CFBContestScope.covers(ids, snapshot: pending))
+            #expect(pending.gameLiveInfo[ids[0]]?.state == "post")
+        }
+        FootballFinalProtocol.byEvent[ids[2]] = try summary(ids[2])
+        let final = try await scoring.fetchScoreSnapshot(for: games)
+        #expect(CFBContestScope.covers(ids, snapshot: final))
+    }
+
+    @Test func serverReopenOverridesCachedFinalWithoutReopeningDraftOrOtherContests() throws {
+        let vm = DFSViewModel(sport: "CFB")
+        vm.userID = "me"
+        let id = "cfb-20270101-2000-test-\(UUID().uuidString)"
+        let other = "cfb-20270101-10"
+        let now = try #require(ISO8601DateFormatter().date(from: "2027-01-03T21:00:00Z"))
+        let entry = DFSEntryRecord(id: "e", tournamentID: id, userID: "me", lineupPlayerIDs: [], submittedAt: nil,
+                                   lineupTotalPoints: nil, displayName: nil, lineupPlayerSalaries: nil, lineupPlayerNames: nil, lineupNumber: 1)
+        vm.settledTournamentData = try JSONEncoder().encode([id, other])
+        vm.dfsHistoryData = try JSONEncoder().encode([DFSResult(id: UUID(), tournamentTitle: "CFB",
+            rank: 10, totalEntries: 2000, lineupPoints: 20, rrDelta: 10, loggedAt: now, tournamentId: id, lineupNumber: 1)])
+        vm.tournaments = [.init(id: id, title: "CFB", league: "CFB", entryCount: 2000, lineupSize: 8, salaryCap: 50000)]
+        vm.activeTournamentID = id
+        vm.slateGames = [.init(id: "999", awayTeam: "A", homeTeam: "B", startTime: .distantFuture)]
+        func record(_ settled: Bool?) -> DFSTournamentRecord {
+            .init(id: id, title: "CFB", league: "CFB", lockTime: .distantPast, isSettled: settled,
+                  windowGameIDs: ["401874320", "401874342", "401874321"])
+        }
+        vm.reconcileCFBRecords([record(nil)], today: now)
+        #expect(vm.isTournamentFinished(id))
+        vm.reconcileCFBRecords([record(false)], today: now)
+        #expect(!vm.isTournamentFinished(id))
+        #expect(vm.allGamesStarted)
+        #expect(vm.isTournamentFinished(other))
+        #expect(vm.recentRecoveryCandidates(from: [entry], now: now).count == 1)
+        vm.reconcileCFBRecords([record(true)], today: now)
+        #expect(vm.isTournamentFinished(id))
+    }
+
     @Test func partialPastBoxScoreIsRetriedAndOnlyCompleteFinalIsCached() async throws {
         let vm = DFSViewModel(sport: "NFL")
         let tid = "nfl-20260910-sg-401872657-2000-test-\(UUID().uuidString)"
@@ -135,13 +212,15 @@ struct FootballFinalTests {
 
 private final class FootballFinalProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var data = Data()
+    nonisolated(unsafe) static var byEvent: [String: Data] = [:]
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let url = request.url!
         let success = url.path.hasSuffix("/summary") && url.query != "event=missing"
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: success ? 200 : 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: success ? Self.data : Data("{}".utf8))
+        let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "event" }?.value ?? ""
+        client?.urlProtocol(self, didLoad: success ? (Self.byEvent[id] ?? Self.data) : Data("{}".utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

@@ -69,6 +69,7 @@ final class DFSViewModel {
     /// locked" view on Monday after Memorial finished. Exposed `internal`
     /// so DFSContestView's active-contest filters can use it too.
     func isTournamentSettledOrSibling(_ tid: String) -> Bool {
+        if pendingCFB.contains(tid) { return false }
         if settledTournaments.contains(tid) { return true }
         // Only roll up PGA tids — other sports use unique IDs per slate.
         guard tid.hasPrefix("pga-") else { return false }
@@ -111,6 +112,7 @@ final class DFSViewModel {
     /// between a LIVE card and a Past Results row when `settledTournaments` and
     /// `dfsHistory` briefly disagree. Every active/live-card path must use this.
     func isTournamentFinished(_ tid: String) -> Bool {
+        if pendingCFB.contains(tid) { return false }
         if isTournamentSettledOrSibling(tid) { return true }
         // Single-game ONLY: match history by slate identity (drops the date) so a
         // midnight game graded under one date excludes its twin under the
@@ -734,6 +736,8 @@ final class DFSViewModel {
             contestFriends.reset()
             selectedSubmittedPlayers = [:]
             submittedPlayerSession = UUID()
+            pendingCFB.removeAll()
+            carriedCFBPlayers.removeAll()
             pregamePollAt.removeAll()
             pregameRevisions.removeAll()
             pregameClosedSnapshots.removeAll()
@@ -1156,6 +1160,7 @@ final class DFSViewModel {
     /// noon players (Sep 5 2026 — 15,992 picks, none from a night game)
     /// passed the whole-slate check and ranked the user #2,000 of 2,000.
     private func computePool(for t: DFSTournament) -> [DFSPlayer] {
+        if let board = carriedCFBPlayers[t.id] { return board }
         if isSoccer, !SoccerContestScope.isLoaded(t, in: slateGames) { return [] }
         if sport == "NBA", !t.isSingleGame {
             guard SoccerContestScope.isLoaded(t, in: slateGames) else { return [] }
@@ -2439,6 +2444,7 @@ final class DFSViewModel {
     var allGamesStarted: Bool {
         guard let tournament else { return false }
         guard supportsLateSwap else { return isTournamentLocked }
+        if pendingCFB.contains(tournament.id) { return true }
         let games = isSoccer ? SoccerContestScope.games(for: tournament, in: slateGames) : slateGames
         // Missing the entered matchday is not permission to edit a locked
         // lineup against tomorrow's player pool.
@@ -2645,7 +2651,7 @@ final class DFSViewModel {
             // reports as locked (correctly), but listing it under "LIVE Active
             // Contests" made yesterday's KC @ TOR look like tonight's 7:07pm
             // game sitting at 0.0 FPTS. Those belong to the settle sweep.
-            if let day = Self.embeddedSlateDay(from: t.id), day < currentDay { return false }
+            if let day = Self.embeddedSlateDay(from: t.id), day < currentDay, !pendingCFB.contains(t.id) { return false }
             return true
         }
     }
@@ -2829,6 +2835,7 @@ final class DFSViewModel {
     }
 
     private func markTournamentSettled(_ tournamentID: String) {
+        pendingCFB.remove(tournamentID)
         var current = settledTournaments
         current.insert(tournamentID)
         settledTournamentData = (try? JSONEncoder().encode(current)) ?? Data()
@@ -3386,6 +3393,47 @@ final class DFSViewModel {
             await refreshUpcomingContestSchedules()
     }
 
+    /// A server-confirmed, unfinished CFB contest can outlive its slate day.
+    /// This takes precedence over stale local final flags until the server
+    /// publishes the corrected result. Never resurrect an admin deletion.
+    private var pendingCFB = Set<String>()
+    private var carriedCFBPlayers: [String: [DFSPlayer]] = [:]
+
+    func reconcileCFBRecords(_ records: [DFSTournamentRecord], today: Date) {
+        for record in records where record.league == "CFB" {
+            let tid = record.id
+            guard let day = Self.embeddedSlateDay(from: tid), day < today, !tid.contains("-sg-") else { continue }
+            if record.isSettled == true || Self.adminDeletedTournamentIDs.contains(tid) {
+                pendingCFB.remove(tid)
+                continue
+            }
+            guard record.isSettled == false, pendingCFB.insert(tid).inserted else { continue }
+            Self.unexcludeTournament(tid)
+            LockedTournamentDiskCache.remove(tid)
+            standingsCache[tid] = nil
+            Self.completeFootballBoxScores.remove(tid)
+            Self.pastBoxScoreCache[tid] = nil
+            Self.pastGameInfoCache[tid] = nil
+            if latestResult?.tournamentId == tid { latestResult = nil }
+        }
+    }
+
+    private func refreshPendingCFB(_ entries: [DFSEntryRecord], token: String) async {
+        guard sport == "CFB", let viewer = userID, browsedSlateDate == nil else { return }
+        let today = Self.currentSlateDayET()
+        let ids = Set(entries.compactMap { entry -> String? in
+            let id = entry.tournamentID
+            guard entry.userID == viewer, id.hasPrefix("cfb-"),
+                  let day = Self.embeddedSlateDay(from: id), day < today,
+                  today.timeIntervalSince(day) <= 8 * 86400 else { return nil }
+            return id
+        })
+        guard !ids.isEmpty,
+              let records = try? await SupabaseService.shared.fetchTournaments(ids: Array(ids), accessToken: token),
+              userID == viewer, !Task.isCancelled else { return }
+        reconcileCFBRecords(records, today: today)
+    }
+
     func fetchEntriesIfNeeded(force: Bool = false) async {
         guard let userID, let token = accessToken else { return }
         // Skip if we already have entries populated
@@ -3393,6 +3441,8 @@ final class DFSViewModel {
 
         do {
             let allUserEntries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
+            await refreshPendingCFB(allUserEntries, token: token)
+            guard self.userID == userID else { return }
             let matched: [DFSEntryRecord]
             if let mainID = tournaments.first?.id {
                 // Normal path: this slate's day, PLUS any entry from a slate
@@ -3403,6 +3453,7 @@ final class DFSViewModel {
                 let sportOnly = sport.lowercased() + "-"
                 let currentDay = Self.currentSlateDayET()
                 matched = allUserEntries.filter { e in
+                    if browsedSlateDate == nil, pendingCFB.contains(e.tournamentID) { return true }
                     if e.tournamentID.hasPrefix(prefix) { return true }
                     if browsedSlateDate != nil { return false }
                     guard e.tournamentID.hasPrefix(sportOnly) else { return false }
@@ -3425,6 +3476,7 @@ final class DFSViewModel {
                 // showdown reappear as an "upcoming" contest today.
                 let currentSlateDay = Self.currentSlateDayET()
                 matched = allUserEntries.filter {
+                    if browsedSlateDate == nil, pendingCFB.contains($0.tournamentID) { return true }
                     guard $0.tournamentID.hasPrefix(sportPrefix),
                           ($0.submittedAt ?? .distantPast) > recentCutoff,
                           !settledTournaments.contains($0.tournamentID) else { return false }
@@ -3612,7 +3664,10 @@ final class DFSViewModel {
                 // the user's live contests must stay in Active Contests.
                 let sportOnly = sport.lowercased() + "-"
                 let currentDay = Self.currentSlateDayET()
+                await refreshPendingCFB(allUserEntries, token: token)
+                guard self.userID == userID else { return }
                 let todayEntries = allUserEntries.filter { e in
+                    if browsedSlateDate == nil, pendingCFB.contains(e.tournamentID) { return true }
                     if e.tournamentID.hasPrefix(prefix) { return true }
                     if browsedSlateDate != nil { return false }
                     guard e.tournamentID.hasPrefix(sportOnly) else { return false }
@@ -4938,6 +4993,23 @@ final class DFSViewModel {
     }
 
 
+    /// A calendar day's remaining games are never proof that we have the
+    /// whole CFB board. Fail closed on a failed read or an unknown scope.
+    private func submittedCFBGames(_ tid: String, token: String, record: DFSTournamentRecord? = nil) async throws -> [DFSSlateGame] {
+        let saved: DFSTournamentRecord?
+        if let record { saved = record }
+        else { saved = try await SupabaseService.shared.fetchTournaments(ids: [tid], accessToken: token).first }
+        guard let saved, saved.id == tid, saved.league == "CFB" else { return [] }
+        let ids = try await SupabaseService.shared.fetchSubmittedGameIDs(tournamentID: tid, accessToken: token)
+        // Both are captured at submission. A later salary refresh can only
+        // narrow the window by mistake, so do not grade conflicting boards.
+        if let window = saved.windowGameIDs, !window.isEmpty {
+            guard ids.isEmpty || Set(window) == Set(ids) else { return [] }
+            return CFBContestScope.games(ids: window, in: slateGames)
+        }
+        return CFBContestScope.games(ids: ids, in: slateGames)
+    }
+
     /// Restore a reconstructed window tournament's game scope from the
     /// persisted record. windowGameIDs otherwise exist only in memory, so a
     /// relaunch/reconstruction lost the window — the pool resolved to the
@@ -4984,6 +5056,7 @@ final class DFSViewModel {
         defer { isRecoveringRecentContests = false }
         do {
             let entries = try await SupabaseService.shared.fetchUserRecentEntries(userID: userID, accessToken: token)
+            await refreshPendingCFB(entries, token: token)
             for entry in recentRecoveryCandidates(from: entries) {
                 if Task.isCancelled { return }
                 do {
@@ -5005,10 +5078,58 @@ final class DFSViewModel {
         let id = entry.tournamentID
         let record = try await SupabaseService.shared.fetchTournament(tournamentID: id, accessToken: token)
         if record?.isSettled == true {
+            pendingCFB.remove(id)
             await addServerResultToHistoryIfMissing(tournamentID: id, token: token, userID: userID)
             return
         }
-        await settleUnsettledPastTournament(tournamentID: id, userEntry: entry, token: token, userID: userID)
+        await settleUnsettledPastTournament(tournamentID: id, userEntry: entry, token: token, userID: userID,
+                                           cfbRecord: sport == "CFB" ? record : nil)
+    }
+
+    /// The lobby's new player pool cannot rebuild yesterday's leaderboard.
+    /// Show the original locked field using the partial snapshot, without
+    /// writing results, changing picks, or publishing any RR.
+    private func showPendingCFB(_ record: DFSTournamentRecord, snapshot: DFSScoreSnapshot,
+                                token: String, viewer: String) async {
+        let tid = record.id
+        guard record.isSettled == false, !snapshot.gameLiveInfo.isEmpty,
+              let bots = record.botField, let t = tournaments.first(where: { $0.id == tid }),
+              let entries = try? await SupabaseService.shared.fetchEntries(tournamentID: tid, accessToken: token),
+              entries.contains(where: { $0.userID == viewer }), entries.count + bots.count == t.entryCount else { return }
+        if carriedCFBPlayers[tid] == nil {
+            guard let board = try? await SupabaseService.shared.fetchSubmittedPlayerBoard(tournamentID: tid, accessToken: token),
+                  !board.isEmpty, userID == viewer, pendingCFB.contains(tid) else { return }
+            carriedCFBPlayers[tid] = board.map(\.player)
+            poolRevision &+= 1
+        }
+        guard userID == viewer, pendingCFB.contains(tid), !Task.isCancelled else { return }
+        let names = Dictionary(entries.compactMap { entry in entry.displayName.map { (entry.userID, $0) } },
+                               uniquingKeysWith: { first, _ in first })
+        let cached = liveContestCache[tid]?.fieldEntries ?? []
+        let botIDs = Dictionary(cached.filter { !$0.isRealUser }.map { ($0.name, $0.id) },
+                                uniquingKeysWith: { first, _ in first })
+        let field = Self.preCachedFieldEntries(entries, userID: viewer, profileNames: names) + bots.map {
+            DFSFieldEntry(id: botIDs[$0.name] ?? UUID(), name: $0.name, playerIDs: $0.playerIDs, isCurrentUser: false)
+        }
+        let board = DFSEngine.computeLeaderboard(fieldEntries: field, playersByID: [:], scoreSnapshot: snapshot)
+        liveContestCache[tid] = LiveContestCache(fieldEntries: field, leaderboard: board, remoteEntries: entries,
+                                                profileNames: names, fieldGenerated: true)
+        liveGameInfo.merge(snapshot.gameLiveInfo) { _, new in new }
+        for row in entries where row.userID == viewer {
+            if let result = board.first(where: { $0.id == UUID(uuidString: row.id) }) {
+                publishLiveRank(key: "\(tid)-\(row.lineupNumber ?? 1)", userTotal: result.points,
+                                leaderboard: board, entryCount: t.entryCount)
+            }
+        }
+        guard activeTournamentID == tid else { return }
+        livePlayerPoints = snapshot.playerFantasyPoints
+        livePlayerPointsSlatePrefix = sportDatePrefix(from: tid)
+        livePlayerStats = snapshot.playerLiveStats
+        remoteEntries = entries
+        remoteProfileNames = names
+        fieldEntries = field
+        leaderboardEntries = board
+        fieldGenerated = true
     }
 
     /// One representative per recent contest; settlement loads all its lineups.
@@ -5022,7 +5143,7 @@ final class DFSViewModel {
             guard entry.userID == userID, entry.tournamentID.hasPrefix(sport.lowercased() + "-"),
                   !isTournamentFinished(entry.tournamentID),
                   let day = Self.embeddedSlateDay(from: entry.tournamentID),
-                  day >= yesterday, day <= today else { return false }
+                  (day >= yesterday || pendingCFB.contains(entry.tournamentID)), day <= today else { return false }
             return seen.insert(entry.tournamentID).inserted
         }
     }
@@ -5055,7 +5176,9 @@ final class DFSViewModel {
         var scored: [DFSTournament] = []
         for target in targets {
             let scoped: [DFSSlateGame]
-            if Self.embeddedSlateDay(from: target.id) != nil {
+            if pendingCFB.contains(target.id), let ids = target.windowGameIDs {
+                scoped = CFBContestScope.games(ids: ids, in: gamesAtStart)
+            } else if Self.embeddedSlateDay(from: target.id) != nil {
                 // A newly loaded tomorrow slate cannot score tonight's entry.
                 scoped = SoccerContestScope.games(for: target, in: gamesAtStart)
             } else if let id = target.gameID {
@@ -5315,7 +5438,9 @@ final class DFSViewModel {
         // Recover the entered contest by its own date BEFORE inspecting or
         // rebuilding bots with the lobby's new pool. This path needs no DK
         // salaries or currently available slate, only the saved entry + scores.
-        if supportsRecentContestRecovery, !SoccerContestScope.isLoaded(tournament, in: slateGames) {
+        if supportsRecentContestRecovery, pendingCFB.contains(tournament.id) || !SoccerContestScope.isLoaded(tournament, in: slateGames) {
+            if pendingCFB.contains(tournament.id), livePlayerPointsSlatePrefix == sportDatePrefix(from: tournament.id),
+               liveContestCache[tournament.id] != nil, Date().timeIntervalSince(lastRecentRecovery) < 30 { return }
             if let entry = userEntryRecords[tournament.id]?.first,
                !isTournamentFinished(tournament.id) {
                 try? await recoverRecentContest(entry)
@@ -6835,6 +6960,15 @@ final class DFSViewModel {
 
         guard snapshot.allGamesFinal, stillScoringNBAContest() else { return }
         guard !settledTournaments.contains(tournament.id) else { return }
+        if sport == "CFB", !tournament.isSingleGame {
+            // A refreshed lobby may show only the two games that stayed on
+            // the original day. Never pay that partial live leaderboard.
+            guard let token = accessToken,
+                  let saved = try? await submittedCFBGames(tournament.id, token: token),
+                  CFBContestScope.covers(saved.map(\.id), snapshot: snapshot),
+                  activeTournamentID == tournament.id, userID == viewerAtStart,
+                  !Task.isCancelled, !settlingInProgress.contains(tournament.id) else { return }
+        }
         if sport == "NBA", !tournament.isSingleGame, let token = accessToken {
             // The current UI pool can change during a refresh. Require the
             // complete field to fit the original board before assigning RR.
@@ -7247,7 +7381,7 @@ final class DFSViewModel {
         // Snapshot the set so concurrent mutations to enteredTournamentIDs
         // (from another task or refresh cycle) don't change the loop's view
         // partway through.
-        let tidsToCache = enteredTournamentIDs.filter { $0 != currentTID }
+        let tidsToCache = enteredTournamentIDs.filter { $0 != currentTID && !pendingCFB.contains($0) }
         await withTaskGroup(of: Void.self) { group in
             for tid in tidsToCache {
                 group.addTask { [weak self] in
@@ -8047,7 +8181,7 @@ final class DFSViewModel {
                     playerSalaries: canonicalToWrite,
                     isSingleGame: tournament.isSingleGame,
                     playerPositions: positionsToWrite,
-                    windowGameIDs: tournament.windowGameIDs
+                    windowGameIDs: sport == "CFB" ? (existingTournament?.windowGameIDs ?? tournament.windowGameIDs) : tournament.windowGameIDs
                 )
                 do {
                     try await SupabaseService.shared.upsertTournament(record: record, accessToken: token)
@@ -8587,6 +8721,7 @@ final class DFSViewModel {
         let botsOnly = bots.filter { !$0.isCurrentUser && !$0.isRealUser }
         guard !botsOnly.isEmpty else { return true }
         let validIDs: Set<String> = {
+            if let board = carriedCFBPlayers[tournamentID] { return Set(board.map(\.id)) }
             if tObj.isSingleGame, let gid = tObj.gameID {
                 if let sgPool = singleGamePlayers[gid] { return Set(sgPool.map(\.id)) }
                 return Set(players.filter { $0.gameID == gid }.map(\.id))
@@ -8846,6 +8981,10 @@ final class DFSViewModel {
         let games: [DFSSlateGame]
         if isFootball && tournamentId.contains("-sg-") {
             games = [] // The exact event is loaded below, even after scoreboard rollover.
+        } else if sportPrefix == "cfb" {
+            guard let token = accessToken,
+                  let saved = try? await submittedCFBGames(tournamentId, token: token), !saved.isEmpty else { return }
+            games = saved
         } else if sportPrefix == "ufc" {
             games = await fetchUFCSlateGamesForDate(dateString)
         } else {
@@ -9988,6 +10127,8 @@ final class DFSViewModel {
             let recentEntries = allRecentEntries.filter { entry in
                 sportPrefixes.contains(where: { entry.tournamentID.hasPrefix($0) })
             }
+            await refreshPendingCFB(recentEntries, token: token)
+            guard self.userID == userID else { return }
             let existingTournamentIDs = Set(dfsHistory.compactMap { $0.tournamentId })
             let locallySettled = settledTournaments
 
@@ -10001,7 +10142,7 @@ final class DFSViewModel {
 
                 // For already-settled tournaments, check if multi-lineup entries are missing
                 // or if server data has bad bot scores (all zeros)
-                if existingTournamentIDs.contains(tid) || locallySettled.contains(tid) {
+                if !pendingCFB.contains(tid), existingTournamentIDs.contains(tid) || locallySettled.contains(tid) {
                     let userEntriesForTournament = entriesByTournament[tid] ?? []
                     let localResultCount = dfsHistory.filter { $0.tournamentId == tid }.count
                     let needsMultiLineupFix = userEntriesForTournament.count > localResultCount
@@ -10396,7 +10537,9 @@ final class DFSViewModel {
                 // concurrent sync during its `await`, which used to make this
                 // hatch wrongly ghost a perfectly-graded contest (a settled WNBA
                 // single game vanished from Past Results and got excluded).
-                if !tid.hasPrefix("pga-"), !isTournamentFinished(tid) {
+                // A CFB game can be rescheduled days after the slate locked.
+                // Never permanently hide it merely because it is >24 hours old.
+                if !tid.hasPrefix("pga-"), !tid.hasPrefix("cfb-"), !isTournamentFinished(tid) {
                     let staleDays = now.timeIntervalSince(lockTime) / (24 * 3600)
                     if staleDays > 1 {
                         print("[DFS-\(sport)] \(tid): \(String(format: "%.1f", staleDays))d past and ungradeable (no ESPN scores) — ghosting from active")
@@ -10514,6 +10657,7 @@ final class DFSViewModel {
         userEntry: DFSEntryRecord,
         token: String,
         userID: String,
+        cfbRecord: DFSTournamentRecord? = nil,
         forceRegenerateBots: Bool = false,
         persistResults: Bool = true,
         replaceLocalHistory: Bool = false
@@ -10592,7 +10736,18 @@ final class DFSViewModel {
         // settlement we need the specific past card by date.
         // NASCAR is athlete-based too (one race event, ~40 drivers).
         let allPastSlateGames: [DFSSlateGame]
-        if (isFootballTournament || sportPrefix == "ncaam"), let gameID = singleGameID {
+        let cfbClassic = sportPrefix == "cfb" && !isSingleGameTournament
+        let scopeRecord: DFSTournamentRecord?
+        if isSingleGameTournament { scopeRecord = nil }
+        else if cfbClassic, let cfbRecord, cfbRecord.id == tournamentID { scopeRecord = cfbRecord }
+        else { scopeRecord = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token) }
+        if cfbClassic {
+            // Ask for each submitted summary directly, including games now
+            // missing from the old date or scheduled for the following day.
+            guard let scopeRecord,
+                  let saved = try? await submittedCFBGames(tournamentID, token: token, record: scopeRecord) else { return nil }
+            allPastSlateGames = saved
+        } else if (isFootballTournament || sportPrefix == "ncaam"), let gameID = singleGameID {
             // College scoreboards can omit finished games or roll to next week.
             // Query the embedded event directly; only its complete final SUMMARY
             // below authorizes settlement, never this placeholder's status.
@@ -10666,10 +10821,7 @@ final class DFSViewModel {
         // scope to their one game above.
         var gatedGames = pastSlateGames
         var missingWindowGames = 0
-        let scopeRecord: DFSTournamentRecord?
-        if isSingleGameTournament { scopeRecord = nil }
-        else { scopeRecord = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token) }
-        if !isSingleGameTournament,
+        if !isSingleGameTournament, !cfbClassic,
            let windowIDs = scopeRecord?.windowGameIDs ?? tournaments.first(where: { $0.id == tournamentID })?.windowGameIDs,
            !windowIDs.isEmpty {
             let scoped = pastSlateGames.filter { Set(windowIDs).contains($0.id) }
@@ -10679,7 +10831,7 @@ final class DFSViewModel {
             if !scoped.isEmpty { gatedGames = scoped }
         }
         let allFinal = missingWindowGames == 0 && gatedGames.allSatisfy { $0.state == "post" }
-        guard allFinal || ((isFootballTournament || sportPrefix == "ncaam") && singleGameID != nil) else {
+        guard cfbClassic || allFinal || ((isFootballTournament || sportPrefix == "ncaam") && singleGameID != nil) else {
             print("[DFS-settle] \(tournamentID): \(gatedGames.count) contest games for \(dateString) but states=\(gatedGames.map { $0.state }) — not all final, skipping")
             return nil
         }
@@ -10711,6 +10863,12 @@ final class DFSViewModel {
         let needsCompleteSnapshot = isSoccerTournament || isFootballTournament || ["nba", "ncaam"].contains(sportPrefix)
         let scoringGames = needsCompleteSnapshot ? gatedGames : pastSlateGames
         guard let snapshot = try? await settlementScoringProvider.fetchScoreSnapshot(for: scoringGames) else { return nil }
+        if cfbClassic, !CFBContestScope.covers(scoringGames.map(\.id), snapshot: snapshot) {
+            if persistResults, let record = scopeRecord, pendingCFB.contains(tournamentID) {
+                await showPendingCFB(record, snapshot: snapshot, token: token, viewer: userID)
+            }
+            return nil
+        }
         if needsCompleteSnapshot, !snapshot.allGamesFinal { return nil }
 
         // Build a map of all players with their names, scores, and positions
@@ -10776,15 +10934,12 @@ final class DFSViewModel {
         }
 
         // Fetch ALL of the current user's entries for this tournament (for multi-lineup support)
-        let allUserEntries: [DFSEntryRecord]
-        if let fetched = try? await SupabaseService.shared.fetchEntries(
-            tournamentID: tournamentID, accessToken: token
-        ) {
-            let mine = fetched.filter { $0.userID == userID }
-            allUserEntries = mine.isEmpty ? [userEntry] : mine
-        } else {
-            allUserEntries = [userEntry]
-        }
+        // Read the human entries once so a failed second fetch cannot
+        // replace real opponents with bots in the recovered standings.
+        let submitted = try? await SupabaseService.shared.fetchEntries(tournamentID: tournamentID, accessToken: token)
+        let mine = submitted?.filter { $0.userID == userID } ?? []
+        if cfbClassic, mine.isEmpty || Task.isCancelled || self.userID != userID { return nil }
+        let allUserEntries = mine.isEmpty ? [userEntry] : mine
 
         // For any user lineup players not in the box scores (DNP, injured, etc.),
         // try to resolve their names from the ESPN athlete endpoint
@@ -10863,7 +11018,10 @@ final class DFSViewModel {
         // FLEX) have NO "-sg-" in their ID yet ARE single-game-style scoring, so
         // the ID alone misses them. Trust the draft-time flag so captain contests
         // grade with the 1.5x MVP (and a classic UFC card grades flat).
-        var serverTournament = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token)
+        var serverTournament = cfbClassic ? scopeRecord : nil
+        if serverTournament == nil {
+            serverTournament = try? await SupabaseService.shared.fetchTournament(tournamentID: tournamentID, accessToken: token)
+        }
         if serverTournament == nil || (serverTournament?.playerSalaries?.isEmpty ?? true) {
             // One retry: a transient fetch miss here empties the stored
             // salary map, which cascades into OUTCOME-LEAKED salary
@@ -11157,9 +11315,9 @@ final class DFSViewModel {
         let salaryFloor: Int = (sportPrefix == "nhl") ? 2500 : (sportPrefix == "mlb") ? 2000 : (sportPrefix == "epl" || sportPrefix == "ucl" || sportPrefix == "wc") ? 2500 : 3000
 
         // Add other real users' entries to the field
-        let allEntries = (try? await SupabaseService.shared.fetchEntries(
-            tournamentID: tournamentID, accessToken: token
-        )) ?? []
+        let allEntries: [DFSEntryRecord]
+        if cfbClassic { allEntries = submitted ?? [] }
+        else { allEntries = (try? await SupabaseService.shared.fetchEntries(tournamentID: tournamentID, accessToken: token)) ?? [] }
         let realUserEntries = allEntries.filter { $0.userID != userID }
         // Fetch profile names for other real users
         let realUserIDs = Array(Set(realUserEntries.map { $0.userID }))
@@ -11381,7 +11539,7 @@ final class DFSViewModel {
         // settlement rather than replacing DNPs using who eventually appeared.
         let pregameSnapshot = try? await SupabaseService.shared.fetchPregameSnapshot(tournamentID: tournamentID, accessToken: token)
         let isLateSwapSettle = (pregameSnapshot?.signals.isEmpty ?? true)
-            && !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar", "nba"].contains(sportPrefix)
+            && !isSingleGame && !isWindowTournament && !["ufc", "pga", "nascar", "nba", "cfb"].contains(sportPrefix)
         let appearedIDs = Set(allPlayers.map(\.id))
         // Deterministic salary for ranking/budget (NEVER Int.random — every device
         // must agree): canonical tournament price, else a stable id-hash estimate.
@@ -11640,6 +11798,7 @@ final class DFSViewModel {
         // Validate generated field — detect broken settlement early
         let botField = field.filter { !$0.isCurrentUser && $0.realUserID == nil }
         if sportPrefix == "cfb", !isSingleGame {
+            guard field.count == entryCount else { return nil }
             let positions = posByID.merging(serverTournament?.playerPositions ?? [:]) { _, frozen in frozen }
             guard botField.allSatisfy({ CFBRosterSlots.canFillClassic($0.playerIDs, positions: positions) }) else {
                 print("[DFS-CFB] Settlement deferred: invalid bot roster for \(tournamentID)")
@@ -11744,10 +11903,11 @@ final class DFSViewModel {
         // locally while the server got the corrected +45: home pill stale,
         // contest standings right. Treat the tournament as unrecorded and
         // drop the old rows in the same write as the new ones.
-        let existingHistoryForTournament = replaceLocalHistory
+        let replacing = replaceLocalHistory || pendingCFB.contains(tournamentID)
+        let existingHistoryForTournament = replacing
             ? [] : dfsHistory.filter { $0.tournamentId == tournamentID }
         let existingLineupNumbers = Set(existingHistoryForTournament.compactMap { $0.lineupNumber })
-        let fullyRecorded = !replaceLocalHistory && settledTournaments.contains(tournamentID)
+        let fullyRecorded = !replacing && settledTournaments.contains(tournamentID)
             && existingHistoryForTournament.count >= allUserEntries.count
 
         let userFieldEntries = field.enumerated().filter { $0.element.isCurrentUser }
@@ -11779,8 +11939,9 @@ final class DFSViewModel {
             if !newResults.isEmpty {
                 rrScore += totalRRDelta
                 var updatedHistory = dfsHistory
-                if replaceLocalHistory {
+                if replacing {
                     let stale = updatedHistory.filter { $0.tournamentId == tournamentID }
+                    if pendingCFB.contains(tournamentID) { rrScore -= stale.reduce(0) { $0 + $1.rrDelta } }
                     updatedHistory.removeAll { $0.tournamentId == tournamentID }
                     print("[DFS-\(sport)] re-grade \(tournamentID): replaced \(stale.count) local rows (RR \(stale.reduce(0) { $0 + $1.rrDelta })) with \(newResults.count) (RR \(totalRRDelta))")
                 }
@@ -11841,6 +12002,14 @@ final class DFSViewModel {
             // Only mark settled locally AFTER successful server persist
             markTournamentSettled(tournamentID)
             let userEntryCount = field.filter(\.isCurrentUser).count
+            if cfbClassic {
+                for entry in submitted ?? [] {
+                    let name = entry.displayName ?? (entry.userID == userID ? userName : realProfileNames[entry.userID])
+                    guard let name else { continue }
+                    try? await SupabaseService.shared.updateEntryScore(entryID: entry.id,
+                        totalPoints: lineupTotal(entry.lineupPlayerIDs), displayName: name, accessToken: token)
+                }
+            }
             print("[DFS] Settled past tournament \(tournamentID) — \(userEntryCount) user lineup(s), \(resultRecords.count) entries persisted")
         } catch {
             print("[DFS] Failed to persist past tournament results: \(error.localizedDescription)")

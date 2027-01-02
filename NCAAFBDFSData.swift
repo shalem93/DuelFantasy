@@ -573,9 +573,9 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
             includedGames: coveredGames + showdownOnlyGames,
             mainPlayers: coveredPlayers,
             perGameShowdownSalaries: perGameShowdown.isEmpty ? nil : perGameShowdown,
-            // With rescued showdown-only games in the slate, scope the MAIN
-            // tournaments (pool + lock) to the DK-covered games explicitly.
-            mainWindowGameIDs: primaryGameIDs ?? (showdownOnlyGames.isEmpty ? nil : coveredGames.map(\.id)),
+            // Always save the exact main board. Moving one kickoff to tomorrow
+            // must not shrink the contest when today's scoreboard is refreshed.
+            mainWindowGameIDs: (primaryGameIDs ?? coveredGames.map(\.id)).filter { !carryOverIDs.contains($0) },
             sgExcludedGameIDs: carryOverIDs,
             windowSlates: windowSlates,
             buildMainSlate: !showdownOnlyDay,
@@ -1668,6 +1668,24 @@ nonisolated struct ESPNNCAAFBDFSSlateProvider: DFSSlateProvider {
     }
 }
 
+/// A CFB slate belongs to its submitted event IDs, even if a game moves
+/// to a different ESPN date. Placeholders carry no evidence of finality.
+nonisolated enum CFBContestScope {
+    static func games(ids: [String], in schedule: [DFSSlateGame] = []) -> [DFSSlateGame] {
+        guard !ids.isEmpty, Set(ids).count == ids.count,
+              ids.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return [] }
+        return ids.map { id in
+            schedule.first { $0.id == id } ?? DFSSlateGame(
+                id: id, awayTeam: "", homeTeam: "", startTime: .distantPast, state: "unknown")
+        }
+    }
+
+    static func covers(_ ids: [String], snapshot: DFSScoreSnapshot) -> Bool {
+        !ids.isEmpty && snapshot.allGamesFinal && Set(ids) == Set(snapshot.gameLiveInfo.keys)
+            && snapshot.gameLiveInfo.values.allSatisfy { $0.state == "post" && !$0.isPostponed }
+    }
+}
+
 // MARK: - NCAAFB Live Scoring Provider
 
 nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sendable {
@@ -1732,9 +1750,14 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                             return nil
                         }
 
-                        // Extract game state
+                        guard let header = payload["header"] as? [String: Any],
+                              let competition = (header["competitions"] as? [[String: Any]])?.first,
+                              competition["id"] as? String == game.id,
+                              let status = competition["status"] as? [String: Any],
+                              let type = status["type"] as? [String: Any] else { return nil }
                         let gameInfo = self.extractGameLiveInfo(fromSummaryPayload: payload, game: game)
-                        let gameFinal = gameInfo.state == "post"
+                        let gameFinal = type["completed"] as? Bool == true
+                            && type["name"] as? String == "STATUS_FINAL" && gameInfo.state == "post"
                         let gameStatus = self.buildGameStatus(period: gameInfo.period, clock: gameInfo.clock, state: gameInfo.state)
 
                         // Extract player stats from boxscore
@@ -1744,7 +1767,8 @@ nonisolated struct ESPNNCAAFBDFSLiveScoringProvider: DFSLiveScoringProvider, Sen
                             gameFinal: gameFinal
                         )
 
-                        return (game.id, gameInfo, playerResults, footballFinalBoxScoreIsComplete(payload))
+                        return (game.id, gameInfo, playerResults,
+                                gameFinal && !playerResults.isEmpty && footballFinalBoxScoreIsComplete(payload))
                     }
                 }
 

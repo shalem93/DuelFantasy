@@ -1992,6 +1992,17 @@ nonisolated final class SupabaseService {
         try await requestNoResponse(url: url, method: "PATCH", body: Payload(botField: botField), bearerToken: accessToken)
     }
 
+    /// Older full-day CFB contests omitted window_game_ids. The registration
+    /// manifest is frozen at entry and survives ESPN calendar changes.
+    func fetchSubmittedGameIDs(tournamentID: String, accessToken: String) async throws -> [String] {
+        var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_pregame_scopes"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [.init(name: "tournament_id", value: "eq.\(tournamentID)"), .init(name: "select", value: "games")]
+        struct Game: Decodable { let id: String }
+        struct Scope: Decodable { let games: [Game] }
+        let rows: [Scope] = try await request(url: components.url!, method: "GET", body: Optional<String>.none, bearerToken: accessToken, cachePolicy: .reloadIgnoringLocalCacheData)
+        return rows.first?.games.map(\.id) ?? []
+    }
+
     func fetchPregameSnapshot(tournamentID: String, accessToken: String) async throws -> DFSPregameSnapshot? {
         var components = URLComponents(url: SupabaseConfig.url.appending(path: "/rest/v1/dfs_pregame_scopes"), resolvingAgainstBaseURL: false)!
         components.queryItems = [.init(name: "tournament_id", value: "eq.\(tournamentID)"), .init(name: "select", value: "signals,revision")]
@@ -2121,10 +2132,10 @@ nonisolated final class SupabaseService {
             components?.queryItems = [
                 URLQueryItem(name: "id", value: "in.(\(chunk.joined(separator: ",")))"),
                 // Never select the field blob here (same reason as fetchRecentTournaments).
-                URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game")
+                URLQueryItem(name: "select", value: "id,title,league,lock_time,is_settled,total_entries,is_single_game,window_game_ids")
             ]
             guard let url = components?.url else { throw URLError(.badURL) }
-            let batch: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken)
+            let batch: [DFSTournamentRecord] = try await request(url: url, method: "GET", body: Optional<String>.none, bearerToken: accessToken, cachePolicy: .reloadIgnoringLocalCacheData)
             out.append(contentsOf: batch)
         }
         return out
